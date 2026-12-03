@@ -4,22 +4,30 @@
 
 <p align="center">
   <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-1E1D1B?style=flat-square" alt="Agent Skill"></a>
-  <a href="scripts/word_segmenter.py"><img src="https://img.shields.io/badge/MORPHOLOGY-JANOME_POS_%2B_UAX%2314-16325C?style=flat-square" alt="Janome POS"></a>
-  <a href="scripts/audit_typesetting.py"><img src="https://img.shields.io/badge/BBOX_AUDIT-PYMUPDF_(FITZ)-B91C1C?style=flat-square" alt="PyMuPDF Audit"></a>
+  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-0F766E?style=flat-square" alt="Web Next.js Astro React"></a>
+  <a href="scripts/word_segmenter.py"><img src="https://img.shields.io/badge/PDF-JANOME_%2B_PYMUPDF_AUDIT-16325C?style=flat-square" alt="Janome + PyMuPDF"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-57554F?style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <b>語中分割ゼロの「形態素改行」と「箱組み（右端揃え）」を両立し、1行単位の追い込み・突き出しまで自動化する和文組版エンジン。</b><br>
-  <sub>Precision Japanese editorial typesetting (<i>Kumihan</i>, <i>Hakogumi</i> justification, and glyph-coordinate micro-fitting) for HTML/Markdown-to-PDF pipelines.</sub>
+  <b>語中分割ゼロの「形態素改行」と「箱組み（右端揃え）」を両立し、Web（Next.js / Astro / React）と長文 PDF の双方を自動組版・実座標監査する和文組版エンジン。</b><br>
+  <sub>Precision Japanese editorial typesetting (<i>Kumihan</i>, <i>Hakogumi</i> justification, and multi-viewport DOM / PDF coordinate auditing) for Next.js, Astro, React, and HTML-to-PDF pipelines.</sub>
 </p>
 
 ---
 
 ## Quick Install
 
+### A. As an Agent Skill (Claude Code / Codex / Antigravity / Cursor)
+
 ```bash
 npx skills add ximanuki/jp-editorial-engine
+```
+
+### B. As a Zero-Dependency npm Package (`Next.js` / `Astro` / `React` / `Vite`)
+
+```bash
+npm install github:ximanuki/jp-editorial-engine
 ```
 
 <details>
@@ -75,7 +83,69 @@ HTML / CSS（Pandoc + Headless Chromium）で複数ページの日本語白書�
 
 ---
 
-## Usage
+## Web Usage (`Next.js` / `Astro` / `React` — 外部辞書 0 KB)
+
+ブラウザおよび Node 18+ / Edge 標準搭載の `Intl.Segmenter("ja", { granularity: "word" })` に「接頭辞・助詞・送り仮名・単位の結合ルール」「UAX#14 `\u2060` 保護」「レスポンシブ文末短行落ちロック（`minTailChars: 4`）」を組み合わせているため、**数MBの形態素辞書をクライアントに配信することなく（外部依存 0 個）**、スマホ幅〜PC幅まで単語分断ゼロ・1〜3文字落ちゼロの日本語組版を実現します。
+
+### 1. Next.js App Router (RSC: クライアント JS 増加 0 byte) / React
+
+```tsx
+import "jp-editorial-engine/css";
+import { EditorialHeading, EditorialText } from "jp-editorial-engine/react";
+
+export default function FeatureSection() {
+  return (
+    <section>
+      <EditorialHeading as="h2">地域デジタル基盤の整備と安全確保に向けた提案</EditorialHeading>
+      <EditorialText protect={["自社プロダクト名"]}>
+        冬期の安全確保と住民サービスの持続可能性を両立させるため、再契約意向99.2％という評価基盤を活かした広域連携を推進します。
+      </EditorialText>
+    </section>
+  );
+}
+```
+
+### 2. Astro / Next.js MDX（Rehype プラグインで全記事へ一括適用）
+
+```js
+// astro.config.mjs
+import { defineConfig } from "astro/config";
+import rehypeEditorial from "jp-editorial-engine/rehype";
+
+export default defineConfig({
+  markdown: {
+    rehypePlugins: [[rehypeEditorial, { protect: ["自社プロダクト名"] }]],
+  },
+});
+// ※ 共通レイアウト側で `import "jp-editorial-engine/css";` を読み込んでください
+```
+
+### 3. CMS / 動的 HTML 文字列 & マルチ画面幅ブラウザ監査 CLI
+
+```ts
+import { formatEditorialHtml } from "jp-editorial-engine";
+
+// <code> / <pre> / <svg> を壊さずに <wbr> と \u2060 を挿入
+const safeHtml = formatEditorialHtml(cmsBodyHtml);
+```
+
+Playwright 等の追加インストール不要で、ローカルの Chrome / Chromium を使って **スマホ（`375px`）・タブレット（`768px`）・PC（`1280px`）の実描画行ボックスを一括監査**できます：
+
+```bash
+node scripts/audit_web.mjs http://localhost:3000 --viewports 375,768,1280
+```
+
+```text
+=== Web Editorial Typesetting Audit: http://localhost:3000 ===
+Viewport 375px: CLEAN (0 issues across 12 blocks)
+Viewport 768px: CLEAN (0 issues across 12 blocks)
+Viewport 1280px: CLEAN (0 issues across 12 blocks)
+=== Total detected Web typesetting issues: 0 ===
+```
+
+---
+
+## PDF Usage (`Pandoc` + `Headless Chromium` + `PyMuPDF`)
 
 ### 1. 5-Point PDF Coordinate Auditor (`scripts/audit_typesetting.py`)
 
@@ -175,7 +245,8 @@ pandoc report.md -f markdown -t html --wrap=none \
 | 用途・媒体 | 推奨ツール / スキル |
 | :--- | :--- |
 | **1〜3行のスライド見出し・SNS図解カード** | `BudouX` + `word-break: keep-all` + `text-align: left`（文節ラグ組） |
-| **A4/B5 横書き複数ページ白書・提案書・レポート（HTML → PDF）** | **`jp-editorial-engine`**（本リポジトリ） |
+| **日本語 Web サイト・LP・技術ブログ（`Next.js` / `Astro` / `React`）** | **`jp-editorial-engine`（`web/` モジュール ＋ `audit_web.mjs`）** |
+| **A4/B5 横書き複数ページ白書・提案書・レポート（HTML → PDF）** | **`jp-editorial-engine`（`scripts/` パイプライン ＋ `audit_typesetting.py`）** |
 | **縦書き・ルビ・学術組版・本格書籍組版** | [`minitype`](https://typeset.jp/)（TypeScript ヘッドレス組版エンジン） |
 
 ---
@@ -184,14 +255,21 @@ pandoc report.md -f markdown -t html --wrap=none \
 
 ```text
 jp-editorial-engine/
-├── SKILL.md                       # Agent instructions, 5 structural rules & decision matrix
-├── requirements.txt               # janome, pymupdf, budoux
+├── SKILL.md                       # Agent instructions for both Web & PDF workflows
+├── package.json                   # Zero-dependency ESM package (/react, /rehype, /css)
+├── requirements.txt               # Python deps for PDF workflow (janome, pymupdf, budoux)
+├── web/
+│   ├── editorial.mjs (.d.ts)      # Intl.Segmenter + grammar/UAX#14/anti-widow engine (0 KB dict)
+│   ├── react.mjs (.d.ts)          # Next.js RSC & React <EditorialText> / <EditorialHeading>
+│   └── rehype-editorial.mjs       # Astro / @next/mdx / Unified Rehype AST plugin
 ├── scripts/
+│   ├── audit_web.mjs              # Multi-viewport (375/768/1280px) Chrome CDP DOM auditor
 │   ├── build_pdf.py               # 1-command Markdown -> Hakogumi PDF + coordinate audit CLI
 │   ├── word_segmenter.py          # Janome POS morphological <wbr> + UAX#14 \u2060 engine
 │   ├── audit_typesetting.py       # PyMuPDF 5-point coordinate bbox auditor CLI
 │   └── fitting_helpers.py         # Pandoc sanitizer, cross-OS Chromium runner & micro-tracking
 └── assets/
+    ├── editorial-web.css          # Responsive Web stylesheet (mobile left / desktop Hakogumi)
     ├── editorial-hakogumi.css     # Reference A4 print stylesheet (1L rhythm & 2x2 grid)
     ├── hero-banner.png            # Key visual specimen plate
     ├── specimen-comparison.png    # 3-way typesetting comparison plate

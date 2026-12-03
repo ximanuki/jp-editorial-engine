@@ -1,0 +1,78 @@
+/* ==========================================================================
+   editorial-web.css
+   Responsive Japanese Editorial Stylesheet for Next.js / Astro / React / Web
+   ========================================================================== */
+
+/* 1. Prose Paragraphs, Lists & Table Cells (.ed-prose)
+   - Mobile (< 640px): Ragged-right (`text-align: left`) + morphological `<wbr>`
+     prevents mid-word cuts WITHOUT stretching narrow 18-char mobile lines.
+   - Tablet / Desktop (>= 640px): Flush rectangular Hakogumi (`text-align: justify`)
+     once column measure is wide enough (>= ~28em) for smooth inter-character spacing. */
+.ed-prose,
+.ed-container p,
+.ed-container li,
+.ed-container td,
+.ed-container dd,
+.ed-container blockquote {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  line-break: strict;
+  font-kerning: normal;
+  font-feature-settings: "halt" 1;
+  text-autospace: normal;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+@media (min-width: 640px) {
+  .ed-prose,
+  .ed-container p,
+  .ed-container li,
+  .ed-container dd,
+  .ed-container blockquote {
+    text-align: justify;
+    text-justify: inter-ideograph;
+  }
+}
+
+/* Force ragged-right even on desktop (e.g. narrow 3-column feature cards or sidebars) */
+.ed-prose-left {
+  text-align: left !important;
+}
+
+/* Force flush Hakogumi even on mobile when measure is known to be wide enough */
+.ed-prose-justify {
+  text-align: justify !important;
+  text-justify: inter-ideograph;
+}
+
+/* 2. Display & Section Headings (.ed-heading) */
+.ed-heading,
+.ed-container h1,
+.ed-container h2,
+.ed-container h3,
+.ed-container h4,
+.ed-container h5,
+.ed-container h6 {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  font-kerning: normal;
+  font-feature-settings: "palt" 1, "kern" 1;
+  text-autospace: normal;
+  text-align: left;
+  text-wrap: balance;
+}
+
+/* 3. Prevent Synthetic Browser Oblique Shearing on Japanese `<em>` */
+.ed-prose em,
+.ed-heading em,
+.ed-container em {
+  font-style: normal;
+}
+
+/* 4. Explicit Non-Breaking Span Utility */
+.ed-nowrap,
+.nowrap {
+  white-space: nowrap;
+}

@@ -1,25 +1,26 @@
 ---
 name: jp-editorial-engine
 description: >-
-  Japanese long-form editorial typesetting engine (組版・箱組み・形態素改行制御) and line-by-line paragraph/cell
-  micro-fitting (追い込み・突き出し) for HTML-to-PDF reports, whitepapers, proposals, and books. Eliminates mid-word
-  splits, right-edge rag, 1-to-5-char widow lines (短行落ち), over-stretched justification gaps, and Pandoc/BudouX
-  layout traps using Janome morphological segmentation, PyMuPDF coordinate auditing, and CSS micro-tracking.
-  Use when generating or polishing multi-page Japanese PDFs, whitepapers, policy proposals, or print layouts.
+  Japanese editorial typesetting engine (組版・箱組み・形態素改行制御・短行落ち防止) for both Web
+  (Next.js App Router RSC, Astro, React, MDX/Rehype — 0 KB external dictionary via Intl.Segmenter)
+  and Long-Form PDFs (HTML/Markdown-to-PDF reports, whitepapers, proposals, and books via Janome + PyMuPDF).
+  Eliminates mid-word splits, right-edge rag, 1-to-5-char widow lines, over-stretched mobile justification,
+  and Pandoc/BudouX layout traps, with automated multi-viewport DOM & PDF coordinate auditing.
 ---
 
 # Japanese Editorial Engine (`jp-editorial-engine`)
 
-A discipline and automated audit workflow that reproduces how human Japanese editorial designers (*版面設計・文字組版デザイナー*) fit multi-page documents line by line: achieving **crisp rectangular right edges (*箱組み / ベタ組みジャスティファイ*)** AND **unbroken semantic flow (*追い込み・突き出しによる短行落ち解消*)** simultaneously on a locked baseline grid.
+A full-stack Japanese editorial typesetting engine and automated audit workflow covering **both Responsive Web (`Next.js` / `Astro` / `React`) and Multi-Page Print PDF (`Pandoc` + `Headless Chromium` + `PyMuPDF`)**.
 
 ---
 
-## 1. When to Use (vs. Slide/Card Skills)
+## 1. When to Use (Web vs. PDF vs. Slide/Card)
 
-| Medium | Wrapping Strategy | Right Edge | Why |
+| Medium | Engine / Module | Right Edge | Why |
 |---|---|---|---|
-| **Slides / X Cards / Hero Copy** (1–3 short lines) | `BudouX <wbr>` (bunsetsu/phrase) + `word-break: keep-all` + `text-align: left` | Intentional phrase rag | Large display type looks best broken at wide 8–14 char semantic clauses (`文節改行`). |
-| **Long-Form PDF / Whitepaper / Book / Prose Tables** (Multi-page A4/B5) | **Morphological Word-Unit `<wbr>` (`Janome` POS) + `word-break: keep-all` + `text-align: justify` + Micro-Tracking** | **Flush rectangular edge (*箱組み*) + Zero mid-word breaks (*語中分割ゼロ*)** | Naive `word-break: normal` slices inside 2-kanji words (`確/保`, `醸/成`, `不/足`, `大/規模`), while wide `BudouX` phrases blow up spacing. **2-to-4-char morphological word `<wbr>`** allows compound splits (`安全/確保`, `出店者/売上`) while forbidding atomic mid-word breaks! |
+| **Slides / X Cards / Hero Copy** (1–3 short lines) | `BudouX <wbr>` + `word-break: keep-all` + `text-align: left` | Intentional phrase rag | Large display type looks best broken at wide 8–14 char semantic clauses (`文節改行`). |
+| **Responsive Web (`Next.js` / `Astro` / `React` / LP / Blog)** | **`web/editorial.mjs` (`Intl.Segmenter` 0 KB dict) + `<EditorialText>` / `rehypeEditorial` + `assets/editorial-web.css` + `scripts/audit_web.mjs`** | **Mobile `< 640px`: Ragged-right + word-safe · Desktop `>= 640px`: Flush Hakogumi + Anti-Widow Tail Lock** | Prevents mid-word slices (`サー / ビス`, `お / 金`) AND prevents 1–3 char orphan widows (`す。`, `ます。`) across *every* viewport width (`375px..1440px`) without shipping heavy client dictionaries! |
+| **Long-Form PDF / Whitepaper / Book** (Multi-page A4/B5) | **`scripts/word_segmenter.py` (`Janome` POS) + `assets/editorial-hakogumi.css` + `scripts/audit_typesetting.py` + Micro-Tracking** | **Flush rectangular edge (*箱組み*) + Zero mid-word breaks (*語中分割ゼロ*)** | Fixed measure allows exact line-by-line *oikomi/tsukidashi* (`±0.006–0.028em`) verified by PyMuPDF glyph coordinates. |
 
 > **Core Principle — Why Neither Raw Beta-Gumi Nor BudouX Alone Works for Books:**
 > 1. Raw `word-break: normal` breaks inside indivisible words (`安全確 / 保`, `お / 金`, `不 / 足`, `大 / 型`, `トイ / レ`).
@@ -136,10 +137,57 @@ Automated bbox auditing catches geometric defects, but **never ship without insp
 
 ---
 
-## 4. Bundled Resources
+## 4. Responsive Web Workflow (`Next.js` / `Astro` / `React`)
 
+When the user asks to improve Japanese typography on a **website, LP, blog, or React/Next.js/Astro app**:
+
+1. **Install or Copy Zero-Dependency Web Modules**:
+   - Either install directly via `npm install github:ximanuki/jp-editorial-engine` (0 runtime npm dependencies; uses standard `Intl.Segmenter("ja", { granularity: "word" })` + prefix/particle/okurigana/UAX#14 merger + `minTailChars: 4` sentence-tail anti-widow lock), OR copy `web/editorial.mjs` + `assets/editorial-web.css` into the project.
+2. **Choose the Integration Layer**:
+   - **Next.js App Router (RSC — 0 bytes client JS!) / React**:
+     ```tsx
+     import "jp-editorial-engine/css";
+     import { EditorialHeading, EditorialText } from "jp-editorial-engine/react";
+
+     export default function Section() {
+       return (
+         <section>
+           <EditorialHeading as="h2">地域デジタル基盤の整備に向けた提案</EditorialHeading>
+           <EditorialText protect={["自社サービス名"]}>
+             冬期の安全確保と住民サービスの持続可能性を両立させるため、広域連携を推進します。
+           </EditorialText>
+         </section>
+       );
+     }
+     ```
+   - **Astro / Next.js MDX (`rehype` — 1-line site-wide Markdown/MDX integration)**:
+     ```js
+     // astro.config.mjs
+     import rehypeEditorial from "jp-editorial-engine/rehype";
+     import "jp-editorial-engine/css"; // import in base Layout.astro
+     export default defineConfig({
+       markdown: { rehypePlugins: [[rehypeEditorial, { protect: ["自社サービス名"] }]] },
+     });
+     ```
+   - **Raw HTML / CMS Strings**: `formatEditorialHtml(cmsHtml, { protect: [...] })` + `class="ed-container"` on `<article>` / `<main>`.
+3. **Mandatory Multi-Viewport DOM Audit (`375px` Mobile / `768px` Tablet / `1280px` Desktop)**:
+   Run `scripts/audit_web.mjs` against the running dev server (`http://localhost:3000` / `4321`) or built HTML file to verify `0 issues` across mobile, tablet, and desktop viewports:
+   ```bash
+   node scripts/audit_web.mjs http://localhost:3000 --viewports 375,768,1280
+   ```
+   - Never apply `text-align: justify` below `640px` on narrow mobile screens (`editorial-web.css` handles this automatically: `left` on `< 640px`, `justify` on `>= 640px`).
+
+---
+
+## 5. Bundled Resources
+
+- [`web/editorial.mjs`](web/editorial.mjs) & [`web/editorial.d.ts`](web/editorial.d.ts): Zero-dependency JS/TS core (`segmentJapaneseWords`, `toEditorialSegments`, `formatEditorialHtml`).
+- [`web/react.mjs`](web/react.mjs) & [`web/react.d.ts`](web/react.d.ts): Next.js RSC / React `<EditorialText>` and `<EditorialHeading>` components (no `dangerouslySetInnerHTML`).
+- [`web/rehype-editorial.mjs`](web/rehype-editorial.mjs): Universal Rehype AST plugin for Astro, `@next/mdx`, and Unified pipelines.
+- [`assets/editorial-web.css`](assets/editorial-web.css): Responsive Web CSS (`.ed-prose`, `.ed-heading`, `.ed-container`).
+- [`scripts/audit_web.mjs`](scripts/audit_web.mjs): Zero-dependency Headless Chrome CDP multi-viewport (`375px` / `768px` / `1280px`) Web typesetting auditor.
 - [`scripts/build_pdf.py`](scripts/build_pdf.py): One-command Markdown-to-Hakogumi PDF builder (`python3 scripts/build_pdf.py input.md -o output.pdf --audit`).
-- [`scripts/word_segmenter.py`](scripts/word_segmenter.py): Morphological word-boundary `<wbr>` + `\u2060` Word Joiner engine (`segment_japanese_words`, `segment_html_for_typesetting`, plus stdin/stdout CLI) powered by `janome`. Preserves `<svg>`, `<pre>`, `<code>`, `<style>`, and `<script>` blocks untouched.
-- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): Standalone CLI PDF auditor (`--min-last`, `--rag-tol`, `--stretch-tol`, `--expected-pages`, `--skip-pages auto`, `--protect`, `--json`) checking `MID_WORD`, `WIDOW`, `RAG`, `STRETCH`, and `PAGE_COUNT`.
-- [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py): Reusable Python post-processors (`sanitize_pandoc_tables`, `apply_micro_fitting`, `apply_editorial_nowrap`, `apply_heading_budoux`, `render_html_to_pdf`).
-- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css): Reference A4 print CSS stylesheet implementing locked `1L` proportional rhythm, 2×2 four-quadrant synthesis grids, Hakogumi justification, unboxed editorial tables, Pandoc loose-list resets, and `.fit-tight-*` / `.fit-loose-*` utilities.
+- [`scripts/word_segmenter.py`](scripts/word_segmenter.py): Python `janome` morphological `<wbr>` + `\u2060` engine for print PDF pipelines.
+- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): PyMuPDF 5-point PDF glyph-coordinate auditor CLI (`MID_WORD`, `WIDOW`, `RAG`, `STRETCH`, `PAGE_COUNT`).
+- [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py): Pandoc/HTML post-processors and cross-OS Chromium PDF runner.
+- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css): Reference A4 print CSS stylesheet (`1L` proportional rhythm & `2×2` grid).

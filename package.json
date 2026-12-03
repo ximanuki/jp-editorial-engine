@@ -1,0 +1,65 @@
+{
+  "name": "jp-editorial-engine",
+  "version": "1.1.0",
+  "description": "Japanese editorial typesetting engine for Web (Next.js / Astro / React) and PDF (Pandoc + Chromium + PyMuPDF)",
+  "license": "MIT",
+  "author": "ximanuki",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ximanuki/jp-editorial-engine.git"
+  },
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./web/editorial.d.ts",
+      "default": "./web/editorial.mjs"
+    },
+    "./web": {
+      "types": "./web/editorial.d.ts",
+      "default": "./web/editorial.mjs"
+    },
+    "./react": {
+      "types": "./web/react.d.ts",
+      "default": "./web/react.mjs"
+    },
+    "./rehype": {
+      "types": "./web/rehype-editorial.d.ts",
+      "default": "./web/rehype-editorial.mjs"
+    },
+    "./css": "./assets/editorial-web.css",
+    "./print.css": "./assets/editorial-hakogumi.css"
+  },
+  "files": [
+    "SKILL.md",
+    "README.md",
+    "LICENSE",
+    "requirements.txt",
+    "web/",
+    "scripts/",
+    "assets/"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "japanese",
+    "typesetting",
+    "typography",
+    "kumihan",
+    "hakogumi",
+    "nextjs",
+    "astro",
+    "react",
+    "rehype",
+    "pdf",
+    "agent-skills"
+  ]
+}
