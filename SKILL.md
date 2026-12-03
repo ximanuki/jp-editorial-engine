@@ -18,11 +18,13 @@ A discipline and automated audit workflow that reproduces how human Japanese edi
 
 | Medium | Wrapping Strategy | Right Edge | Why |
 |---|---|---|---|
-| **Slides / X Cards / Hero Copy** (1–3 short lines) | `BudouX <wbr>` + `word-break: keep-all` + `text-align: left` | Intentional phrase rag | Large display type looks best broken at semantic clauses (`文節改行`). |
-| **Long-Form PDF / Whitepaper / Book / Prose Tables** (Multi-page A4/B5) | **`word-break: normal` + `line-break: strict` + `text-align: justify` + Pinpoint `.nowrap`** | **Flush rectangular edge (*箱組み*)** | Applying `BudouX + keep-all` to long-form prose either leaves 4–8 char holes on the right edge (if `left`) or blows up inter-character spacing (if `justify`). |
+| **Slides / X Cards / Hero Copy** (1–3 short lines) | `BudouX <wbr>` (bunsetsu/phrase) + `word-break: keep-all` + `text-align: left` | Intentional phrase rag | Large display type looks best broken at wide 8–14 char semantic clauses (`文節改行`). |
+| **Long-Form PDF / Whitepaper / Book / Prose Tables** (Multi-page A4/B5) | **Morphological Word-Unit `<wbr>` (`Janome` POS) + `word-break: keep-all` + `text-align: justify` + Micro-Tracking** | **Flush rectangular edge (*箱組み*) + Zero mid-word breaks (*語中分割ゼロ*)** | Naive `word-break: normal` slices inside 2-kanji words (`確/保`, `醸/成`, `不/足`, `大/規模`), while wide `BudouX` phrases blow up spacing. **2-to-4-char morphological word `<wbr>`** allows compound splits (`安全/確保`, `出店者/売上`) while forbidding atomic mid-word breaks! |
 
-> **Rule #1 — Never apply `BudouX` + `word-break: keep-all` to long-form body paragraphs or table cells.**  
-> Restrict `BudouX` + `keep-all` strictly to display headings (`h1`–`h4`) and cover copy.
+> **Core Principle — Why Neither Raw Beta-Gumi Nor BudouX Alone Works for Books:**
+> 1. Raw `word-break: normal` breaks inside indivisible words (`安全確 / 保`, `お / 金`, `不 / 足`, `大 / 型`, `トイ / レ`).
+> 2. `BudouX` groups 10–15-char clauses (`観光文化スポーツ部の新設による`) as one block, leaving 6-char holes on the right edge or huge justification gaps.
+> 3. **Morphological Word-Unit `<wbr>` (`scripts/word_segmenter.py`) + `word-break: keep-all` + `text-align: justify`** keeps every atomic word intact (`確保`, `お金`, `不足`, `大型`, `トイレ`), permits clean breaks at constituent boundaries of compounds (`安全<wbr>確保`, `出店者<wbr>売上`, `大規模<wbr>催事`), glues particles/suffixes/closing-brackets with `\u2060` (Word Joiner), and uses micro-tracking (`.fit-tight-*` / `.fit-loose-*`) to eliminate any remaining stretch or short widow lines.
 
 ---
 

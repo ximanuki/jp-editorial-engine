@@ -15,18 +15,22 @@ Usage:
   python3 scripts/audit_typesetting.py output.pdf --json
 """
 import sys
+import os
 import re
 import json
 import argparse
 import fitz  # PyMuPDF
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from word_segmenter import segment_japanese_words
+
 PUNCT_STRIP = re.compile(
-    r"^[\s\u200b「『（【〔〈《［｛(\[]+|[\s\u200b。、．，・：；）」』】〕〉》］｝)\].,:;!?]+$"
+    r"^[\s\u200b\u2060「『（【〔〈《［｛(\[]+|[\s\u200b\u2060。、．，・：；）」』】〕〉》］｝)\].,:;!?]+$"
 )
 
 
 def clean_visible(s: str) -> str:
-    return re.sub(r"[\s\u200b]+", "", s)
+    return re.sub(r"[\s\u200b\u2060]+", "", s)
 
 
 def estimate_natural_width(vis_str: str, font_size: float) -> float:
@@ -244,27 +248,37 @@ def audit_pdf(
                             }
                         )
 
-            # 4. Broken number+unit or prefix across lines
+            # 4. Morphological Mid-Word Split Check (語中分割検査)
+            full_vis = "".join(ln["vis"] for ln in g)
+            valid_tokens = [
+                clean_visible(t) for t in segment_japanese_words(full_vis) if clean_visible(t)
+            ]
+            valid_breaks = set()
+            acc = 0
+            for vt in valid_tokens:
+                acc += len(vt)
+                valid_breaks.add(acc)
+
+            cur_pos = 0
             for idx in range(len(g) - 1):
                 end_txt = g[idx]["vis"]
                 next_txt = g[idx + 1]["vis"]
-                if re.search(r"[0-9,.\uFF10-\uFF19]$", end_txt) and re.match(
-                    r"^(万|億|兆|円|％|%|人|名|件|店|社|回|年|月|日|km|m|kg|g|カ年|車線|歳|倍|割)",
-                    next_txt,
-                ):
+                cur_pos += len(end_txt)
+                if cur_pos not in valid_breaks:
+                    t_acc = 0
+                    broken_tok = ""
+                    for vt in valid_tokens:
+                        if t_acc < cur_pos < t_acc + len(vt):
+                            left_part = vt[: cur_pos - t_acc]
+                            right_part = vt[cur_pos - t_acc :]
+                            broken_tok = f"{left_part} / {right_part} (in '{vt}')"
+                            break
+                        t_acc += len(vt)
                     page_issues.append(
                         {
-                            "type": "SPLIT_NUM",
+                            "type": "MID_WORD",
                             "y": round(g[idx]["y0"], 1),
-                            "context": f"'{end_txt[-8:]}' / '{next_txt[:8]}'",
-                        }
-                    )
-                if re.search(r"(令和|昭和|平成|第|約|n=|〒)$", end_txt):
-                    page_issues.append(
-                        {
-                            "type": "SPLIT_PREFIX",
-                            "y": round(g[idx]["y0"], 1),
-                            "context": f"'{end_txt[-8:]}' / '{next_txt[:8]}'",
+                            "context": f"'{end_txt[-10:]}' / '{next_txt[:10]}' -> 語中分割: {broken_tok}",
                         }
                     )
 

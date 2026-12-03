@@ -35,7 +35,7 @@ body {
     font-kerning: normal;
     text-autospace: normal;
     line-break: strict;
-    word-break: normal;
+    word-break: keep-all; /* Pair with scripts/word_segmenter.py morphological <wbr> */
     overflow-wrap: break-word;
 }
 

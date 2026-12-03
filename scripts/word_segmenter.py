@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+word_segmenter.py — Morphological Word-Boundary Engine for Japanese Editorial Typesetting
+
+Uses Janome (pure-Python IPADIC morphological analyzer) to segment Japanese text into minimal
+indivisible lexical word units (<wbr> + CSS `word-break: keep-all; text-align: justify;`):
+  - NEVER breaks inside an atomic word (確保, 醸成, モノ, お金, 大規模, 不足, 大型, 危機, トイレ, etc.)
+  - ALLOWS clean breaks between constituent words of compound nouns (安全 | 確保, 出店者 | 売上, 大規模 | 催事)
+  - Glues prefixes forward and suffixes, particles, auxiliaries, and closing punctuation backward
+  - Inserts Unicode WORD JOINER (\u2060) around internal brackets/hyphens where UAX #14 would leak breaks
+"""
+import re
+from typing import Iterable, List
+from janome.tokenizer import Tokenizer
+
+_TOK = Tokenizer()
+
+OPEN_BR = set("「『（【〔〈《［｛([\"“‘")
+CLOSE_BR = set("」』）】〕〉》］｝)]\"”’。、．，・：；！？!?％%")
+WORD_JOINER = "\u2060"
+
+DEFAULT_PROTECTED_TERMS = [
+    "サプライチェーン", "パートナーシップ", "エレクトロニクス", "インバウンド",
+    "レジリエンス", "コンベンション", "デジタルスタンプ", "シャトルバス",
+    "バイオトイレ", "スポーツ大会", "SA・PA", "Uターン",
+    "市外客", "県外客", "市内客", "県内市外", "テント席", "休憩席", "手洗い場", "着脱場",
+    "お願い申し上げます。", "まいりたいと存じます。",
+]
+
+
+def is_kanji(s: str) -> bool:
+    return bool(s) and all(("\u4e00" <= c <= "\u9fff") or c == "々" for c in s)
+
+
+def segment_japanese_words(text: str, extra_protected: Iterable[str] = ()) -> List[str]:
+    """Segment Japanese prose into minimal indivisible editorial word units."""
+    terms = sorted(set(DEFAULT_PROTECTED_TERMS) | set(extra_protected), key=len, reverse=True)
+    prot_re = re.compile("(" + "|".join(re.escape(w) for w in terms) + ")") if terms else None
+
+    chunks = prot_re.split(text) if prot_re else [text]
+    items = []
+    for ch in chunks:
+        if not ch:
+            continue
+        if prot_re and prot_re.fullmatch(ch):
+            items.append([ch, "名詞", "固有名詞"])
+            continue
+        sub_parts = re.split(r"(・|／|：|\s+)", ch)
+        for sp in sub_parts:
+            if not sp:
+                continue
+            if sp.isspace():
+                items.append([sp, "記号", "空白"])
+                continue
+            if sp in ("・", "／", "："):
+                items.append([sp, "記号", "一般"])
+                continue
+            for t in _TOK.tokenize(sp):
+                p = t.part_of_speech.split(",")
+                items.append([t.surface, p[0], p[1]])
+
+    # Pass 1: Merge numbers, eras, dates, units, URLs, ASCII words, and contiguous Katakana words
+    m1 = []
+    for surf, p0, p1 in items:
+        if m1:
+            ps, pp0, pp1 = m1[-1]
+            if ps.startswith(("http://", "https://", "URL：http")) or (
+                ps.endswith("URL：") and surf.startswith("http")
+            ):
+                if not re.match(r"^[\s　）)]", surf):
+                    m1[-1][0] += surf
+                    continue
+            if re.search(r"[0-9A-Za-z.,:=\-]$", ps) and re.match(
+                r"^[0-9A-Za-z.,:=\-%％万円億兆人名件店舗社回年ヶカ月日車線倍割歳号丁目番地]+$",
+                surf,
+            ):
+                m1[-1][0] += surf
+                m1[-1][1] = "名詞"
+                continue
+            if re.search(r"(?:令和|昭和|平成|第|約|n=|p\.|〒|国道|県道|TEL：)$", ps) and re.match(
+                r"^[0-9０-９]", surf
+            ):
+                m1[-1][0] += surf
+                m1[-1][1] = "名詞"
+                continue
+            if re.search(r"[0-9０-９](?:年|月|カ|ヶ|丁)?$", ps) and re.match(
+                r"^(?:年度|年|月|日|カ年|ヶ月|カ月|時間|分|秒|万|億|兆|円|％|%|人|名|件|店|店舗|回|台|車線|km|m|超|規模|強|弱|余|号|目)$",
+                surf,
+            ):
+                m1[-1][0] += surf
+                m1[-1][1] = "名詞"
+                continue
+            if re.search(r"[\u30A1-\u30FA\u30FC-\u30FF]$", ps) and re.match(
+                r"^[\u30A1-\u30FA\u30FC-\u30FF]+$", surf
+            ):
+                m1[-1][0] += surf
+                continue
+        m1.append([surf, p0, p1])
+
+    # Pass 2: Merge prefixes (接頭詞), demonstratives, and leading 1-kanji noun modifiers
+    m2 = []
+    i = 0
+    while i < len(m1):
+        surf, p0, p1 = m1[i]
+        if i + 1 < len(m1):
+            nsurf, np0, np1 = m1[i + 1]
+            if p0 == "接頭詞" or surf in (
+                "この", "その", "あの", "どの", "同", "各", "全", "本", "新", "旧", "現", "次", "前",
+                "総", "好", "高", "多", "大", "小", "再", "未", "非", "不", "無", "一", "両", "諸",
+            ):
+                if not all(c in CLOSE_BR or c in OPEN_BR or c.isspace() for c in nsurf):
+                    m1[i + 1][0] = surf + nsurf
+                    i += 1
+                    continue
+            prev_is_noun = bool(m2) and m2[-1][1] == "名詞"
+            if len(surf) == 1 and is_kanji(surf) and p0 == "名詞" and not prev_is_noun and np0 == "名詞":
+                m1[i + 1][0] = surf + nsurf
+                i += 1
+                continue
+        m2.append([surf, p0, p1])
+        i += 1
+
+    # Pass 3: Attach opening brackets forward
+    m2b = []
+    i = 0
+    while i < len(m2):
+        surf, p0, p1 = m2[i]
+        if all(c in OPEN_BR for c in surf) and i + 1 < len(m2):
+            m2[i + 1][0] = surf + m2[i + 1][0]
+            i += 1
+            continue
+        m2b.append([surf, p0, p1])
+        i += 1
+
+    # Pass 4: Attach suffixes, 1-kanji tail nouns, auxiliaries, particles, and closing punctuation backward
+    m3 = []
+    for surf, p0, p1 in m2b:
+        if m3:
+            ps, pp0, pp1 = m3[-1]
+            attach_back = False
+            if all(c in CLOSE_BR for c in surf):
+                attach_back = True
+            elif p1 == "接尾":
+                attach_back = True
+            elif p0 in ("助詞", "助動詞"):
+                attach_back = True
+            elif p0 in ("動詞", "形容詞") and p1 == "非自立":
+                if len(surf) == 1 or not ps.endswith(("て", "で")):
+                    attach_back = True
+            elif pp0 == "動詞" and p0 == "動詞" and len(ps) <= 3 and not ps.endswith(("て", "で")):
+                attach_back = True
+            elif pp0 == "名詞" and surf in ("する", "し", "さ", "せ", "できる", "でき") and len(ps) <= 4:
+                attach_back = True
+            elif len(surf) == 1 and is_kanji(surf) and p0 == "名詞" and pp0 == "名詞":
+                attach_back = True
+            if attach_back:
+                m3[-1][0] += surf
+                if p0 in ("動詞", "形容詞", "助動詞", "助詞"):
+                    m3[-1][1] = p0
+                continue
+        m3.append([surf, p0, p1])
+
+    return [x[0] for x in m3]
+
+
+def protect_internal_breaks(token: str) -> str:
+    """Insert WORD JOINER (\u2060) inside indivisible tokens to block UAX #14 bracket/hyphen leaks."""
+    if len(token) <= 1:
+        return token
+    token = re.sub(r"([」』）】〕〉》)])(?=[^\s])", r"\1" + WORD_JOINER, token)
+    token = re.sub(r"([「『（【〔〈《(])", r"\1" + WORD_JOINER, token)
+    core, trail = token[:-1], token[-1]
+    core = core.replace("-", "-" + WORD_JOINER).replace("〜", "〜" + WORD_JOINER)
+    if "SA・PA" in token:
+        return token.replace("SA・PA", f"SA{WORD_JOINER}・{WORD_JOINER}PA")
+    return core + trail
+
+
+def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] = ()) -> str:
+    """
+    Insert <wbr> strictly at valid morphological word boundaries across HTML text nodes
+    (preserving <svg> blocks and .nowrap / .prop-badge spans untouched).
+    Pair with CSS `word-break: keep-all; text-align: justify;`.
+    """
+    svg_blocks = []
+
+    def _stash_svg(m):
+        svg_blocks.append(m.group(0))
+        return f"__SVG_BLOCK_{len(svg_blocks) - 1}__"
+
+    staged = re.sub(r"<svg\b[^>]*>.*?</svg>", _stash_svg, html_str, flags=re.DOTALL | re.IGNORECASE)
+
+    parts = re.split(r"(<[^>]+>)", staged)
+    skip_depth = 0
+    out = []
+    for idx, part in enumerate(parts):
+        if part.startswith("<"):
+            if 'class="nowrap"' in part or 'class="prop-badge"' in part:
+                skip_depth += 1
+            elif part == "</span>" and skip_depth > 0:
+                skip_depth -= 1
+            out.append(part)
+        else:
+            if skip_depth > 0 or not part or part.isspace():
+                out.append(part)
+                continue
+            m_ws = re.match(r"^(\s*)(.*?)(\s*)$", part, flags=re.DOTALL)
+            lead_ws, body, trail_ws = m_ws.group(1), m_ws.group(2), m_ws.group(3)
+            if not body:
+                out.append(part)
+                continue
+            words = segment_japanese_words(body, extra_protected=extra_protected)
+            buf = []
+            for w in words:
+                if w.isspace():
+                    buf.append(w)
+                else:
+                    sw = protect_internal_breaks(w)
+                    if buf and not buf[-1].isspace():
+                        buf.append("<wbr>")
+                    buf.append(sw)
+            joined = "".join(buf)
+            if idx >= 2 and parts[idx - 1].startswith("</") and re.match(
+                r"^[はがをにでとのへやも、。）」』】]", body
+            ):
+                joined = WORD_JOINER + joined
+            out.append(f"{lead_ws}{joined}{trail_ws}")
+
+    res = "".join(out)
+    for i, svg in enumerate(svg_blocks):
+        res = res.replace(f"__SVG_BLOCK_{i}__", svg)
+    return res
