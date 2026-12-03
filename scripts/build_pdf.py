@@ -81,10 +81,6 @@ def main():
         f.write(full_html)
 
     try:
-        node_bin = shutil.which("node")
-        prekern_script = os.path.join(SCRIPT_DIR, "prekern_html.mjs")
-        if node_bin and os.path.exists(prekern_script):
-            subprocess.run([node_bin, prekern_script, out_html, "-o", out_html], check=True)
         render_html_to_pdf(out_html, out_pdf)
         print(f"Built PDF: {out_pdf}")
     finally:

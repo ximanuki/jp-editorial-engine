@@ -257,19 +257,11 @@ pre code {
     font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
-.ed-latin-optical {
-    font-size: calc(1em * var(--ed-latin-scale, 1));
-    vertical-align: var(--ed-latin-shift, 0em);
-    letter-spacing: 0em;
-    font-variant-ligatures: common-ligatures contextual;
-    font-feature-settings: "liga" 1, "calt" 1;
-}
-
 .ed-caps-optical {
     font-size: calc(1em * var(--ed-caps-scale, 0.96));
     vertical-align: var(--ed-latin-shift, 0em);
     letter-spacing: 0em;
-    font-feature-settings: "cpsp" 1;
+    font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
 .ed-vertical {

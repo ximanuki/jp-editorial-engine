@@ -18,16 +18,11 @@ export {
   getGlyphOpticalProfile,
   computeContextualTrackingOffset,
   solveOpticalKerning,
-  solveCanvasOpticalKerning,
   measureCanvasOpticalKerning,
-  hydrateOpticalElements,
-  fitProseParagraphs,
-  observeProseHakogumi,
   isCursiveFontFamily,
   groupOpticalRuns,
   normalizeJapaneseKana,
   splitGraphemes,
-  tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
 
 export {
@@ -42,7 +37,7 @@ import {
   solveOpticalKerning,
   groupOpticalRuns,
   normalizeJapaneseKana,
-  tokenizeOpticalUnits,
+  splitGraphemes,
 } from "./optical-kerning.mjs";
 
 const _SEGMENTER =
@@ -82,7 +77,6 @@ const SUFFIX_KANJI_SET = new Set([
   "業", "界", "部", "課", "室", "局", "庁", "省", "県", "市", "区", "町", "村", "駅", "線", "道", "港",
   "書", "表", "図", "案", "策", "法", "制", "度", "権", "力", "感", "観", "論", "説", "集", "録", "誌",
   "者", "員", "家", "生", "長", "団", "会", "社", "店", "所", "院", "校", "園", "館", "網", "源", "枠",
-  "可能", "可能性", "不能", "不可欠",
 ]);
 
 const DEFAULT_PROTECTED = [
@@ -127,11 +121,7 @@ export function protectInternalBreaks(token) {
  * @returns {string[]}
  */
 export function segmentJapaneseWords(rawText, options = {}) {
-  // Bind `<Product> <Version>` (e.g. `Next.js 15`, `React 19`, `iOS 18`) with NBSP so bare version numbers never orphan
-  const text = normalizeJapaneseKana(rawText).replace(
-    /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
-    "$1\u00a0$2"
-  );
+  const text = normalizeJapaneseKana(rawText);
   if (!text) return [];
   const { protect = [], minTailChars = 4 } = options;
 
@@ -261,22 +251,11 @@ export function segmentJapaneseWords(rawText, options = {}) {
 
       if (CLOSE_BR_RE.test(surf)) {
         attachBack = true;
-      } else if (
-        // Allow a clean wrap boundary before compound postpositional stems (`開発に / おいても`, `課題に / ついて`, `連携に / よって`)
-        // when the preceding phrase already has >= 3 core chars, preventing 8-to-10 char monster bricks on narrow mobile columns!
-        coreLength(ps) >= 3 &&
-        /[にをでと]$/.test(ps) &&
-        /^(?:おい|おける|おいて|つい|ついて|よっ|よって|対し|対して|関し|関して|めぐり|めぐる|通じ|通じて)$/.test(surf)
-      ) {
-        attachBack = false;
       } else if (BACKWARD_GRAMMAR_SET.has(surf)) {
-        // Prevent 8-to-15 char monster tokens that cause justified STRETCH: if the preceding noun/verb is already >= 4 chars
-        // and `surf` is a 2+ char conjunctive/postpositional particle ("まで", "ながら", "における", "によって"),
+        // Prevent 9-to-15 char monster tokens that cause justified STRETCH: if the preceding noun is already >= 6 chars
+        // (e.g. "デスクトップ", "パートナーシップ") and `surf` is a 2+ char compound/postpositional phrase ("まで", "における", "によって"),
         // allow a clean wrap boundary before `surf` while always gluing 1-char particles ("は","が","を","に","で","の")!
-        attachBack = !(
-          (coreLength(ps) >= 6 && surf.length >= 2) ||
-          (coreLength(ps) >= 4 && /^(?:ながら|ばかり|くらい|ぐらい|として|とともに|によって|における|について|に関して|に対して)$/.test(surf))
-        );
+        attachBack = !(coreLength(ps) >= 6 && surf.length >= 2);
       } else if (SUFFIX_KANJI_SET.has(surf) && KANJI_ONLY_RE.test(ps.slice(-1))) {
         attachBack = true;
       } else if (surf.length === 1 && KANJI_ONLY_RE.test(surf) && KANJI_ONLY_RE.test(ps.slice(-1)) && ps.length <= 2) {
@@ -475,8 +454,8 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     includeSrOnly = true,
   } = options;
 
-  const units = tokenizeOpticalUnits(text, { fontFamily, direction });
-  if (units.length > maxOpticalLength) {
+  const graphemes = splitGraphemes(text);
+  if (graphemes.length > maxOpticalLength) {
     return formatEditorialLeadHtml(text, options);
   }
 
@@ -491,32 +470,31 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     fontFamily,
   });
 
-  // Compute optical-unit index boundaries where `<wbr>` is permitted
+  // Compute grapheme index boundaries where `<wbr>` is permitted
   const wbrIndices = new Set();
   let charAcc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
-    charAcc += tokenizeOpticalUnits(wordSegs[w], { fontFamily, direction }).length;
+    charAcc += splitGraphemes(wordSegs[w]).length;
     wbrIndices.add(charAcc);
   }
-
-  const renderUnitSpan = (u, tr) => {
-    const style = Math.abs(tr) >= 0.004 ? ` style="letter-spacing:${tr}em"` : "";
-    return `<span data-ed-u="1"${style}>${escapeHtml(u)}</span>`;
-  };
 
   const runs = groupOpticalRuns(nodes, wbrIndices, { direction });
   const pieces = runs.map((r) => {
     if (r.type === "wbr") return "<wbr>";
     if (r.type === "tcy") return `<span class="ed-tcy">${escapeHtml(r.text)}</span>`;
-    if (r.type === "latin_optical") {
-      const inner = r.chars.map((c) => renderUnitSpan(c.char, c.trackingEm)).join("");
-      return `<span class="ed-latin-optical">${inner}</span>`;
-    }
+    if (r.type === "latin") return `<span class="ed-latin">${escapeHtml(r.text)}</span>`;
     if (r.type === "caps") {
-      const inner = r.chars.map((c) => renderUnitSpan(c.char, c.trackingEm)).join("");
+      const inner = r.chars
+        .map((c) =>
+          c.trackingEm !== 0
+            ? `<span style="letter-spacing:${c.trackingEm}em">${escapeHtml(c.char)}</span>`
+            : escapeHtml(c.char)
+        )
+        .join("");
       return `<span class="ed-caps-optical">${inner}</span>`;
     }
-    return renderUnitSpan(r.char, r.trackingEm);
+    const esc = escapeHtml(r.char);
+    return r.trackingEm !== 0 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
   });
 
   if (!includeSrOnly) {

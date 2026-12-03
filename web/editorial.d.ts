@@ -20,16 +20,11 @@ export {
   getGlyphOpticalProfile,
   computeContextualTrackingOffset,
   solveOpticalKerning,
-  solveCanvasOpticalKerning,
   measureCanvasOpticalKerning,
-  hydrateOpticalElements,
-  fitProseParagraphs,
-  observeProseHakogumi,
   isCursiveFontFamily,
   groupOpticalRuns,
   normalizeJapaneseKana,
   splitGraphemes,
-  tokenizeOpticalUnits,
 } from "./optical-kerning.js";
 
 export {

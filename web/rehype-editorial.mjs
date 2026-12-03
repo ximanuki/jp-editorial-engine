@@ -15,7 +15,7 @@ import {
   solveOpticalKerning,
   groupOpticalRuns,
   normalizeJapaneseKana,
-  tokenizeOpticalUnits,
+  splitGraphemes,
 } from "./optical-kerning.mjs";
 
 const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math"]);
@@ -100,15 +100,9 @@ function buildOpticalFragmentHast(rawText, tag, options) {
   const wbrIndices = new Set();
   let acc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
-    acc += tokenizeOpticalUnits(wordSegs[w], { direction }).length;
+    acc += splitGraphemes(wordSegs[w]).length;
     wbrIndices.add(acc);
   }
-
-  const makeUnitNode = (u, tr) => {
-    const props = { "data-ed-u": "1" };
-    if (Math.abs(tr) >= 0.004) props.style = `letter-spacing:${tr}em`;
-    return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: u }] };
-  };
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
   return runs.map((r) => {
@@ -118,23 +112,34 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     if (r.type === "tcy") {
       return { type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: r.text }] };
     }
-    if (r.type === "latin_optical") {
-      return {
-        type: "element",
-        tagName: "span",
-        properties: { className: ["ed-latin-optical"] },
-        children: r.chars.map((c) => makeUnitNode(c.char, c.trackingEm)),
-      };
+    if (r.type === "latin") {
+      return { type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: r.text }] };
     }
     if (r.type === "caps") {
       return {
         type: "element",
         tagName: "span",
         properties: { className: ["ed-caps-optical"] },
-        children: r.chars.map((c) => makeUnitNode(c.char, c.trackingEm)),
+        children: r.chars.map((c) =>
+          c.trackingEm !== 0
+            ? {
+                type: "element",
+                tagName: "span",
+                properties: { style: `letter-spacing:${c.trackingEm}em` },
+                children: [{ type: "text", value: c.char }],
+              }
+            : { type: "text", value: c.char }
+        ),
       };
     }
-    return makeUnitNode(r.char, r.trackingEm);
+    return r.trackingEm !== 0
+      ? {
+          type: "element",
+          tagName: "span",
+          properties: { style: `letter-spacing:${r.trackingEm}em` },
+          children: [{ type: "text", value: r.char }],
+        }
+      : { type: "text", value: r.char };
   });
 }
 
@@ -197,10 +202,10 @@ export default function rehypeEditorial(options = {}) {
         }
       }
 
-      // h1–h3 (Japanese, Wao-konshoku, OR pure English!) -> unified `.ed-sr-only` + `data-ed-u` optical layer!
+      // h1–h3 (plain OR containing inline `<code>`/`<strong>`/`<a>`) -> unified `.ed-sr-only` + optical visual layer!
       if (isOpticalTarget && Array.isArray(node.children) && node.children.length > 0) {
         const plain = normalizeJapaneseKana(extractHastPlainText(node).trim());
-        if (plain && tokenizeOpticalUnits(plain, { direction }).length <= 180) {
+        if (plain && /[\u3040-\u30ff\u4e00-\u9fff]/.test(plain) && splitGraphemes(plain).length <= 180) {
           const visualChildren = transformOpticalHeadingChildren(node.children, tag, {
             direction,
             darkMode,

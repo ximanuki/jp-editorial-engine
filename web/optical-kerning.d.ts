@@ -8,34 +8,27 @@ export interface OpticalKerningOptions {
   darkMode?: boolean;
   tone?: SpacingTone;
   fontFamily?: string;
-  latinFontFamily?: string;
-  latinScale?: number;
   paltActive?: boolean;
-  preferCanvas?: boolean;
-}
-
-export interface GlyphKerningNode {
-  char: string;
-  kind: string;
-  trackingEm: number;
-  measured?: boolean;
+  textAutospace?: boolean;
 }
 
 export type OpticalRun =
   | { type: "wbr" }
   | { type: "tcy"; text: string }
-  | { type: "latin_optical"; text: string; chars: Array<{ char: string; trackingEm: number }> }
+  | { type: "latin"; text: string }
   | { type: "caps"; text: string; chars: Array<{ char: string; trackingEm: number }> }
   | { type: "char"; char: string; kind: string; trackingEm: number };
+
+export interface GlyphKerningNode {
+  char: string;
+  kind: string;
+  trackingEm: number;
+}
 
 export declare function isCursiveFontFamily(fontFamily?: string): boolean;
 export declare function normalizeJapaneseKana(text: string): string;
 export declare function splitGraphemes(text: string): string[];
-export declare function tokenizeOpticalUnits(
-  rawText: string,
-  options?: { fontFamily?: string; direction?: WritingDirection }
-): string[];
-export declare function classifyChar(unit: string): string;
+export declare function classifyChar(ch: string): string;
 export declare function getGlyphOpticalProfile(
   ch: string,
   direction?: WritingDirection
@@ -45,23 +38,14 @@ export declare function computeContextualTrackingOffset(
   options?: Pick<OpticalKerningOptions, "fontSizePx" | "fontWeight" | "darkMode" | "tone">
 ): number;
 
-export declare function solveCanvasOpticalKerning(
+export declare function solveOpticalKerning(
   text: string,
   options?: OpticalKerningOptions
 ): GlyphKerningNode[];
 
 export declare function measureCanvasOpticalKerning(
   text: string,
-  options?: OpticalKerningOptions
-): GlyphKerningNode[];
-
-export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
-export declare function fitProseParagraphs(root?: ParentNode | null): number;
-export declare function observeProseHakogumi(root?: ParentNode | null): () => void;
-
-export declare function solveOpticalKerning(
-  text: string,
-  options?: OpticalKerningOptions
+  computedStyleObj?: OpticalKerningOptions
 ): GlyphKerningNode[];
 
 export declare function groupOpticalRuns(
