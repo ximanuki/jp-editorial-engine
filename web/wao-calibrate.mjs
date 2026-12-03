@@ -43,9 +43,9 @@ export function computeWaoHarmonyFromMetrics(jpMetrics, latinMetrics, styleHint 
   const targetSpace = 0.245;
   const wordSpaceAdjustEm = Math.max(-0.08, Math.min(0.06, targetSpace - effectiveSpace));
 
-  // Ch 4-1 ALL CAPS optical moderation: 3+ consecutive uppercase letters look ~4% taller/heavier than mixed case
+  // Ch 4-1 ALL CAPS optical moderation (Butterick 5-12% rule = 0.055em + slight 96% cap-height balance)
   const capsScale = Number((clampedScale * 0.96).toFixed(4));
-  const capsTrackingEm = 0.045;
+  const capsTrackingEm = 0.055;
 
   return {
     scale: Number(clampedScale.toFixed(4)),

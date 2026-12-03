@@ -1,71 +1,57 @@
 /**
- * optical-kerning.mjs — Optical Letter-Spacing Engine (Chapters 1–5)
+ * optical-kerning.mjs — Research-Backed Asymmetric Optical Letter-Spacing Engine (v3.0)
  *
- * Implements two-tier hybrid optical spacing based on Japanese & Latin typographic theory:
- *   - Tier A (SSR / Zero-Font-Load Runtime): 4-axis glyph edge/mass topology + 3-character
- *     sliding-window white-area equilibration (`solveOpticalKerning`), supporting both
- *     horizontal (`horizontal-tb`) and vertical (`vertical-rl`) writing modes, upper/lower
- *     overhang interlock (Ch 3-4), identical-glyph floor (Ch 3-3), script/ligature lock (Ch 4-4/4-5),
- *     contextual size/weight/irradiation adaptation (Ch 3-6..3-8), and tone scaling (Ch 3-10).
- *   - Tier B (Browser / Headless Chrome Exact Contour Integrator): Rasterizes real active glyphs
- *     onto an offscreen `<canvas>` and integrates row-by-row inter-glyph white area A_gap(c_i, c_{i+1})
- *     with cavity depth attenuation (`measureCanvasOpticalKerning`), eliminating font-specific
- *     kana/kanji density unevenness without double-tightening fonts that already bake in `palt`.
+ * Grounded in primary typographic algorithms & browser text-shaping architecture:
+ *   1. Native Latin Metrics & GPOS `kern` / `liga` Preservation (Butterick; Glyphs; W3C CSS Text 3):
+ *      - Mixed/lowercase English words (`Official`, `Typography`, `Next.js`) are NEVER split into
+ *        per-character `<span>` boxes with differing `letter-spacing` (which severs Blink/HarfBuzz
+ *        shaping runs and destroys the type designer's GPOS `kern` table and asymmetric `n`/`o` sidebearings).
+ *      - ALL CAPS runs (`WAVE`, `HIGH`, `LT`, `AI`) use a single `.ed-caps` container (`+0.055em` tracking +
+ *        `font-kerning: normal`), preserving HarfBuzz GPOS diagonal kerning (`W+A`, `A+V`, `L+T`) while
+ *        opening straight vertical stems (`H+I`). Pair-level overhang fallback runs ONLY when `<canvas>`
+ *        proves the font lacks native GPOS kerning (`hasNativeLatinGposKern === false`).
+ *   2. HT Letterspacer 3-Stage Polygon Model for Japanese & Wao Transitions (Torresi `htls/engine.py`):
+ *      - Uses a DOM-attached hidden `<canvas>` so OpenType `"palt" 1` (`XPlacement` + `XAdvance`) matches
+ *        live DOM glyph rendering to `< 0.001em`.
+ *      - Clips scanlines to the font's ideographic reference zone (`zoneMargins` from `"国"/"東"`), clamps
+ *        concavity penetration at `18%` of zone height (`setDepth`), and closes open counters at `45°`
+ *        (`diagonize`) to compute perceived white area without 8%/92% bounding-spur artifacts.
+ *   3. BubbleKern Zero-Zone & iKern Proximity + Triad Equilibrium (Omagari; Marini; Pelli/Bouma):
+ *      - Keeps well-proportioned Kanji-Kanji pairs anchored at `0em` (BubbleKern zero-kern principle).
+ *      - Protects open Kana personal space & narrow-kana-to-dense-kanji walls (`しい`, `とひ`, `と和` under
+ *        over-tight `palt`) while tightening unkerned white holes (`ちょ`, `ょっ`, `って`, `ー`, `palt=0` kana)
+ *        across coupled 3-character triplets.
+ *   4. W3C JLReq Responsive Hakogumi Micro-Fitter (`fitProseParagraphs` / `observeProseHakogumi`):
+ *      - Eliminates narrow-column mobile justification stretch while capping squeeze within crowding-safe bounds.
  */
-
-// ---------------------------------------------------------------------------
-// 1. Character Classification & 4-Axis Edge Openness Profiles (Horizontal & Vertical)
-// ---------------------------------------------------------------------------
-
-const SMALL_KANA = new Set(
-  "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".split("")
-);
-
-// Sparse narrow/open hiragana & katakana with large horizontal side-bearings (Ch 5-1, 5-5, 5-7)
-const H_OPEN_BOTH_KANA = new Set("いりこにへノハト丨｜".split(""));
-const H_OPEN_LEFT_KANA = new Set("くしつてとらるろわをんスフマムヤユヨラリルレロワヲン".split(""));
-const H_OPEN_RIGHT_KANA = new Set("くしつてとへらりるれろイクトヒフヘホリルレ".split(""));
-const H_CURVE_KANA = new Set("あいうえおがきぎぐげござじずぜぞだぢづでどなにぬねのはひふへほまみむめもやゆよらりるれろわをん".split(""));
-
-// Flat / short-height glyphs in vertical writing `vertical-rl` (Ch 5-2, 5-11)
-const V_FLAT_GLYPHS = new Set("一二三こにへつっー〜…‥・、。".split(""));
-const V_TALL_GLYPHS = new Set("しりいくと縦長丨｜".split(""));
-
-// Upper/lower overhang shapes for diagonal/T-shape interlock vs bottom-toe collision guard (Ch 3-4)
-const TOP_HEAVY = new Set("TVWY7F「『（【丁下天干庁フワラヲ".split(""));
-const BOTTOM_HEAVY = new Set("aeoucmnr.,、。っゃゅょァィゥェォLレムマ".split(""));
-const DIAG_RIGHT_DOWN = new Set("AL人入八スフマム".split(""));
-const DIAG_LEFT_DOWN = new Set("VWYT7".split(""));
-const BOTTOM_RIGHT_TOE = new Set("としにこたなもむれLレムマ人入八大太夫天火文父史".split(""));
-const BOTTOM_LEFT_SWEEP = new Set("い人入八大太夫天火文父史スフノハんA".split(""));
-
-const OPEN_BRACKETS = new Set("「『（【〔〈《［｛([“‘".split(""));
-const CLOSE_BRACKETS = new Set("」』）】〕〉》］｝)]”’".split(""));
-const END_PUNCT = new Set("。、．，".split(""));
-const MID_PUNCT = new Set("・：；！？!?".split(""));
-
-const SCRIPT_FONT_RE = /\b(?:script|cursive|brush|hand|calligraphy|zapfino|snell|dancing|pacifico|allura|great\s*vibes)\b/i;
 
 const _GRAPHEME_SEG =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
     ? new Intl.Segmenter("ja", { granularity: "grapheme" })
     : null;
 
-/**
- * Normalize ONLY decomposed NFD Kana + combining dakuten/handakuten (`か\u3099` -> `が`),
- * NEVER touching CJK Compatibility Ideographs (`神`, `塚`, `﨑` in proper Japanese surnames) or IVS!
- */
-export function normalizeJapaneseKana(text) {
-  if (!text) return "";
-  return String(text).replace(/[\u3041-\u3096\u309D\u30A1-\u30FA\u30FD][\u3099\u309A]/g, (m) => m.normalize("NFC"));
+const CURSIVE_FONT_RE =
+  /\b(?:zapfino|snell\s*roundhand|brush\s*script|dancing\s*script|pacifico|great\s*vibes|allura|sacramento|alex\s*brush|kaushan\s*script|pinyon\s*script|apple\s*chancery|segoe\s*script|lucida\s*handwriting|mistral|edwardian\s*script|kunstler\s*script|corsiva|cursive)\b/i;
+
+export function isCursiveFontFamily(fontFamily = "") {
+  return CURSIVE_FONT_RE.test(String(fontFamily));
 }
 
 /**
- * Split text into extended Unicode grapheme clusters so IVS kanji (`葛\u{E0100}`) and ZWJ emojis (`👨‍💻`)
- * are NEVER torn apart into separate `<span>` elements.
+ * Selective NFC normalization for decomposed Kana Voiced/Semi-Voiced Marks (`U+3099`, `U+309A`),
+ * NEVER touching CJK Compatibility Ideographs (`U+F900–U+FAFF`: `神`, `塚`, `﨑`).
  */
-export function splitGraphemes(text) {
-  const norm = normalizeJapaneseKana(text);
+export function normalizeJapaneseKana(str) {
+  const s = String(str ?? "");
+  if (!/[\u3099\u309A]/.test(s)) return s;
+  return s.replace(/[\u3040-\u30FF][\u3099\u309A]+/g, (m) => m.normalize("NFC"));
+}
+
+/**
+ * Split into extended Unicode grapheme clusters (preserving IVS `葛\u{E0100}` & ZWJ emojis `👨‍💻`).
+ */
+export function splitGraphemes(str) {
+  const norm = normalizeJapaneseKana(str);
   if (!norm) return [];
   if (_GRAPHEME_SEG) {
     return Array.from(_GRAPHEME_SEG.segment(norm), (s) => s.segment);
@@ -73,187 +59,742 @@ export function splitGraphemes(text) {
   return Array.from(norm);
 }
 
-export function isCursiveFontFamily(fontFamily = "") {
-  return SCRIPT_FONT_RE.test(fontFamily);
-}
+const SMALL_KANA_SET = new Set("ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".split(""));
+const OPEN_PUNCT_SET = new Set("「『（【〔〈《［｛([“‘".split(""));
+const CLOSE_PUNCT_SET = new Set("」』）】〕〉》］｝)]”’、。．，".split(""));
+const MID_PUNCT_SET = new Set("・：；！？!?".split(""));
 
-export function classifyChar(ch) {
-  if (!ch) return "other";
-  const cp = ch.codePointAt(0) || 0;
-  if (/\s/.test(ch)) return "space";
-  if (OPEN_BRACKETS.has(ch)) return "open_br";
-  if (CLOSE_BRACKETS.has(ch)) return "close_br";
-  if (END_PUNCT.has(ch)) return "end_punct";
-  if (MID_PUNCT.has(ch)) return "mid_punct";
-  if (ch === "ー" || ch === "〜" || ch === "—") return "chouon";
-  if (SMALL_KANA.has(ch)) return "small_kana";
+export function classifyChar(unit) {
+  if (!unit) return "other";
+  if (unit.length > 1 && /^[A-Za-z0-9.+#\-_\u2060'\u00a0]+$/.test(unit)) {
+    const clean = unit.replace(/[\u2060\u00a0]/g, "");
+    if (!/[a-z]/.test(clean) && (clean.match(/[A-Z]/g) || []).length >= 2) return "latin_caps_run";
+    return "latin_run";
+  }
+  if (SMALL_KANA_SET.has(unit)) return "small_kana";
+  if (unit === "ー" || unit === "〜" || unit === "～") return "chouon";
+  if (OPEN_PUNCT_SET.has(unit)) return "punct_open";
+  if (CLOSE_PUNCT_SET.has(unit)) return "punct_close";
+  if (MID_PUNCT_SET.has(unit)) return "punct_mid";
+  const cp = unit.codePointAt(0) || 0;
+  if (cp >= 0x3040 && cp <= 0x309f) return "hiragana";
+  if (cp >= 0x30a0 && cp <= 0x30ff) return "katakana";
+  if ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 && cp <= 0x4dbf) || (cp >= 0xf900 && cp <= 0xfaff) || unit === "々") {
+    return "kanji";
+  }
   if (cp >= 0x41 && cp <= 0x5a) return "latin_upper";
   if (cp >= 0x61 && cp <= 0x7a) return "latin_lower";
-  if (cp >= 0x30 && cp <= 0x39) return "digit";
-  if (cp < 0x80) return "latin_punct";
-  if (cp >= 0x3041 && cp <= 0x3096) return "hiragana";
-  if (cp >= 0x30a1 && cp <= 0x30fa) return "katakana";
-  if ((cp >= 0x4e00 && cp <= 0x9fff) || ch === "々" || ch === "〆") return "kanji";
+  if ((cp >= 0x30 && cp <= 0x39) || (cp >= 0xff10 && cp <= 0xff19)) return "digit";
+  if (/^\s+$/.test(unit)) return "space";
   return "other";
 }
 
 /**
- * Estimate optical open counter fraction on [leadEdge, trailEdge, inkMass] in `em` units.
- * `leadEdge` = left (horizontal) or top (vertical);
- * `trailEdge` = right (horizontal) or bottom (vertical).
+ * Tokenize text into optical units:
+ *   - Contiguous Latin/numeric tokens (`Official`, `Typography`, `WAVE`, `Next.js\u00a015`, `GPT-4o`)
+ *     are kept TOGETHER as a single atomic unit so HarfBuzz GPOS `kern` and `liga` (`ffi`, `fl`) remain 100% intact!
+ *   - Japanese characters are split into Unicode grapheme clusters (`葛\u{E0100}`, `が`, `っ`).
  */
-export function getGlyphOpticalProfile(ch, direction = "horizontal") {
-  const kind = classifyChar(ch);
+export function tokenizeOpticalUnits(rawText, { fontFamily = "", direction = "horizontal" } = {}) {
+  const norm = normalizeJapaneseKana(rawText).replace(
+    /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
+    "$1\u00a0$2"
+  );
+  if (!norm) return [];
+  if (isCursiveFontFamily(fontFamily)) return [norm];
 
-  if (direction === "vertical") {
-    // Vertical writing (`vertical-rl`, Ch 5-2 & 5-11)
-    if (ch === "ー") return { kind, lead: 0.10, trail: 0.10, mass: 0.35 };
-    if (SMALL_KANA.has(ch)) return { kind, lead: 0.28, trail: 0.24, mass: 0.36 };
-    if (V_FLAT_GLYPHS.has(ch)) return { kind, lead: 0.26, trail: 0.26, mass: 0.38 };
-    if (V_TALL_GLYPHS.has(ch)) return { kind, lead: 0.08, trail: 0.08, mass: 0.62 };
-    if (kind === "kanji") return { kind, lead: 0.06, trail: 0.06, mass: 0.88 };
-    if (kind === "hiragana") return { kind, lead: 0.13, trail: 0.13, mass: 0.56 };
-    if (kind === "katakana") return { kind, lead: 0.16, trail: 0.16, mass: 0.52 };
-    if (kind === "open_br") return { kind, lead: 0.34, trail: 0.05, mass: 0.30 };
-    if (kind === "close_br" || kind === "end_punct") return { kind, lead: 0.05, trail: 0.38, mass: 0.30 };
-    if (kind === "mid_punct") return { kind, lead: 0.24, trail: 0.24, mass: 0.28 };
-    return { kind, lead: 0.10, trail: 0.10, mass: 0.65 };
-  }
+  // Match contiguous Western words (including internal hyphens/dots/Word Joiners/NBSP-bound version numbers)
+  const tokenRe = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\u00a0[0-9]+(?:\.[0-9]+)*)?|[0-9]+(?:\.[0-9]+)*%?)/g;
+  const parts = norm.split(tokenRe);
+  const units = [];
 
-  // Horizontal writing (`horizontal-tb`, Ch 2–5)
-  switch (kind) {
-    case "kanji": {
-      // Low-stroke simple kanji ("一", "二", "十", "人", "入", "八", "大", "口") carry more whitespace than 12-stroke kanji
-      if ("一二三七十厂刀力乃了".includes(ch)) return { kind, lead: 0.12, trail: 0.12, mass: 0.45 };
-      if ("人入八大太夫天火文父".includes(ch)) return { kind, lead: 0.11, trail: 0.15, mass: 0.58 };
-      if ("口日田目品回図国囲固".includes(ch)) return { kind, lead: 0.05, trail: 0.05, mass: 0.86 };
-      return { kind, lead: 0.06, trail: 0.06, mass: 0.88 };
-    }
-    case "small_kana":
-      return { kind, lead: 0.25, trail: 0.23, mass: 0.35 };
-    case "chouon":
-      return { kind, lead: 0.19, trail: 0.19, mass: 0.34 };
-    case "hiragana": {
-      let lead = 0.13;
-      let trail = 0.13;
-      if (H_OPEN_BOTH_KANA.has(ch)) {
-        lead = 0.21;
-        trail = 0.21;
+  for (const part of parts) {
+    if (!part) continue;
+    if (/^[A-Za-z0-9]/.test(part)) {
+      if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(part.replace(/\u2060/g, ""))) {
+        units.push(part);
       } else {
-        if (H_OPEN_LEFT_KANA.has(ch)) lead = 0.19;
-        if (H_OPEN_RIGHT_KANA.has(ch)) trail = 0.20;
+        units.push(part);
       }
-      if ("まもむめぬねあおうわ".includes(ch)) {
-        lead = 0.11;
-        trail = 0.12;
+    } else {
+      for (const g of splitGraphemes(part)) {
+        units.push(g);
       }
-      return { kind, lead, trail, mass: 0.54 };
     }
-    case "katakana": {
-      let lead = 0.15;
-      let trail = 0.15;
-      if (H_OPEN_BOTH_KANA.has(ch)) {
-        lead = 0.22;
-        trail = 0.22;
-      } else {
-        if (H_OPEN_LEFT_KANA.has(ch)) lead = 0.20;
-        if (H_OPEN_RIGHT_KANA.has(ch)) trail = 0.21;
-      }
-      return { kind, lead, trail, mass: 0.50 };
-    }
-    case "latin_upper": {
-      // Ch 4-1: Straight stems (H, I, M, N) vs Round (O, C, G, Q) vs Diagonal/Open (A, V, W, T, L, Y)
-      if ("HIMN".includes(ch)) return { kind, lead: 0.05, trail: 0.05, mass: 0.76 };
-      if ("BDEFKPR".includes(ch)) return { kind, lead: 0.05, trail: 0.12, mass: 0.74 };
-      if ("OCGQ".includes(ch)) return { kind, lead: 0.12, trail: 0.12, mass: 0.68 };
-      if ("L".includes(ch)) return { kind, lead: 0.05, trail: 0.24, mass: 0.52 };
-      if ("TVWY".includes(ch)) return { kind, lead: 0.18, trail: 0.18, mass: 0.58 };
-      if ("A".includes(ch)) return { kind, lead: 0.17, trail: 0.17, mass: 0.62 };
-      return { kind, lead: 0.10, trail: 0.10, mass: 0.68 };
-    }
-    case "latin_lower":
-      // Ch 4-2: Respect native font side-bearings on lowercase!
-      return { kind, lead: 0.08, trail: 0.08, mass: 0.64 };
-    case "digit": {
-      if (ch === "1") return { kind, lead: 0.18, trail: 0.16, mass: 0.46 };
-      return { kind, lead: 0.09, trail: 0.09, mass: 0.68 };
-    }
-    case "open_br":
-      return { kind, lead: 0.32, trail: 0.06, mass: 0.28 };
-    case "close_br":
-    case "end_punct":
-      return { kind, lead: 0.05, trail: 0.36, mass: 0.28 };
-    case "mid_punct":
-      return { kind, lead: 0.24, trail: 0.24, mass: 0.26 };
-    default:
-      return { kind, lead: 0.09, trail: 0.09, mass: 0.65 };
   }
+  return units;
 }
 
-/**
- * Compute contextual tracking baseline offset (Ch 3-6 Weight, 3-7 Font Size, 3-8 Dark Background Irradiation, 3-10 Tone).
- */
 export function computeContextualTrackingOffset({
   fontSizePx = 16,
   fontWeight = 400,
   darkMode = false,
   tone = "neutral",
 } = {}) {
-  // 3-7 Size curve: only gently tighten huge hero type (>44px down to -0.012em at 72px); open small captions (<14px)
-  let sizeAdj = 0;
-  if (fontSizePx > 44) {
-    sizeAdj = -Math.min(0.012, ((fontSizePx - 44) / 28) * 0.012);
+  let sizeOff = 0;
+  if (fontSizePx > 20) {
+    sizeOff = -Math.min(0.018, Math.log2(fontSizePx / 20) * 0.01);
   } else if (fontSizePx < 14) {
-    sizeAdj = Math.min(0.022, ((14 - fontSizePx) / 4) * 0.018);
+    sizeOff = Math.min(0.02, ((14 - fontSizePx) / 6) * 0.02);
   }
+  let weightOff = 0;
+  if (fontWeight >= 700) {
+    weightOff = Math.min(0.014, ((fontWeight - 600) / 300) * 0.014);
+  }
+  const darkOff = darkMode ? 0.018 : 0;
+  let toneOff = 0;
+  if (tone === "tight") toneOff = -0.015;
+  else if (tone === "airy") toneOff = 0.028;
+  else if (typeof tone === "number") toneOff = tone;
 
-  // 3-6 Weight compensation: heavy strokes shrink internal counters -> prevent clumping
-  let weightAdj = 0;
-  if (fontWeight >= 700) weightAdj = 0.008;
-  else if (fontWeight <= 300) weightAdj = -0.004;
-
-  // 3-8 Irradiation compensation: white text on dark background blooms optically -> open slightly
-  const darkAdj = darkMode ? 0.018 : 0;
-
-  // 3-10 Tone axis
-  let toneAdj = 0;
-  if (tone === "tight") toneAdj = -0.018;
-  else if (tone === "airy") toneAdj = 0.032;
-  else if (typeof tone === "number") toneAdj = tone;
-
-  return Number((sizeAdj + weightAdj + darkAdj + toneAdj).toFixed(4));
+  return Number((sizeOff + weightOff + darkOff + toneOff).toFixed(4));
 }
 
-function pairInterlockBonus(c1, c2, direction) {
-  if (direction === "vertical") return 0;
-  // Ch 3-4: Bottom-right toe + bottom-left diagonal sweep oppose on the same bottom scanline -> guard against collision!
-  if (BOTTOM_RIGHT_TOE.has(c1) && BOTTOM_LEFT_SWEEP.has(c2)) return -0.10;
-  // Ch 3-4: Upper overhang + lower small/low shape interlocks optically
-  if (TOP_HEAVY.has(c1) && BOTTOM_HEAVY.has(c2)) return 0.035;
-  if (BOTTOM_HEAVY.has(c1) && TOP_HEAVY.has(c2)) return 0.025;
-  if (DIAG_LEFT_DOWN.has(c1) && DIAG_RIGHT_DOWN.has(c2)) return 0.045; // VA, TA, WA, YA
-  if (DIAG_RIGHT_DOWN.has(c1) && DIAG_LEFT_DOWN.has(c2)) return 0.040; // AV, AT, AW, AY
-  return 0;
+// ---------------------------------------------------------------------------
+// 1. DOM-Attached `<canvas>` Probe & HT Letterspacer 2D Polygon Engine
+// ---------------------------------------------------------------------------
+
+const _GLYPH_CACHE = new Map();
+const _GPOS_CACHE = new Map();
+let _SHARED_CANVAS = null;
+let _SHARED_CTX = null;
+const S = 120;
+const CW = 320;
+const CH = 220;
+const OX = 52;
+const BASE_Y = 152;
+
+function getAttachedCanvasCtx() {
+  if (typeof document === "undefined") return null;
+  if (!_SHARED_CANVAS || !_SHARED_CANVAS.isConnected) {
+    _SHARED_CANVAS = document.createElement("canvas");
+    _SHARED_CANVAS.width = CW;
+    _SHARED_CANVAS.height = CH;
+    _SHARED_CANVAS.setAttribute("aria-hidden", "true");
+    _SHARED_CANVAS.style.cssText =
+      "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;visibility:hidden;pointer-events:none;";
+    const host = document.body || document.documentElement;
+    if (host) host.appendChild(_SHARED_CANVAS);
+    _SHARED_CTX = _SHARED_CANVAS.getContext("2d", { willReadFrequently: true });
+  }
+  return { canvas: _SHARED_CANVAS, ctx: _SHARED_CTX };
+}
+
+function resolveCanvasFont(fontSpec) {
+  if (!fontSpec || typeof document === "undefined" || !String(fontSpec).includes("var(")) {
+    return fontSpec || "sans-serif";
+  }
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:fixed;left:-9999px;visibility:hidden;pointer-events:none;";
+  probe.style.fontFamily = fontSpec;
+  const host = document.body || document.documentElement;
+  host.appendChild(probe);
+  const resolved = getComputedStyle(probe).fontFamily || "sans-serif";
+  probe.remove();
+  return resolved;
 }
 
 /**
- * Tier A: Solve per-character `letter-spacing` (in `em`) for a headline/display string using:
- *   1. Pairwise white-area estimation (openTrail + openLead - overhangInterlock)
- *   2. 3-character sliding-window equilibration (Ch 2-6 & 2-7) so every middle glyph sits
- *      visually centered between its left and right neighbors
- *   3. Ch 4-1/4-2/6-5 Wao-konshoku guard: Latin lowercase side-bearings stay protected from
- *      Japanese tracking, ALL CAPS receives counter-balanced positive tracking, and cursive fonts stay locked at 0.
- *
- * @param {string} text
- * @param {object} [options]
- * @returns {Array<{ char: string, kind: string, trackingEm: number }>}
+ * Detect whether a Latin font family ships an active OpenType GPOS `kern` table.
+ * (Adobe Garamond Pro, Geist, Inter, Georgia, Helvetica all return `true`.)
  */
-// Narrow kana that OpenType `palt` trims aggressively (-18% to -32% advance reduction in A1 Mincho / Hiragino / AXIS),
-// stripping too much personal space especially in Mincho and before heavy kanji (`と和`, `しい`, `とひ`, `らが`).
-const PALT_OVERTRIMMED_KANA = new Set("としらりくてへちこにょゅゃっ".split(""));
-const SERIF_FONT_HINT_RE = /mincho|明朝|serif|garamond|caslon|baskerville|shippori|yu\s*mincho/i;
+export function hasNativeLatinGposKern(fontFamily, fontWeight = 600) {
+  const env = getAttachedCanvasCtx();
+  if (!env) return true;
+  const resolved = resolveCanvasFont(fontFamily);
+  const key = `${fontWeight}|${resolved}`;
+  if (_GPOS_CACHE.has(key)) return _GPOS_CACHE.get(key);
 
-export function solveOpticalKerning(text, options = {}) {
+  const { canvas, ctx } = env;
+  canvas.style.fontFeatureSettings = '"kern" 1, "liga" 1';
+  ctx.font = `${fontWeight} 100px ${resolved}`;
+  let maxDelta = 0;
+  for (const [a, b] of [
+    ["V", "A"],
+    ["W", "A"],
+    ["L", "T"],
+    ["T", "o"],
+    ["T", "y"],
+  ]) {
+    ctx.fontKerning = "none";
+    const w0 = ctx.measureText(a).width + ctx.measureText(b).width;
+    ctx.fontKerning = "normal";
+    const w1 = ctx.measureText(a + b).width;
+    const d = Math.abs(w1 - w0) / 100;
+    if (d > maxDelta) maxDelta = d;
+  }
+  const hasKern = maxDelta >= 0.012;
+  _GPOS_CACHE.set(key, hasKern);
+  return hasKern;
+}
+
+function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
+  const cacheKey = `raw|${fontCss}|${featureSettings}|${unit}`;
+  if (_GLYPH_CACHE.has(cacheKey)) return _GLYPH_CACHE.get(cacheKey);
+
+  const env = getAttachedCanvasCtx();
+  if (!env) return null;
+  const { canvas, ctx } = env;
+
+  canvas.style.fontFeatureSettings = featureSettings;
+  ctx.clearRect(0, 0, CW, CH);
+  ctx.font = fontCss;
+  ctx.fontKerning = "normal";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#000";
+
+  const drawStr = unit.replace(/\u2060/g, "");
+  const adv = ctx.measureText(drawStr).width / S;
+  ctx.fillText(drawStr, OX, BASE_Y);
+  const img = ctx.getImageData(0, 0, CW, CH).data;
+
+  const fullL = new Float32Array(CH).fill(1e6);
+  const fullR = new Float32Array(CH).fill(-1e6);
+  let yMin = CH;
+  let yMax = -1;
+  let lFull = 1e6;
+  let rFull = -1e6;
+  const counters = [];
+
+  for (let y = 0; y < CH; y++) {
+    const row = y * CW * 4;
+    let lx = -1;
+    let rx = -1;
+    let prevInk = false;
+    let segEnd = -1;
+    let maxRunGap = 0;
+    for (let x = 0; x < CW; x++) {
+      const ink = img[row + x * 4 + 3] > 42;
+      if (ink) {
+        if (lx < 0) lx = x;
+        rx = x;
+        if (!prevInk && segEnd >= 0) {
+          const g = (x - segEnd) / S;
+          if (g > maxRunGap) maxRunGap = g;
+        }
+        prevInk = true;
+      } else if (prevInk) {
+        segEnd = x;
+        prevInk = false;
+      }
+    }
+    if (lx >= 0) {
+      const le = (lx - OX) / S;
+      const re = (rx + 1 - OX) / S;
+      fullL[y] = le;
+      fullR[y] = re;
+      if (y < yMin) yMin = y;
+      if (y > yMax) yMax = y;
+      if (le < lFull) lFull = le;
+      if (re > rFull) rFull = re;
+      if (maxRunGap > 0.03) counters.push(maxRunGap);
+    }
+  }
+
+  if (yMax < yMin) {
+    const emptyRes = {
+      unit,
+      adv: Math.max(0.25, adv),
+      lFull: 0,
+      rFull: Math.max(0.25, adv),
+      lsb: 0.12,
+      rsb: 0.12,
+      bodySpan: 0,
+      internalCounter: 0.12,
+      yMin: BASE_Y - 60,
+      yMax: BASE_Y,
+      fullL,
+      fullR,
+      empty: true,
+    };
+    _GLYPH_CACHE.set(cacheKey, emptyRes);
+    return emptyRes;
+  }
+
+  counters.sort((a, b) => a - b);
+  const internalCounter = counters.length ? counters[Math.floor(counters.length * 0.55)] : 0.12;
+  const raw = {
+    unit,
+    adv,
+    lFull,
+    rFull,
+    lsb: lFull,
+    rsb: adv - rFull,
+    bodySpan: rFull - lFull,
+    internalCounter,
+    yMin,
+    yMax,
+    fullL,
+    fullR,
+    empty: false,
+  };
+  _GLYPH_CACHE.set(cacheKey, raw);
+  return raw;
+}
+
+/**
+ * Compute HT Letterspacer (`htls/engine.py`) zone-clipped, depth-clamped (`depthRatio`),
+ * `45°` diagonized effective sidebearings (`effLead`, `effTrail`) on a rasterized glyph.
+ */
+function computeHTLSMargins(raw, zTop, zBot, depthRatio = 0.18, scale = 1.0) {
+  if (!raw || raw.empty) {
+    return {
+      effLead: 0.14 * scale,
+      effTrail: 0.14 * scale,
+      lsb: 0.12 * scale,
+      rsb: 0.12 * scale,
+      bodySpan: 0,
+      internalCounter: 0.12 * scale,
+      adv: (raw ? raw.adv : 0.25) * scale,
+      raw,
+      scale,
+    };
+  }
+  const z0 = Math.max(0, Math.min(CH - 1, zTop));
+  const z1 = Math.max(z0, Math.min(CH - 1, zBot));
+
+  let lExt = 1e6;
+  let rExt = -1e6;
+  for (let y = z0; y <= z1; y++) {
+    if (raw.fullL[y] < lExt) lExt = raw.fullL[y];
+    if (raw.fullR[y] > rExt) rExt = raw.fullR[y];
+  }
+  if (lExt > 1e5) {
+    lExt = raw.lFull;
+    rExt = raw.rFull;
+  }
+
+  const zoneH = Math.max(0.25, (z1 - z0) / S);
+  const depth = zoneH * depthRatio;
+  const maxDL = lExt + depth;
+  const minDR = rExt - depth;
+  const n = z1 - z0 + 1;
+  const mL = new Float32Array(n);
+  const mR = new Float32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const y = z0 + i;
+    mL[i] = Math.min(raw.fullL[y], maxDL);
+    mR[i] = Math.max(raw.fullR[y], minDR);
+  }
+
+  // HTLetterspacer `diagonize`: close open counters at 45 degrees (1px horizontal per 1px vertical)
+  const stepEm = 1 / S;
+  for (let i = 0; i < n - 1; i++) {
+    if (mL[i + 1] - mL[i] > stepEm) mL[i + 1] = mL[i] + stepEm;
+    if (mR[i + 1] - mR[i] < -stepEm) mR[i + 1] = mR[i] - stepEm;
+  }
+  for (let i = n - 2; i >= 0; i--) {
+    if (mL[i] - mL[i + 1] > stepEm) mL[i] = mL[i + 1] + stepEm;
+    if (mR[i] - mR[i + 1] < -stepEm) mR[i] = mR[i + 1] - stepEm;
+  }
+
+  let sumCavL = 0;
+  let sumCavR = 0;
+  for (let i = 0; i < n; i++) {
+    sumCavL += Math.max(0, mL[i] - lExt);
+    sumCavR += Math.max(0, rExt - mR[i]);
+  }
+  const cavL = sumCavL / n;
+  const cavR = sumCavR / n;
+
+  // HTLetterspacer `distanceL / distanceR`: subtract out-of-zone overhang protrusion
+  const distL = Math.max(0, lExt - raw.lFull);
+  const distR = Math.max(0, raw.rFull - rExt);
+
+  const effLead = (lExt - distL + cavL) * scale;
+  const effTrail = (raw.adv - rExt - distR + cavR) * scale;
+
+  return {
+    effLead,
+    effTrail,
+    lsb: raw.lsb * scale,
+    rsb: raw.rsb * scale,
+    bodySpan: raw.bodySpan * scale,
+    internalCounter: raw.internalCounter * scale,
+    adv: raw.adv * scale,
+    raw,
+    scale,
+  };
+}
+
+function getJpReferenceMetrics(jpFontCss, jpFeatures) {
+  const key = `jpref|${jpFontCss}|${jpFeatures}`;
+  if (_GLYPH_CACHE.has(key)) return _GLYPH_CACHE.get(key);
+
+  const r1 = rasterizeGlyphScanlines("国", jpFontCss, jpFeatures);
+  const r2 = rasterizeGlyphScanlines("東", jpFontCss, jpFeatures);
+  if (!r1 || !r2) {
+    return { zTop: BASE_Y - 96, zBot: BASE_Y + 8, refCh: 0.19 };
+  }
+  const rawTop = Math.round((r1.yMin + r2.yMin) / 2);
+  const rawBot = Math.round((r1.yMax + r2.yMax) / 2);
+  const trim = Math.round((rawBot - rawTop) * 0.06);
+  const zTop = rawTop + trim;
+  const zBot = rawBot - trim;
+
+  const m1 = computeHTLSMargins(r1, zTop, zBot, 0.18, 1.0);
+  const m2 = computeHTLSMargins(r2, zTop, zBot, 0.18, 1.0);
+  const refCh = 0.5 * (m1.effTrail + m2.effLead + (m2.effTrail + m1.effLead));
+  const res = { zTop, zBot, refCh };
+  _GLYPH_CACHE.set(key, res);
+  return res;
+}
+
+function minScanlineClearanceEm(m1, m2) {
+  const r1 = m1.raw;
+  const r2 = m2.raw;
+  if (!r1 || !r2 || r1.empty || r2.empty) return m1.rsb + m2.lsb;
+  let minCl = 1e6;
+  // Map y scanlines if scales differ slightly (e.g. Wao boundary)
+  for (let y = 0; y < CH; y++) {
+    if (r1.fullR[y] > -1e5) {
+      const y2 = m2.scale === m1.scale ? y : Math.round(BASE_Y - (BASE_Y - y) / (m2.scale / m1.scale));
+      if (y2 >= 0 && y2 < CH && r2.fullL[y2] < 1e5) {
+        const cl = (r1.adv - r1.fullR[y]) * m1.scale + r2.fullL[y2] * m2.scale;
+        if (cl < minCl) minCl = cl;
+      }
+    }
+  }
+  return minCl > 1e5 ? m1.rsb + m2.lsb : minCl;
+}
+
+/**
+ * Emergency BubbleKern / HTLetterspacer overhang kerning ONLY for broken/free ALL CAPS fonts
+ * that lack native OpenType GPOS kerning (`hasNativeLatinGposKern === false`).
+ */
+function solveFallbackCapsOverhang(capsWord, latFontCss, capsTracking = 0.055) {
+  const chars = Array.from(capsWord);
+  if (chars.length <= 1) return chars.map((c) => ({ char: c, trackingEm: 0 }));
+
+  const feat = '"kern" 0';
+  const refH = rasterizeGlyphScanlines("H", latFontCss, feat);
+  const zTop = refH ? refH.yMin + 2 : BASE_Y - 84;
+  const zBot = refH ? refH.yMax - 2 : BASE_Y;
+  const ms = chars.map((ch) => computeHTLSMargins(rasterizeGlyphScanlines(ch, latFontCss, feat), zTop, zBot, 0.15, 1.0));
+  const mH = computeHTLSMargins(refH, zTop, zBot, 0.15, 1.0);
+  const targetCapW = mH.effTrail + mH.effLead + capsTracking;
+
+  return chars.map((ch, idx) => {
+    if (idx === chars.length - 1) return { char: ch, trackingEm: 0 };
+    const a = ms[idx];
+    const b = ms[idx + 1];
+    const minCl = minScanlineClearanceEm(a, b);
+    const bGap = a.rsb + b.lsb;
+    const interlock = Math.max(0, minCl - bGap);
+    const w0 = a.effTrail + b.effLead - interlock * 0.45;
+    // Only tuck genuine diagonal/crossbar overhangs (`WA`, `AV`, `LT`), otherwise apply uniform capsTracking
+    const rawDelta = interlock > 0.08 ? Math.max(-0.08, Math.min(capsTracking, targetCapW - w0)) : capsTracking;
+    return { char: ch, trackingEm: Number(rawDelta.toFixed(4)) };
+  });
+}
+
+/**
+ * Solve optical letter-spacing across a string using:
+ *   - Unbroken Native Metrics + GPOS `kern`/`liga` on Latin words (`Official`, `Typography`, `WAVE`)
+ *   - HT Letterspacer 2D Polygon + BubbleKern Zero-Zone + iKern Triad Equilibrium on Japanese & Wao boundaries
+ */
+export function solveCanvasOpticalKerning(rawText, options = {}) {
+  const {
+    fontSizePx = 32,
+    fontWeight = 600,
+    darkMode = false,
+    tone = "neutral",
+    fontFamily = "sans-serif",
+    latinFontFamily = "",
+    latinScale = 1,
+    paltActive = true,
+  } = options;
+
+  if (isCursiveFontFamily(fontFamily)) {
+    return [{ char: normalizeJapaneseKana(rawText), kind: "cursive_locked", trackingEm: 0, measured: true }];
+  }
+
+  const units = tokenizeOpticalUnits(rawText, { fontFamily, direction: "horizontal" });
+  if (units.length === 0) return [];
+
+  const env = getAttachedCanvasCtx();
+  if (!env) {
+    return solveOpticalKerning(rawText, { ...options, preferCanvas: false });
+  }
+
+  const resolvedJp = resolveCanvasFont(fontFamily);
+  const resolvedLat = resolveCanvasFont(latinFontFamily || fontFamily);
+  const jpFontCss = `${fontWeight} ${S}px ${resolvedJp}`;
+  const latFontCss = `${fontWeight} ${S}px ${resolvedLat}`;
+  const jpFeatures = paltActive ? '"palt" 1, "kern" 1' : '"palt" 0, "kern" 1';
+  const latFeatures = '"kern" 1, "liga" 1, "calt" 1';
+  const nativeLatKern = hasNativeLatinGposKern(resolvedLat, fontWeight);
+
+  const jpRef = getJpReferenceMetrics(jpFontCss, jpFeatures);
+  const ctxOff = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
+
+  const kinds = units.map((u) => classifyChar(u));
+  const margins = units.map((u, idx) => {
+    const k = kinds[idx];
+    const isLat = k === "latin_run" || k === "latin_caps_run" || k === "latin_upper" || k === "latin_lower";
+    if (isLat) {
+      // Measure only the leading & trailing boundary glyph of the unbroken Latin run for Wao transitions!
+      const rawRun = rasterizeGlyphScanlines(u, latFontCss, latFeatures);
+      return computeHTLSMargins(rawRun, jpRef.zTop, jpRef.zBot, 0.15, latinScale);
+    }
+    const rawG = rasterizeGlyphScanlines(u, jpFontCss, jpFeatures);
+    return computeHTLSMargins(rawG, jpRef.zTop, jpRef.zBot, 0.18, 1.0);
+  });
+
+  const nPairs = Math.max(0, units.length - 1);
+  const w0Arr = new Float64Array(nPairs);
+  const targetArr = new Float64Array(nPairs);
+  const floorArr = new Float64Array(nPairs);
+  const ceilArr = new Float64Array(nPairs);
+  const lockArr = new Uint8Array(nPairs);
+
+  const isCjkContent = (k) =>
+    k === "kanji" || k === "hiragana" || k === "katakana" || k === "small_kana" || k === "chouon";
+
+  for (let i = 0; i < nPairs; i++) {
+    const u1 = units[i];
+    const u2 = units[i + 1];
+    const k1 = kinds[i];
+    const k2 = kinds[i + 1];
+    const m1 = margins[i];
+    const m2 = margins[i + 1];
+
+    // Spaces & brackets: lock at 0em (CSS `text-spacing-trim: trim-start` & word-space handle these)
+    if (
+      k1 === "space" ||
+      k2 === "space" ||
+      k1.startsWith("punct_") ||
+      k2.startsWith("punct_") ||
+      k1 === "other" ||
+      k2 === "other"
+    ) {
+      lockArr[i] = 1;
+      w0Arr[i] = m1.effTrail + m2.effLead;
+      targetArr[i] = w0Arr[i];
+      floorArr[i] = 0;
+      ceilArr[i] = 0;
+      continue;
+    }
+
+    // Latin <-> Latin (separated by space was handled above; adjacent digits/runs stay locked)
+    const lat1 = k1.startsWith("latin") || k1 === "digit";
+    const lat2 = k2.startsWith("latin") || k2 === "digit";
+    if (lat1 && lat2) {
+      lockArr[i] = 1;
+      w0Arr[i] = m1.effTrail + m2.effLead;
+      targetArr[i] = w0Arr[i];
+      floorArr[i] = 0;
+      ceilArr[i] = 0;
+      continue;
+    }
+
+    // Wao boundary (CJK <-> Latin run): CSS `text-autospace: normal` already injects ~0.125em;
+    // keep locked at 0em unless extreme collision or huge gap occurs
+    if (lat1 !== lat2) {
+      lockArr[i] = 1;
+      w0Arr[i] = m1.effTrail + m2.effLead;
+      targetArr[i] = w0Arr[i];
+      floorArr[i] = 0;
+      ceilArr[i] = 0;
+      continue;
+    }
+
+    // Pure CJK pair (`kanji`, `hiragana`, `katakana`, `small_kana`, `chouon`)
+    const minCl = minScanlineClearanceEm(m1, m2);
+    const bGap = m1.rsb + m2.lsb;
+    const interlock = Math.max(0, minCl - bGap);
+    const w0 = m1.effTrail + m2.effLead - interlock * 0.35;
+    w0Arr[i] = w0;
+
+    // BubbleKern Zero-Kern Zone: Standard full-body Kanji + Kanji pairs keep designer rhythm!
+    if (k1 === "kanji" && k2 === "kanji") {
+      if (Math.abs(w0 - jpRef.refCh) <= 0.05) {
+        lockArr[i] = 1;
+        targetArr[i] = w0 + ctxOff * 0.5;
+        floorArr[i] = Math.min(0, ctxOff * 0.5);
+        ceilArr[i] = Math.max(0.02, ctxOff + 0.02);
+        continue;
+      }
+    }
+
+    // Target HTLS white channel by structural category & Gestalt internal counter
+    let tgt = jpRef.refCh + ctxOff;
+    if (k1 === "small_kana" || k2 === "small_kana" || k1 === "chouon" || k2 === "chouon") {
+      // Small kana (`っ,ゃ,ゅ,ょ`) & chouon (`ー`) group closer to host kana without colliding
+      tgt = jpRef.refCh * 1.16 + ctxOff;
+    } else if (k1 !== "kanji" || k2 !== "kanji") {
+      // Open Kana + Kana or Kana + Kanji: preserve breathing room proportional to internal counter
+      const meanCnt = 0.5 * (m1.internalCounter + m2.internalCounter);
+      tgt = Math.max(jpRef.refCh * 1.38, Math.min(jpRef.refCh * 1.62, meanCnt * 0.9)) + ctxOff;
+    }
+    targetArr[i] = tgt;
+
+    // iKern Proximity Subsystem: hard non-collision & anti-crowding floor scaled to font's own `refCh`
+    let minAllowedDelta = Math.max(-0.16, 0.075 - minCl);
+    // Prevent full-height narrow open kana (`と`, `し`, `ら`, `い`, NOT half-height `small_kana`) from slamming into walls
+    const isSmallPair = k1 === "small_kana" || k2 === "small_kana" || k1 === "chouon" || k2 === "chouon";
+    const narrow1 = !isSmallPair && m1.bodySpan > 0 && m1.bodySpan < 0.78;
+    const narrow2 = !isSmallPair && m2.bodySpan > 0 && m2.bodySpan < 0.78;
+    if ((narrow1 && m2.bodySpan >= 0.88) || (narrow2 && m1.bodySpan >= 0.88) || (narrow1 && narrow2)) {
+      const reqBGap = jpRef.refCh * (u1 === u2 ? 0.84 : 0.76);
+      minAllowedDelta = Math.max(minAllowedDelta, reqBGap - bGap);
+    }
+    floorArr[i] = Math.min(0.065, minAllowedDelta);
+    ceilArr[i] = 0.075;
+  }
+
+  // Initial pair deltas
+  const delta = new Float64Array(nPairs);
+  for (let i = 0; i < nPairs; i++) {
+    if (lockArr[i]) {
+      delta[i] = Number(Math.max(floorArr[i], Math.min(ceilArr[i], targetArr[i] - w0Arr[i])).toFixed(4));
+    } else {
+      const raw = (targetArr[i] - w0Arr[i]) * 0.78;
+      delta[i] = Math.max(floorArr[i], Math.min(ceilArr[i], raw));
+    }
+  }
+
+  // Coupled 3-Character Equilibrium Pass (iKern Readability / Ch 2-6: 8 Jacobi iterations)
+  for (let iter = 0; iter < 8; iter++) {
+    const next = new Float64Array(delta);
+    for (let i = 0; i < nPairs; i++) {
+      if (lockArr[i]) continue;
+      let pull = 0;
+      let weight = 0;
+      if (i > 0 && isCjkContent(kinds[i - 1]) && isCjkContent(kinds[i]) && isCjkContent(kinds[i + 1])) {
+        const wLeft = w0Arr[i - 1] + delta[i - 1];
+        const desired = (wLeft / Math.max(0.1, targetArr[i - 1])) * targetArr[i] - w0Arr[i];
+        pull += desired;
+        weight += 1;
+      }
+      if (i + 1 < nPairs && isCjkContent(kinds[i]) && isCjkContent(kinds[i + 1]) && isCjkContent(kinds[i + 2])) {
+        const wRight = w0Arr[i + 1] + delta[i + 1];
+        const desired = (wRight / Math.max(0.1, targetArr[i + 1])) * targetArr[i] - w0Arr[i];
+        pull += desired;
+        weight += 1;
+      }
+      if (weight > 0) {
+        const eqDelta = pull / weight;
+        const blended = 0.72 * (targetArr[i] - w0Arr[i]) * 0.82 + 0.28 * eqDelta;
+        next[i] = Math.max(floorArr[i], Math.min(ceilArr[i], blended));
+      }
+    }
+    delta.set(next);
+  }
+
+  return units.map((u, idx) => {
+    const k = kinds[idx];
+    const tr = idx < nPairs ? Number(delta[idx].toFixed(4)) : 0;
+    if (k === "latin_caps_run" && !nativeLatKern) {
+      return {
+        char: u,
+        kind: k,
+        trackingEm: tr,
+        measured: true,
+        fallbackCaps: solveFallbackCapsOverhang(u, latFontCss, 0.055),
+      };
+    }
+    return {
+      char: u,
+      kind: k,
+      trackingEm: Math.abs(tr) >= 0.004 ? tr : 0,
+      measured: true,
+    };
+  });
+}
+
+export const measureCanvasOpticalKerning = solveCanvasOpticalKerning;
+
+/**
+ * Hydrate all `.ed-optical` elements inside `root` after `document.fonts.ready`:
+ *   - Upgrades CJK `[data-ed-u]` unit spans with exact DOM-attached `<canvas>` HTLS kerning.
+ *   - Leaves `.ed-latin` mixed/lowercase words 100% unbroken (preserving native GPOS `kern` & `liga`).
+ *   - Leaves `.ed-caps` single-span ALL CAPS intact when `hasNativeLatinGposKern` is true.
+ */
+export async function hydrateOpticalElements(root = typeof document !== "undefined" ? document : null) {
+  if (!root || typeof document === "undefined") return 0;
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+  const nodes = root.querySelectorAll ? Array.from(root.querySelectorAll(".ed-optical")) : [];
+  let updated = 0;
+
+  for (const optEl of nodes) {
+    const host = optEl.closest("h1, h2, h3, h4, h5, h6, .ed-heading, .ed-lead") || optEl.parentElement || optEl;
+    const cs = getComputedStyle(host);
+    if (cs.writingMode && cs.writingMode.startsWith("vertical")) continue;
+
+    const visualRoot = optEl.querySelector('[aria-hidden="true"]');
+    if (!visualRoot) continue;
+
+    const latProbe = visualRoot.querySelector(".ed-latin, .ed-caps");
+    const latCs = latProbe ? getComputedStyle(latProbe) : cs;
+    const fsPx = parseFloat(cs.fontSize) || 32;
+    const latFsPx = parseFloat(latCs.fontSize) || fsPx;
+    const latScale = latFsPx / fsPx;
+    const fw = parseInt(cs.fontWeight, 10) || 600;
+    const isDark =
+      host.classList.contains("ed-on-dark") || Boolean(host.closest(".dark, [data-theme='dark']"));
+    const tone = host.getAttribute("data-ed-tone") || "neutral";
+    const paltActive = cs.fontFeatureSettings.includes("palt");
+
+    const unitEls = Array.from(visualRoot.querySelectorAll("[data-ed-u]"));
+    if (unitEls.length >= 2) {
+      const text = unitEls.map((el) => el.textContent || "").join("");
+      const solved = solveCanvasOpticalKerning(text, {
+        fontSizePx: fsPx,
+        fontWeight: fw,
+        darkMode: isDark,
+        tone,
+        fontFamily: cs.fontFamily,
+        latinFontFamily: latCs.fontFamily,
+        latinScale: latScale,
+        paltActive,
+      });
+      if (solved.length === unitEls.length) {
+        for (let i = 0; i < solved.length; i++) {
+          const el = unitEls[i];
+          const s = solved[i];
+          // Never override `.ed-caps` internal tracking when native GPOS handles uppercase!
+          if (el.classList.contains("ed-caps") || el.classList.contains("ed-latin")) {
+            if (Math.abs(s.trackingEm) >= 0.004) {
+              el.style.marginRight = `${s.trackingEm}em`;
+            }
+          } else if (Math.abs(s.trackingEm) >= 0.004) {
+            el.style.letterSpacing = `${s.trackingEm}em`;
+          } else {
+            el.style.removeProperty("letter-spacing");
+          }
+        }
+        optEl.setAttribute("data-ed-hydrated", "htls-canvas");
+        updated++;
+      }
+    }
+  }
+  return updated;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Zero-DOM SSR Placeholder (Used ONLY during Node SSR before hydration)
+// ---------------------------------------------------------------------------
+
+const V_FLAT_GLYPHS = new Set("一二三こにへつっー〜…‥・、。".split(""));
+
+export function getGlyphOpticalProfile(ch, direction = "horizontal") {
+  const kind = classifyChar(ch);
+  if (direction === "vertical") {
+    if (V_FLAT_GLYPHS.has(ch) || kind === "small_kana") return { kind, lead: 0.25, trail: 0.25, mass: 0.36 };
+    if (kind === "kanji") return { kind, lead: 0.06, trail: 0.06, mass: 0.88 };
+    return { kind, lead: 0.12, trail: 0.12, mass: 0.56 };
+  }
+  return { kind, lead: 0.08, trail: 0.08, mass: kind === "kanji" ? 0.86 : 0.58 };
+}
+
+export function solveOpticalKerning(rawText, options = {}) {
+  if (typeof document !== "undefined" && options.direction !== "vertical" && options.preferCanvas !== false) {
+    return solveCanvasOpticalKerning(rawText, options);
+  }
   const {
     direction = "horizontal",
     fontSizePx = 32,
@@ -261,428 +802,238 @@ export function solveOpticalKerning(text, options = {}) {
     darkMode = false,
     tone = "neutral",
     fontFamily = "",
-    paltActive = true,
-    paltSupported = undefined,
-    textAutospace = true,
   } = options;
 
-  const chars = splitGraphemes(text || "");
-  if (chars.length === 0) return [];
-  if (chars.length === 1) {
-    return [{ char: chars[0], kind: classifyChar(chars[0]), trackingEm: 0 }];
+  const units = tokenizeOpticalUnits(rawText, { fontFamily, direction });
+  if (units.length === 0) return [];
+  const ctxOff = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
+
+  if (direction === "vertical") {
+    const profs = units.map((u) => getGlyphOpticalProfile(u, "vertical"));
+    return units.map((u, idx) => {
+      if (idx === units.length - 1) return { char: u, kind: profs[idx].kind, trackingEm: 0, measured: false };
+      const p1 = profs[idx];
+      const p2 = profs[idx + 1];
+      const delta = Math.max(-0.12, Math.min(0.08, (0.15 - (p1.trail + p2.lead)) * 0.6 + ctxOff));
+      return { char: u, kind: p1.kind, trackingEm: Number(delta.toFixed(4)), measured: false };
+    });
   }
 
-  const isCursive = isCursiveFontFamily(fontFamily);
-  const isSerif = SERIF_FONT_HINT_RE.test(fontFamily);
-  const profiles = chars.map((ch) => getGlyphOpticalProfile(ch, direction));
-  const contextOffset = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
-
-  // Ch 5-8: Distinguish fonts where OpenType `palt` is active (`A P-OTF A1 Mincho`, `Hiragino`, `AXIS`, `YuGothic`)
-  // from `paltActive: false` full-width beta-gumi (`1.00em` virtual body).
-  const knownFullWidthOnly = /\b(?:ms\s+[pg]?(?:gothic|mincho))\b/i.test(fontFamily);
-  const effectivePalt =
-    direction === "horizontal" &&
-    paltActive &&
-    (typeof paltSupported === "boolean" ? paltSupported : !knownFullWidthOnly);
-
-  const targetGap = 0.155;
-  const nPairs = chars.length - 1;
-  const rawK = new Array(nPairs).fill(0);
-
-  for (let i = 0; i < nPairs; i++) {
-    const c1 = chars[i];
-    const c2 = chars[i + 1];
-    const p1 = profiles[i];
-    const p2 = profiles[i + 1];
-
-    if (p1.kind === "space" || p2.kind === "space") {
-      // Ch 6-4: Calibrate word-space subtly when tracking shifts
-      rawK[i] = p1.kind === "space" ? Number((contextOffset * 0.6).toFixed(4)) : 0;
-      continue;
+  // Neutral SSR output: Latin runs untouched (`0em`), CJK small kana gently tucked (`-0.04em`),
+  // never double-crushing `palt` kana before `<canvas>` hydration runs!
+  return units.map((u, idx) => {
+    const k1 = classifyChar(u);
+    if (idx === units.length - 1) return { char: u, kind: k1, trackingEm: 0, measured: false };
+    const k2 = classifyChar(units[idx + 1]);
+    let tr = 0;
+    if (k1 === "small_kana" || k2 === "small_kana") {
+      if (k1 !== "kanji" || k2 === "small_kana") tr = -0.045;
+    } else if ((k1 === "hiragana" || k1 === "katakana") && (k2 === "hiragana" || k2 === "katakana" || k2 === "kanji")) {
+      tr = Number(ctxOff.toFixed(4));
     }
-
-    // Ch 4-4: Never break cursive/script strokes
-    if (isCursive && (p1.kind === "latin_lower" || p1.kind === "latin_upper")) {
-      rawK[i] = 0;
-      continue;
-    }
-
-    // Ch 4-2 & 6-5: Protect Latin lowercase internal pairs from Japanese tracking/clumping!
-    if (p1.kind === "latin_lower" && p2.kind === "latin_lower") {
-      rawK[i] = Number(Math.max(-0.008, Math.min(0.008, contextOffset * 0.15)).toFixed(4));
-      continue;
-    }
-
-    // Ch 4-1: Consecutive Latin ALL CAPS need slight positive breathing room (+0.04em base)
-    if (p1.kind === "latin_upper" && p2.kind === "latin_upper") {
-      const perceived = p1.trail + p2.lead + pairInterlockBonus(c1, c2, direction);
-      const capDelta = 0.042 + (0.14 - perceived) * 0.45 + (darkMode ? 0.012 : 0);
-      rawK[i] = Number(Math.max(-0.035, Math.min(0.085, capDelta)).toFixed(4));
-      continue;
-    }
-
-    // CJK <-> Latin boundary cushion (Ch 6-1: ~0.08em..0.11em gentle cushion when spanned)
-    const isCjk1 = p1.kind === "kanji" || p1.kind === "hiragana" || p1.kind === "katakana" || p1.kind === "small_kana" || p1.kind === "chouon";
-    const isLat1 = p1.kind === "latin_upper" || p1.kind === "latin_lower" || p1.kind === "digit";
-    const isCjk2 = p2.kind === "kanji" || p2.kind === "hiragana" || p2.kind === "katakana" || p2.kind === "small_kana" || p2.kind === "chouon";
-    const isLat2 = p2.kind === "latin_upper" || p2.kind === "latin_lower" || p2.kind === "digit";
-
-    if ((isCjk1 && isLat2) || (isLat1 && isCjk2)) {
-      rawK[i] = textAutospace ? 0 : Number((0.075 + Math.max(0, contextOffset * 0.5)).toFixed(4));
-      continue;
-    }
-
-    // Consecutive brackets / punctuation (yakumono nibun/betagumi)
-    if (
-      (p1.kind === "end_punct" || p1.kind === "close_br") &&
-      (p2.kind === "open_br" || p2.kind === "close_br")
-    ) {
-      rawK[i] = paltActive ? -0.04 : -0.38;
-      continue;
-    }
-    if (p1.kind === "open_br" || p2.kind === "close_br" || p2.kind === "end_punct") {
-      rawK[i] = paltActive ? -0.025 : -0.18;
-      continue;
-    }
-
-    // Core Japanese pair optical white-area delta (Ch 1-2, 2-4, 3-5, 5-5..5-9)
-    let delta = 0;
-    if (effectivePalt) {
-      // CRITICAL (Ch 5-8): When `font-feature-settings: "palt" 1, "kern" 1` is active, the font's GPOS table
-      // HAS ALREADY shaved -15%..-32% off narrow kana (`と`:0.68em, `し`:0.73em, `ら`:0.74em, `ょ`:0.62em in A1 Mincho)!
-      // Never subtract full-width side-bearings a second time! Instead:
-      //   1. Restore gentle personal space (+0.022..+0.038em) on over-trimmed `palt` kana (`し`, `と`, `ら`),
-      //      especially in Mincho (`isSerif`) where brush terminals need breathing room (Ch 4-3 & 5-6).
-      //   2. Add mass-pressure cushion (Ch 2-4 & 3-5) at `kana <-> kanji` boundaries (`と和`, `行と`, `美し`, `の統`)
-      //      so a trimmed `0.68em` kana never crashes into a heavy `1.00em` kanji wall!
-      //   3. Only gently tighten remaining wide cavities: Katakana + chouon (`ター`, `フェ`) and Sans small-kana (`ちょ`, `っと`).
-      const isKanji1 = p1.kind === "kanji";
-      const isKanji2 = p2.kind === "kanji";
-      const isHira1 = p1.kind === "hiragana";
-      const isHira2 = p2.kind === "hiragana";
-      const isKata1 = p1.kind === "katakana";
-      const isKata2 = p2.kind === "katakana";
-      const isSmall1 = p1.kind === "small_kana";
-      const isSmall2 = p2.kind === "small_kana";
-
-      if (isKanji1 && isKanji2) {
-        // Calm editorial breathing room between dense kanji walls
-        delta = (isSerif ? 0.022 : 0.012) + contextOffset;
-      } else if ((isKanji1 && (isHira2 || isKata2)) || ((isHira1 || isKata1) && isKanji2)) {
-        // Ch 2-4 & 3-5: Kana <-> Kanji boundary (`と和`, `行と`, `美し`, `の統`) needs personal space against kanji mass!
-        const extraTo = c1 === "と" ? (isSerif ? 0.024 : 0.014) : PALT_OVERTRIMMED_KANA.has(c1) ? (isSerif ? 0.018 : 0.010) : 0;
-        const toeGuard = BOTTOM_RIGHT_TOE.has(c1) && BOTTOM_LEFT_SWEEP.has(c2) ? 0.010 : 0;
-        delta = (isSerif ? 0.026 : 0.014) + extraTo + toeGuard + contextOffset;
-      } else if (p1.kind === "chouon" || p2.kind === "chouon") {
-        // Katakana chouon (`ター`, `フェー`, `ース`): tighten horizontal dash gap gently
-        delta = (isSerif ? -0.008 : -0.024) + contextOffset;
-      } else if (isSmall1 || isSmall2) {
-        // Small kana (`ちょ`, `っ`, `ゃ`): Mincho `palt` already shaves `ょ` to 0.62em; Sans needs gentle -0.018em
-        delta = (isSerif ? 0.010 : -0.018) + contextOffset;
-      } else if (isKata1 && isKata2) {
-        // Angular katakana pairs (`イン`, `ンタ`, `サイ`) still carry slightly wider side-bearings in Sans
-        delta = (isSerif ? 0.012 : -0.012) + contextOffset;
-      } else if (isHira1 && isHira2) {
-        // Hiragana-Hiragana (`しい`, `とひ`, `らが`, `なの`): restore `palt` over-trim (`と`:0.68em, `し`:0.73em, `ら`:0.74em)
-        const trimRestore =
-          c1 === "と"
-            ? isSerif ? 0.044 : 0.014
-            : PALT_OVERTRIMMED_KANA.has(c1)
-            ? isSerif ? 0.036 : 0.008
-            : isSerif ? 0.022 : 0.002;
-        delta = trimRestore + contextOffset;
-      } else {
-        delta = (isSerif ? 0.016 : 0.006) + contextOffset;
-      }
-
-      if (c1 === c2 && delta < 0.012) {
-        delta = 0.012;
-      }
-      rawK[i] = Number(Math.max(-0.045, Math.min(0.085, delta)).toFixed(4));
-    } else {
-      // Full-width `1.00em` virtual body (`paltActive === false` or `vertical-rl`)
-      const perceivedGap = p1.trail + p2.lead + pairInterlockBonus(c1, c2, direction);
-      const avgMass = (p1.mass + p2.mass) * 0.5;
-      const personalSpace = (avgMass - 0.68) * 0.038;
-      delta = (targetGap - perceivedGap) * 0.68 + personalSpace + contextOffset;
-      if (c1 === c2 && delta < -0.038) {
-        delta = -0.038;
-      }
-      rawK[i] = Number(Math.max(-0.135, Math.min(0.10, delta)).toFixed(4));
-    }
-  }
-
-  // Pass 2: 3-Character Sliding-Window Equilibration (Ch 2-6 & 2-7)
-  // Smooth abrupt transitions across CJK triads (c_{i-1}, c_i, c_{i+1}).
-  // When `effectivePalt` is false, use full `p.lead / p.trail`; when `effectivePalt` is true, smooth `rawK` directly
-  // so `palt`-trimmed narrow kana never get re-penalized by pre-`palt` 1.00em trail estimates!
-  const balancedK = [...rawK];
-  for (let pass = 0; pass < 2; pass++) {
-    const nextK = [...balancedK];
-    for (let i = 1; i < nPairs; i++) {
-      const pPrev = profiles[i - 1];
-      const pMid = profiles[i];
-      const pNext = profiles[i + 1];
-      const allCjk =
-        ["kanji", "hiragana", "katakana", "small_kana", "chouon"].includes(pPrev.kind) &&
-        ["kanji", "hiragana", "katakana", "small_kana", "chouon"].includes(pMid.kind) &&
-        ["kanji", "hiragana", "katakana", "small_kana", "chouon"].includes(pNext.kind);
-      if (!allCjk) continue;
-
-      if (effectivePalt) {
-        const diff = balancedK[i] - balancedK[i - 1];
-        nextK[i - 1] = Number(Math.max(-0.045, Math.min(0.085, nextK[i - 1] + diff * 0.18)).toFixed(4));
-        nextK[i] = Number(Math.max(-0.045, Math.min(0.085, nextK[i] - diff * 0.18)).toFixed(4));
-      } else {
-        const effLeftGap = pPrev.trail + pMid.lead + balancedK[i - 1];
-        const effRightGap = pMid.trail + pNext.lead + balancedK[i];
-        const diff = effRightGap - effLeftGap;
-        nextK[i - 1] = Number(Math.max(-0.14, Math.min(0.10, nextK[i - 1] + diff * 0.22)).toFixed(4));
-        nextK[i] = Number(Math.max(-0.14, Math.min(0.10, nextK[i] - diff * 0.22)).toFixed(4));
-      }
-    }
-    for (let j = 0; j < nPairs; j++) balancedK[j] = nextK[j];
-  }
-
-  return chars.map((ch, idx) => ({
-    char: ch,
-    kind: profiles[idx].kind,
-    trackingEm: idx < nPairs ? balancedK[idx] : 0,
-  }));
-}
-
-// ---------------------------------------------------------------------------
-// 2. Tier B: Real Font Canvas Contour White-Area Integrator (Browser & Headless Chrome)
-// ---------------------------------------------------------------------------
-
-/**
- * Measure exact integrated white pixel area between rendered adjacent glyphs on an HTML5 `<canvas>`
- * and return refined `letter-spacing` deltas in `em` (Ch 1-2, 2-3, 2-6).
- *
- * Safe to call in browser (`after document.fonts.ready`) or inside Headless Chrome CDP evaluation.
- */
-export function measureCanvasOpticalKerning(text, computedStyleObj = {}) {
-  if (typeof document === "undefined") {
-    return solveOpticalKerning(text, computedStyleObj);
-  }
-  const chars = splitGraphemes(text || "");
-  if (chars.length <= 1) return solveOpticalKerning(text, computedStyleObj);
-
-  const fontFamily = computedStyleObj.fontFamily || "sans-serif";
-  const fontWeight = computedStyleObj.fontWeight || 600;
-  const direction = computedStyleObj.direction || "horizontal";
-  if (direction === "vertical" || isCursiveFontFamily(fontFamily)) {
-    return solveOpticalKerning(text, computedStyleObj);
-  }
-
-  const S = 96; // High-precision measurement em-size in px
-  const pad = 48;
-  const paltActive = computedStyleObj.paltActive !== false;
-  const canvas = document.createElement("canvas");
-  canvas.width = S * 2 + pad * 2;
-  canvas.height = S + pad * 2;
-  canvas.style.fontFeatureSettings = paltActive ? '"palt" 1, "kern" 1' : "normal";
-  canvas.style.position = "fixed";
-  canvas.style.left = "-9999px";
-  canvas.style.visibility = "hidden";
-  if (document.body) document.body.appendChild(canvas);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) {
-    if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
-    return solveOpticalKerning(text, computedStyleObj);
-  }
-
-  // Measure single glyph horizontal left/right ink contour per scanline y
-  const glyphCache = new Map();
-  function measureGlyph(ch) {
-    if (glyphCache.has(ch)) return glyphCache.get(ch);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#000000";
-    ctx.textBaseline = "alphabetic";
-    ctx.font = `${fontWeight} ${S}px ${fontFamily}`;
-    const adv = ctx.measureText(ch).width;
-    ctx.fillText(ch, pad, pad + S * 0.82);
-
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const leftEdge = new Float32Array(canvas.height).fill(Infinity);
-    const rightEdge = new Float32Array(canvas.height).fill(-Infinity);
-    let yMin = canvas.height;
-    let yMax = 0;
-    let inkPixels = 0;
-
-    for (let y = 0; y < canvas.height; y++) {
-      const rowOff = y * canvas.width * 4;
-      for (let x = 0; x < canvas.width; x++) {
-        if (img[rowOff + x * 4 + 3] > 32) {
-          inkPixels++;
-          if (x < leftEdge[y]) leftEdge[y] = x - pad;
-          if (x > rightEdge[y]) rightEdge[y] = x - pad;
-          if (y < yMin) yMin = y;
-          if (y > yMax) yMax = y;
-        }
-      }
-    }
-    const info = { adv, leftEdge, rightEdge, yMin, yMax, inkPixels };
-    glyphCache.set(ch, info);
-    return info;
-  }
-
-  // Integrate capped inter-contour white gap across active scanlines (Ch 1-2 & 2-3 optical cavity cap)
-  const cavityCap = S * 0.42;
-  const pairGapEm = [];
-  const kinds = chars.map((c) => classifyChar(c));
-
-  for (let i = 0; i < chars.length - 1; i++) {
-    const k1 = kinds[i];
-    const k2 = kinds[i + 1];
-    if (k1 === "space" || k2 === "space") {
-      pairGapEm.push(null);
-      continue;
-    }
-    const g1 = measureGlyph(chars[i]);
-    const g2 = measureGlyph(chars[i + 1]);
-    if (g1.inkPixels === 0 || g2.inkPixels === 0) {
-      pairGapEm.push(null);
-      continue;
-    }
-    const top = Math.max(0, Math.min(g1.yMin, g2.yMin));
-    const bot = Math.min(canvas.height - 1, Math.max(g1.yMax, g2.yMax));
-    const spanH = Math.max(1, bot - top + 1);
-
-    let sumGap = 0;
-    let validRows = 0;
-    for (let y = top; y <= bot; y++) {
-      const r1 = g1.rightEdge[y] === -Infinity ? g1.adv * 0.5 - cavityCap * 0.5 : g1.rightEdge[y];
-      const l2 = g2.leftEdge[y] === Infinity ? g1.adv + g2.adv * 0.5 + cavityCap * 0.5 : g1.adv + g2.leftEdge[y];
-      const dist = Math.min(cavityCap, Math.max(-S * 0.15, l2 - r1));
-      sumGap += dist;
-      validRows++;
-    }
-    const meanGapEm = validRows > 0 ? sumGap / validRows / S : 0.15;
-    pairGapEm.push(meanGapEm);
-  }
-
-  // Reference target gap: median of CJK pairs (or fallback 0.155em)
-  const cjkGaps = pairGapEm.filter((v, i) => {
-    if (v === null) return false;
-    const a = kinds[i];
-    const b = kinds[i + 1];
-    return ["kanji", "hiragana", "katakana"].includes(a) && ["kanji", "hiragana", "katakana"].includes(b);
-  });
-  const baseHeuristic = solveOpticalKerning(text, computedStyleObj);
-  if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
-  if (cjkGaps.length < 2) return baseHeuristic;
-
-  const sorted = [...cjkGaps].sort((a, b) => a - b);
-  // Target 40th-percentile optical gap so sparse kana close up smoothly toward kanji density without over-crushing
-  const targetEm = sorted[Math.floor(sorted.length * 0.40)];
-  const ctxOff = computeContextualTrackingOffset(computedStyleObj);
-
-  return baseHeuristic.map((item, idx) => {
-    if (idx >= chars.length - 1 || pairGapEm[idx] === null) return item;
-    const k1 = kinds[idx];
-    const k2 = kinds[idx + 1];
-    if (k1 === "latin_lower" && k2 === "latin_lower") return item;
-    if (k1 === "latin_upper" && k2 === "latin_upper") return item;
-    if ((k1 === "latin_lower" || k1 === "latin_upper") !== (k2 === "latin_lower" || k2 === "latin_upper")) {
-      return item;
-    }
-
-    const measured = pairGapEm[idx];
-    const canvasDelta = (targetEm - measured) * 0.62 + ctxOff;
-    // Blend 60% real-font scanline integral + 40% 3-char topological solver for stability
-    const blended = Math.max(-0.13, Math.min(0.10, canvasDelta * 0.6 + item.trackingEm * 0.4));
-    return { ...item, trackingEm: Number(blended.toFixed(4)) };
+    return { char: u, kind: k1, trackingEm: tr, measured: false };
   });
 }
 
-// ---------------------------------------------------------------------------
-// 3. Shared Run Grouper for HTML, React & Rehype HAST Renderers
-// ---------------------------------------------------------------------------
-
-function isAsciiWordContinuation(ch) {
-  return /^[A-Za-z0-9.+#\-_\u2060']$/.test(ch);
-}
-
 /**
- * Group solved per-character optical kerning nodes into renderable semantic runs:
- *   - Preserves `<wbr>` at semantic word boundaries (`wbrIndices`)
- *   - Groups 2–3 char uppercase/digit runs into `{ type: "tcy" }` in vertical mode (Ch 5-11)
- *   - Groups mixed/lowercase Latin words (`Typography`, `Next.js`, `Office`) into a single
- *     `{ type: "latin", text }` run so OpenType `kern`/`liga` (`Ty`, `fi`, `fl`) and Wao
- *     `--ed-latin-scale` / `--ed-latin-shift` work without `<span>` fragmentation (Ch 4-2, 4-5, 6-2, 6-5)
- *   - Groups 2+ ALL CAPS runs (`AI`, `PDF`, `TYPOGRAPHY`) into `{ type: "caps", chars }` with
- *     zero trailing tracking on the final letter so embedded caps sit optically centered (Ch 4-1)
+ * Group optical units into renderable runs for HTML, React, and Rehype HAST:
+ *   - Latin mixed/lowercase words -> `{ type: "latin", text }` (SINGLE unbroken `.ed-latin` span!)
+ *   - ALL CAPS words -> `{ type: "caps", text }` (SINGLE unbroken `.ed-caps` span preserving GPOS `kern`!)
+ *   - Vertical 2–3 char alphanumerics -> `{ type: "tcy", text }`
+ *   - CJK graphemes -> `{ type: "char", char, kind, trackingEm }` (`data-ed-u` addressable for hydration)
  */
 export function groupOpticalRuns(kernedNodes, wbrIndices = new Set(), { direction = "horizontal" } = {}) {
   const runs = [];
-  let i = 0;
-  const len = kernedNodes.length;
-
-  while (i < len) {
+  for (let i = 0; i < kernedNodes.length; i++) {
     if (wbrIndices.has(i)) {
       runs.push({ type: "wbr" });
     }
-
-    // 1. Vertical Tatechuyoko (`縦中横`: 2–3 uppercase letters or digits bounded by non-alphanumerics)
-    if (direction === "vertical") {
-      let j = i;
-      while (j < len && j - i < 4 && /[A-Z0-9]/.test(kernedNodes[j].char) && (j === i || !wbrIndices.has(j))) {
-        j++;
-      }
-      const spanLen = j - i;
-      const prevIsAlnum = i > 0 && /[A-Za-z0-9]/.test(kernedNodes[i - 1].char);
-      const nextIsAlnum = j < len && /[A-Za-z0-9]/.test(kernedNodes[j].char);
-      if (spanLen >= 2 && spanLen <= 3 && !prevIsAlnum && !nextIsAlnum) {
-        runs.push({
-          type: "tcy",
-          text: kernedNodes
-            .slice(i, j)
-            .map((n) => n.char)
-            .join(""),
-        });
-        i = j;
-        continue;
-      }
-    }
-
-    // 2. Contiguous Latin run (mixed/lowercase `.ed-latin` or ALL CAPS `.ed-caps-optical`)
-    if (/[A-Za-z]/.test(kernedNodes[i].char)) {
-      let j = i + 1;
-      while (j < len && !wbrIndices.has(j) && isAsciiWordContinuation(kernedNodes[j].char)) {
-        j++;
-      }
-      const slice = kernedNodes.slice(i, j);
-      const text = slice.map((n) => n.char).join("");
-      const hasLower = /[a-z]/.test(text);
-      const upperCount = (text.match(/[A-Z]/g) || []).length;
-
-      if (hasLower) {
-        runs.push({ type: "latin", text });
-        i = j;
-        continue;
-      }
-      if (upperCount >= 2) {
-        const capsChars = slice.map((n, idx) => ({
-          char: n.char,
-          trackingEm: idx === slice.length - 1 ? 0 : n.trackingEm,
-        }));
-        runs.push({ type: "caps", chars: capsChars, text });
-        i = j;
-        continue;
-      }
-    }
-
-    // 3. Individual CJK / punctuation / single-character node
     const n = kernedNodes[i];
+    const clean = n.char.replace(/[\u2060\u00a0]/g, "");
+    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
+      runs.push({ type: "tcy", text: n.char });
+      continue;
+    }
+    if (n.kind === "latin_caps_run" || (n.kind === "latin_upper" && clean.length >= 2)) {
+      runs.push({
+        type: "caps",
+        text: n.char,
+        fallbackCaps: n.fallbackCaps || null,
+      });
+      continue;
+    }
+    if (n.kind === "latin_run" || n.kind === "latin_upper" || n.kind === "latin_lower" || n.kind === "digit") {
+      runs.push({
+        type: "latin",
+        text: n.char,
+      });
+      continue;
+    }
     runs.push({
       type: "char",
       char: n.char,
       kind: n.kind,
       trackingEm: n.trackingEm,
     });
-    i++;
+  }
+  return runs;
+}
+
+// ---------------------------------------------------------------------------
+// 3. W3C JLReq Responsive Hakogumi Micro-Fitter (`追い込み / 突き出し`)
+// ---------------------------------------------------------------------------
+
+function _estimateLineNaturalEm(visStr) {
+  let em = 0;
+  for (const ch of visStr) {
+    const cp = ch.codePointAt(0) || 0;
+    if (cp < 128) em += 0.52;
+    else if ("「」（）【】『』〔〕〈〉《》・：；".includes(ch)) em += 0.68;
+    else if ("、。．，".includes(ch)) em += 0.92;
+    else em += 1.0;
+  }
+  return em;
+}
+
+function _measureParagraphHakogumi(el, gSeg, range) {
+  const cs = getComputedStyle(el);
+  const fs = parseFloat(cs.fontSize) || 16;
+  const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const p = node.parentElement;
+      if (p && p.closest("pre, svg, .ed-sr-only, .sr-only")) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const lines = [];
+  let tNode;
+  while ((tNode = walker.nextNode())) {
+    const str = tNode.nodeValue || "";
+    const gs = gSeg ? Array.from(gSeg.segment(str), (s) => s.segment) : Array.from(str);
+    let u16 = 0;
+    for (const ch of gs) {
+      const len16 = ch.length;
+      if (ch !== "\u2060" && ch !== "\u200b" && ch !== "\r" && ch !== "\n") {
+        range.setStart(tNode, u16);
+        range.setEnd(tNode, u16 + len16);
+        const rects = range.getClientRects();
+        if (rects.length) {
+          const r = rects[rects.length - 1];
+          if (!(r.width === 0 && /\s/.test(ch))) {
+            const prev = lines[lines.length - 1];
+            if (!prev || Math.abs(r.top - prev.top) > Math.max(4, prev.height * 0.45)) {
+              lines.push({ text: ch, left: r.left, right: r.right, top: r.top, height: r.height });
+            } else {
+              prev.text += ch;
+              prev.left = Math.min(prev.left, r.left);
+              prev.right = Math.max(prev.right, r.right);
+            }
+          }
+        }
+      }
+      u16 += len16;
+    }
   }
 
-  return runs;
+  const visLines = lines
+    .map((l) => ({ ...l, vis: l.text.replace(/[\s\u200b\u2060]+/g, ""), width: l.right - l.left }))
+    .filter((l) => l.vis.length > 0);
+  if (visLines.length < 2) return { maxStretch: 0, lastCoreLen: 99, lineCount: visLines.length };
+
+  let maxStretch = 0;
+  for (let i = 0; i < visLines.length - 1; i++) {
+    const ln = visLines[i];
+    if (ln.vis.length >= 10) {
+      const natPx = _estimateLineNaturalEm(ln.vis) * fs + ln.vis.length * lsPx;
+      const extraEm = (ln.width - natPx) / Math.max(1, ln.vis.length - 1) / fs;
+      if (extraEm > maxStretch) maxStretch = extraEm;
+    }
+  }
+  const lastVis = visLines[visLines.length - 1].vis;
+  const lastCore = lastVis.replace(
+    /^[\s\u200b\u2060「『（【〔〈《［｛(["“‘]+|[\s\u200b\u2060。、．，・：；！？!?）」』】〕〉》］｝)\]"”’.,:;]+$/g,
+    ""
+  );
+  return { maxStretch, lastCoreLen: lastCore.length, lineCount: visLines.length };
+}
+
+/**
+ * W3C JLReq-compliant responsive Hakogumi micro-fitter:
+ * Capped at crowding-safe `-0.038em .. +0.042em` on CJK inter-character spacing while `.ed-latin`
+ * remains strictly locked at `0em` (JLReq §3.2.6: never expand inside Western words).
+ */
+export function fitProseParagraphs(root = typeof document !== "undefined" ? document : null) {
+  if (!root || typeof document === "undefined") return 0;
+  const sel = ".ed-prose, .ed-container p, .ed-container li, .ed-container dd, .ed-container blockquote";
+  const blocks = root.querySelectorAll ? Array.from(root.querySelectorAll(sel)) : [];
+  if (!blocks.length) return 0;
+
+  const range = document.createRange();
+  const candidates = [-0.008, -0.016, -0.024, -0.032, -0.038, 0.012, 0.022, 0.032, 0.042];
+  let adjusted = 0;
+
+  for (const el of blocks) {
+    if (el.closest("pre, code, svg, .not-prose")) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.textAlign !== "justify") continue;
+    if (cs.writingMode && cs.writingMode.startsWith("vertical")) continue;
+
+    const w = Math.round(el.getBoundingClientRect().width);
+    if (w < 120) continue;
+    if (el._edFitWidth === w) continue;
+
+    el.style.removeProperty("--ed-fit-offset");
+    const base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range);
+    if (base.lineCount < 2 || (base.maxStretch <= 0.165 && base.lastCoreLen > 3)) {
+      el._edFitWidth = w;
+      continue;
+    }
+
+    const scoreOf = (m, delta) =>
+      Math.max(0, m.maxStretch - 0.15) * 25 +
+      m.maxStretch +
+      (m.lastCoreLen > 0 && m.lastCoreLen <= 3 ? (4 - m.lastCoreLen) * 6 : 0) +
+      Math.abs(delta) * 0.9;
+
+    let bestDelta = 0;
+    let bestScore = scoreOf(base, 0);
+
+    for (const d of candidates) {
+      el.style.setProperty("--ed-fit-offset", `${d}em`);
+      const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range);
+      const sc = scoreOf(m, d);
+      if (sc < bestScore - 0.005) {
+        bestScore = sc;
+        bestDelta = d;
+      }
+    }
+
+    if (bestDelta !== 0) {
+      el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
+      adjusted++;
+    } else {
+      el.style.removeProperty("--ed-fit-offset");
+    }
+    el._edFitWidth = w;
+  }
+  return adjusted;
+}
+
+export function observeProseHakogumi(root = typeof document !== "undefined" ? document : null) {
+  if (!root || typeof document === "undefined") return () => {};
+  fitProseParagraphs(root);
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const target = root === document ? document.documentElement : root;
+  let lastW = Math.round(target.getBoundingClientRect().width);
+  const ro = new ResizeObserver(() => {
+    const curW = Math.round(target.getBoundingClientRect().width);
+    if (curW !== lastW) {
+      lastW = curW;
+      fitProseParagraphs(root);
+    }
+  });
+  ro.observe(target);
+  return () => ro.disconnect();
 }

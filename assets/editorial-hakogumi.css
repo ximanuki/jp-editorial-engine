@@ -245,15 +245,28 @@ pre code {
     vertical-align: var(--ed-latin-shift, 0em);
     letter-spacing: var(--ed-latin-tracking, 0em) !important;
     word-spacing: var(--ed-latin-word-space, 0em);
+    font-kerning: normal;
+    font-optical-sizing: auto;
     font-variant-ligatures: common-ligatures contextual;
     font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+h1 .ed-latin,
+h2 .ed-latin,
+h3 .ed-latin,
+h1 .ed-caps,
+h2 .ed-caps,
+h3 .ed-caps {
+    font-family: "Adobe Garamond Pro", "Georgia", "A P-OTF A1 Mincho StdN", serif;
 }
 
 .ed-caps {
     font-size: calc(1em * var(--ed-caps-scale, 0.96));
     vertical-align: var(--ed-latin-shift, 0em);
-    letter-spacing: var(--ed-caps-tracking, 0.045em) !important;
-    margin-right: calc(-1 * var(--ed-caps-tracking, 0.045em));
+    letter-spacing: var(--ed-caps-tracking, 0.055em) !important;
+    margin-right: calc(-1 * var(--ed-caps-tracking, 0.055em));
+    font-kerning: normal;
+    font-optical-sizing: auto;
     font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
