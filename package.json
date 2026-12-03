@@ -36,10 +36,9 @@
     "SKILL.md",
     "README.md",
     "LICENSE",
-    "requirements.txt",
     "web/",
-    "scripts/",
-    "assets/"
+    "scripts/*.mjs",
+    "assets/*.css"
   ],
   "peerDependencies": {
     "react": ">=18.0.0"
