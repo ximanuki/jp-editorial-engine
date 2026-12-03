@@ -78,7 +78,7 @@ def segment_japanese_words(text: str, extra_protected: Iterable[str] = ()) -> Li
                 m1[-1][0] += surf
                 m1[-1][1] = "名詞"
                 continue
-            if re.search(r"(?:令和|昭和|平成|第|約|n=|p\.|〒|国道|県道|TEL：)$", ps) and re.match(
+            if re.search(r"(?:令和|昭和|平成|第|約|n=|p\.|〒|国道|県道|TEL：|\d+年|\d+月|\d+丁目)$", ps) and re.match(
                 r"^[0-9０-９]", surf
             ):
                 m1[-1][0] += surf

@@ -30,10 +30,16 @@ A discipline and automated audit workflow that reproduces how human Japanese edi
 
 ## 2. Five Structural Rules of Japanese HTML-to-PDF Typesetting
 
-### 2.1 Locked Single-Unit Baseline Grid (`pt`, Never Per-Page Font Scaling)
-- Define **one** fixed body `font-size` and `line-height` in `pt` across the entire book (e.g., `8.5pt / 13.5pt` or `8.35pt / 13.0pt`).
-- **Never** shrink body `font-size` or `line-height` on dense pages (`.page-dense`, `.page-medium`). Readers immediately sense vertical rhythm drift when adjacent pages have different leading. Instead, scale figure containers (`max-height`), table cell padding, or edit copy concisely.
-- Set `em { font-style: normal; }`: Japanese fonts lack true italics; browser oblique synthesis (`font-style: italic`) shears kanji/kana ugly. Differentiate notes/citations via weight, size, or muted ink (`#52525B`).
+### 2.1 Locked Single-Unit Baseline Grid & Modular Vertical Rhythm (`版面設計・上下余白の近接原則`)
+- **Page Margins (`版面マージン`)**: Give A4 pages balanced editorial margins (e.g. `margin: 18.5mm 18.5mm 17.5mm 18.5mm`) so running headers breathe and content sits gracefully inside the sheet rather than hugging the top edge.
+- **Generous Reading Leading (`行送り`)**: Define **one** fixed body `font-size` and `line-height` in `pt` across the entire book — **`8.55pt / 14.8pt` (`1.73x`, 約四分三アキ相当)** is ideal for Japanese editorial sans-serif (`AXIS Std`, `Hiragino Sans`).
+- **2.1 : 1 Heading Proximity Rule (`見出しの上広く・下狭く`)**: Never use equal or cramped margins around headings. Enforce a >2:1 top-to-bottom ratio so each heading visually groups with the section below it:
+  - `h1`: `padding: 8pt 0 7.5pt; margin: 0 0 12.5pt;`
+  - `h2`: `margin: 15.5pt 0 7.5pt; padding-bottom: 4pt;`
+  - `h3`: `margin: 13pt 0 5.5pt; padding: 1pt 0 1pt 7.5pt;`
+  - `p`: `margin: 0 0 6pt;` / `li`: `margin: 0 0 4pt;` (clearly wider than intra-item line wrap)
+- **Page Vertical Fill Target (`70%–94%`)**: Measure the bottom-most element `y1` on every page (`785pt` printable bottom on A4). Dense narrative pages should fill `84%–94%` (`45–115pt` bottom headroom); synthesis matrix pages should use generous showcase cell padding (`12pt 6.5pt`) to sit at `70%–80%` rather than bunching into the top 45% of the sheet.
+- **Never** shrink body `font-size` or `line-height` on dense pages (`.page-dense`). Set `em { font-style: normal; }` to avoid synthetic CJK oblique shearing.
 
 ### 2.2 Hakogumi Justification + JIS Strict Kinsoku (`箱組み × 厳格禁則`)
 ```css
@@ -65,7 +71,7 @@ Instead of `word-break: keep-all` on everything, wrap **only inseparable tokens*
 Use `scripts/fitting_helpers.py` (`apply_editorial_nowrap` and `apply_heading_budoux`) to automate this cleanly.
 
 ### 2.4 Defeating Pandoc HTML Traps
-When converting Markdown to HTML via Pandoc (`pandoc -f markdown -t html`), three defaults break editorial layouts:
+When converting Markdown to HTML via Pandoc, ALWAYS pass **`pandoc -f markdown -t html --wrap=none`** (without `--wrap=none`, Pandoc wraps Japanese HTML lines every 72 columns with `\n`, injecting stray spaces and breaking snippet matching), and defeat three structural traps:
 1. **Loose-List `<p>` Double Margin**: Nested lists output `<li><p>...</p><ul>...</ul></li>`, injecting paragraph bottom margins inside list items and breaking line-leading uniformity. Always add:
    ```css
    li > p { margin: 0 !important; padding: 0 !important; font-size: inherit !important; line-height: inherit !important; }

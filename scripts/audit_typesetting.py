@@ -130,24 +130,36 @@ def audit_pdf(
             return False
 
         # Pre-pass: Merge horizontal line fragments split by OpenType "halt" negative kerning
-        all_lines.sort(key=lambda d: (round(d["y0"] / 2.5), d["x0"]))
-        merged_lines = []
+        all_lines.sort(key=lambda d: d["y0"])
+        rows = []
         for ln in all_lines:
-            if merged_lines:
-                prev = merged_lines[-1]
-                same_row = abs(ln["y0"] - prev["y0"]) < 2.2
-                adjacent_x = -16.0 <= (ln["x0"] - prev["x1"]) <= 4.0
-                same_sz = abs(ln["size"] - prev["size"]) < 1.0
-                if same_row and adjacent_x and same_sz:
-                    prev["x1"] = max(prev["x1"], ln["x1"])
-                    prev["y0"] = min(prev["y0"], ln["y0"])
-                    prev["y1"] = max(prev["y1"], ln["y1"])
-                    prev["width"] = prev["x1"] - prev["x0"]
-                    prev["text"] = prev["text"] + ln["text"]
-                    prev["vis"] = prev["vis"] + ln["vis"]
-                    prev["size"] = max(prev["size"], ln["size"])
-                    continue
-            merged_lines.append(ln)
+            placed = False
+            for r in rows:
+                if abs(ln["y0"] - r[0]["y0"]) < 2.4 and abs(ln["size"] - r[0]["size"]) < 1.0:
+                    r.append(ln)
+                    placed = True
+                    break
+            if not placed:
+                rows.append([ln])
+
+        merged_lines = []
+        for r in rows:
+            r.sort(key=lambda d: d["x0"])
+            for ln in r:
+                if merged_lines and abs(ln["y0"] - merged_lines[-1]["y0"]) < 2.4:
+                    prev = merged_lines[-1]
+                    adjacent_x = -16.0 <= (ln["x0"] - prev["x1"]) <= 4.0
+                    same_sz = abs(ln["size"] - prev["size"]) < 1.0
+                    if adjacent_x and same_sz:
+                        prev["x1"] = max(prev["x1"], ln["x1"])
+                        prev["y0"] = min(prev["y0"], ln["y0"])
+                        prev["y1"] = max(prev["y1"], ln["y1"])
+                        prev["width"] = prev["x1"] - prev["x0"]
+                        prev["text"] = prev["text"] + ln["text"]
+                        prev["vis"] = prev["vis"] + ln["vis"]
+                        prev["size"] = max(prev["size"], ln["size"])
+                        continue
+                merged_lines.append(ln)
         all_lines = merged_lines
 
         # Group lines into visual paragraphs / multi-line cells
@@ -169,7 +181,7 @@ def audit_pdf(
                 same_col = abs(cand["x0"] - last["x0"]) < 8.0
                 same_sz = abs(cand["size"] - last["size"]) < 0.45
                 dy = cand["y0"] - last["y0"]
-                max_ratio = 1.90 if last["size"] >= 8.8 else 1.66
+                max_ratio = 2.12 if last["size"] >= 8.9 else 1.85
                 is_next_line = (last["size"] * 1.15) <= dy <= (last["size"] * max_ratio)
                 if ref_dy is not None and abs(dy - ref_dy) > 1.3:
                     is_next_line = False

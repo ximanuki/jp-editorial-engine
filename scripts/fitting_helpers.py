@@ -97,9 +97,9 @@ def apply_micro_fitting(html_str: str, rules: Iterable[Tuple[str, str]]) -> str:
     for snippet, cls_name in rules:
         if snippet in html_str:
             pat = re.compile(
-                r"<(p|li|td)(\s[^>]*)?>((?:(?!</\1>).)*?"
+                r"<(p|li|td)(\s[^>]*)?>((?:(?!</?\1\b).)*?"
                 + re.escape(snippet)
-                + r"(?:(?!</\1>).)*?)</\1>",
+                + r"(?:(?!</?\1\b).)*?)</\1>",
                 flags=re.DOTALL,
             )
 
