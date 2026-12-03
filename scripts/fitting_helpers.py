@@ -10,8 +10,11 @@ Provides drop-in helpers for Pandoc / Markdown -> HTML -> Chromium PDF pipelines
   - apply_heading_budoux(): Applies BudouX phrase wrapping ONLY to headings (h1-h4), never body prose.
   - apply_micro_fitting(): Attaches .fit-tight-* / .fit-loose-* classes to targeted <p>/<li>/<td> blocks.
 """
+import os
 import re
-from typing import Iterable, Tuple
+import shutil
+import subprocess
+from typing import Iterable, Optional, Tuple
 
 DEFAULT_NOWRAP_PATTERN = re.compile(
     r"("
@@ -78,10 +81,13 @@ def apply_editorial_nowrap(
 
 
 def apply_heading_budoux(html_str: str, parser=None) -> str:
-    """Apply BudouX phrase segmentation strictly to h1-h4 display headings (never body paragraphs)."""
+    """Apply BudouX phrase segmentation strictly to h1-h4 display headings (falls back gracefully if budoux is absent)."""
     if parser is None:
-        import budoux
-        parser = budoux.load_default_japanese_parser()
+        try:
+            import budoux
+            parser = budoux.load_default_japanese_parser()
+        except ImportError:
+            return html_str
 
     def _tr(m):
         return parser.translate_html_string(m.group(0))
@@ -113,3 +119,48 @@ def apply_micro_fitting(html_str: str, rules: Iterable[Tuple[str, str]]) -> str:
 
             html_str = pat.sub(_inject, html_str)
     return html_str
+
+
+def find_chromium_binary() -> str:
+    """Locate Chrome / Chromium across macOS, Linux, and Windows (or $CHROME_BIN)."""
+    env_bin = os.environ.get("CHROME_BIN")
+    if env_bin and os.path.exists(env_bin):
+        return env_bin
+
+    for cmd in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge"):
+        found = shutil.which(cmd)
+        if found:
+            return found
+
+    candidates = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+
+    raise FileNotFoundError(
+        "Could not locate Chrome/Chromium binary. Install Google Chrome or Chromium, or set CHROME_BIN=/path/to/chrome."
+    )
+
+
+def render_html_to_pdf(html_path: str, pdf_path: str, chrome_bin: Optional[str] = None) -> None:
+    """Render an HTML file to PDF via Headless Chrome/Chromium across macOS, Linux, and Windows."""
+    binary = chrome_bin or find_chromium_binary()
+    abs_html = os.path.abspath(html_path)
+    abs_pdf = os.path.abspath(pdf_path)
+    cmd = [
+        binary,
+        "--headless=new",
+        "--disable-gpu",
+        "--no-pdf-header-footer",
+        f"--print-to-pdf={abs_pdf}",
+        abs_html,
+    ]
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        cmd.insert(1, "--no-sandbox")
+    subprocess.run(cmd, check=True)

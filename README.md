@@ -33,7 +33,7 @@ ln -sfn ~/.agents/skills/jp-editorial-engine ~/.claude/skills/jp-editorial-engin
 ln -sfn ~/.agents/skills/jp-editorial-engine ~/.codex/skills/jp-editorial-engine
 
 # Python runtime dependencies for morphological segmentation & PDF coordinate auditing
-pip install janome pymupdf budoux
+pip install -r ~/.agents/skills/jp-editorial-engine/requirements.txt
 ```
 
 </details>
@@ -109,6 +109,7 @@ from scripts.fitting_helpers import (
     sanitize_pandoc_tables,
     apply_micro_fitting,
     apply_heading_budoux,
+    render_html_to_pdf,
 )
 
 # 1. Always pass --wrap=none so Pandoc never injects 72-col newlines inside Japanese text
@@ -129,8 +130,18 @@ html = apply_micro_fitting(html, [
 # 4. Insert morphological <wbr> + UAX#14 \u2060 Word Joiners (skips <svg> and .nowrap)
 html = segment_html_for_typesetting(html, extra_protected=["地域ブランド名"])
 
-# 5. Phrase-wrap display headings (h1-h4) only
+# 5. Phrase-wrap display headings (h1-h4) only & render PDF (macOS / Linux / Windows Chrome auto-detected)
 html = apply_heading_budoux(html)
+with open("output.html", "w", encoding="utf-8") as f:
+    f.write(full_document_html(html))
+render_html_to_pdf("output.html", "output.pdf")
+```
+
+シェルスクリプトやパイプラインから単体 CLI としても利用できます：
+
+```bash
+pandoc report.md -f markdown -t html --wrap=none \
+  | python3 scripts/word_segmenter.py --protect 地域ブランド名 > body.html
 ```
 
 ---

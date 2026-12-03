@@ -52,11 +52,13 @@ def audit_pdf(
     rag_tol_pt: float = 6.5,
     stretch_tol_pt: float = 1.35,
     expected_pages: int = 0,
-    skip_pages: tuple = (1,),
-    min_font_pt: float = 7.4,
-    max_font_pt: float = 9.8,
+    skip_pages: tuple = (),
+    auto_skip_cover: bool = True,
+    min_font_pt: float = 7.2,
+    max_font_pt: float = 11.5,
     header_y_pt: float = 45.0,
     footer_y_pt: float = 795.0,
+    extra_protected: tuple = (),
     as_json: bool = False,
 ) -> int:
     doc = fitz.open(pdf_path)
@@ -124,8 +126,9 @@ def audit_pdf(
                 )
 
         def has_bullet_marker(ln_obj) -> bool:
+            max_dy = max(5.5, ln_obj["size"] * 0.75)
             for bx, by in bullet_ys:
-                if abs(by - ln_obj["y0"]) < 3.5 and -22.0 <= (bx - ln_obj["x0"]) <= 2.0:
+                if -3.5 <= (by - ln_obj["y0"]) <= max_dy and -24.0 <= (bx - ln_obj["x0"]) <= 2.5:
                     return True
             return False
 
@@ -181,9 +184,8 @@ def audit_pdf(
                 same_col = abs(cand["x0"] - last["x0"]) < 8.0
                 same_sz = abs(cand["size"] - last["size"]) < 0.45
                 dy = cand["y0"] - last["y0"]
-                max_ratio = 2.12 if last["size"] >= 8.9 else 1.85
-                is_next_line = (last["size"] * 1.15) <= dy <= (last["size"] * max_ratio)
-                if ref_dy is not None and abs(dy - ref_dy) > 1.3:
+                is_next_line = (last["size"] * 1.15) <= dy <= (last["size"] * 2.08)
+                if ref_dy is not None and abs(dy - ref_dy) > 1.5:
                     is_next_line = False
                 starts_new_item = (
                     cand["vis"].startswith(("・", "◦", "※", "①", "②", "③", "④", "【", "（1）", "（2）"))
@@ -207,6 +209,12 @@ def audit_pdf(
 
         groups.sort(key=lambda g: g[0]["y0"])
 
+        # Auto-detect Page 1 display cover on multi-page docs when no prose paragraph blocks exist
+        if page_no == 1 and auto_skip_cover and len(doc) >= 2 and len(groups) <= 1 and len(all_lines) <= 6:
+            if not as_json:
+                print("\nPage 1: COVER (auto-detected display grid)")
+            continue
+
         for g in groups:
             col_right = max(x["x1"] for x in g)
             col_width = col_right - g[0]["x0"]
@@ -227,13 +235,14 @@ def audit_pdf(
                     }
                 )
 
-            # 2. Right-edge rag on non-final lines
+            # 2. Right-edge rag on non-final lines (scale tolerance proportionally with font size)
             if col_width > 140:
                 for idx, ln in enumerate(g[:-1]):
                     if ln["vis"].startswith("【") and "】" in ln["vis"] and idx == 0:
                         continue
+                    eff_rag_tol = max(rag_tol_pt, ln["size"] * 0.76)
                     gap = col_right - ln["x1"]
-                    if gap > rag_tol_pt:
+                    if gap > eff_rag_tol:
                         page_issues.append(
                             {
                                 "type": "RAG",
@@ -244,12 +253,13 @@ def audit_pdf(
                             }
                         )
 
-            # 3. Over-stretched justified line
+            # 3. Over-stretched justified line (scale tolerance proportionally with font size ~0.16em)
             for idx, ln in enumerate(g[:-1]):
                 if len(ln["vis"]) >= 12:
                     nat = estimate_natural_width(ln["vis"], ln["size"])
+                    eff_stretch_tol = max(stretch_tol_pt, ln["size"] * 0.16)
                     extra_per_char = (ln["width"] - nat) / max(1, len(ln["vis"]) - 1)
-                    if extra_per_char > stretch_tol_pt:
+                    if extra_per_char > eff_stretch_tol:
                         page_issues.append(
                             {
                                 "type": "STRETCH",
@@ -263,7 +273,9 @@ def audit_pdf(
             # 4. Morphological Mid-Word Split Check (語中分割検査)
             full_vis = "".join(ln["vis"] for ln in g)
             valid_tokens = [
-                clean_visible(t) for t in segment_japanese_words(full_vis) if clean_visible(t)
+                clean_visible(t)
+                for t in segment_japanese_words(full_vis, extra_protected=extra_protected)
+                if clean_visible(t)
             ]
             valid_breaks = set()
             acc = 0
@@ -314,7 +326,7 @@ def audit_pdf(
                     else:
                         print(f"  [{iss['type']}] y={iss['y']}: {iss['context']}")
             else:
-                print(f"\nPage {page_no}: CLEAN (0 issues)")
+                print(f"\nPage {page_no}: CLEAN (0 issues across {len(groups)} blocks)")
 
     if as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -356,13 +368,41 @@ def main():
     ap.add_argument(
         "--skip-pages",
         type=str,
-        default="1",
-        help="Comma-separated 1-based page numbers to skip (e.g. '1' for cover, '' for none)",
+        default="auto",
+        help="Pages to skip: 'auto' (default: skip Page 1 only if display cover on multi-page PDF), 'none'/'', or comma-separated 1-based pages e.g. '1,2'",
+    )
+    ap.add_argument(
+        "--min-font",
+        type=float,
+        default=7.2,
+        help="Minimum prose/table font size in pt to audit (default: 7.2)",
+    )
+    ap.add_argument(
+        "--max-font",
+        type=float,
+        default=11.5,
+        help="Maximum prose font size in pt to audit, including 10.5pt Japanese standard (default: 11.5)",
+    )
+    ap.add_argument(
+        "--protect",
+        nargs="*",
+        default=[],
+        help="Additional indivisible proper nouns to respect during MID_WORD checks",
     )
     ap.add_argument("--json", action="store_true", help="Output structured JSON report")
     args = ap.parse_args()
 
-    skip = tuple(int(x) for x in args.skip_pages.split(",") if x.strip().isdigit())
+    raw_skip = args.skip_pages.strip().lower()
+    if raw_skip == "auto":
+        skip = ()
+        auto_cover = True
+    elif raw_skip in ("", "none", "0"):
+        skip = ()
+        auto_cover = False
+    else:
+        skip = tuple(int(x) for x in raw_skip.split(",") if x.strip().isdigit())
+        auto_cover = False
+
     rc = audit_pdf(
         pdf_path=args.pdf,
         min_last_chars=args.min_last,
@@ -370,6 +410,10 @@ def main():
         stretch_tol_pt=args.stretch_tol,
         expected_pages=args.expected_pages,
         skip_pages=skip,
+        auto_skip_cover=auto_cover,
+        min_font_pt=args.min_font,
+        max_font_pt=args.max_font,
+        extra_protected=tuple(args.protect),
         as_json=args.json,
     )
     sys.exit(1 if rc > 0 else 0)

@@ -231,3 +231,39 @@ def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] =
     for i, svg in enumerate(svg_blocks):
         res = res.replace(f"__SVG_BLOCK_{i}__", svg)
     return res
+
+
+def main():
+    import sys
+    import argparse
+
+    ap = argparse.ArgumentParser(
+        description="Insert morphological <wbr> and UAX#14 Word Joiners into HTML for Japanese Hakogumi typesetting."
+    )
+    ap.add_argument("input", nargs="?", default="-", help="Input HTML file path (default: stdin '-')")
+    ap.add_argument("-o", "--output", default="-", help="Output HTML file path (default: stdout '-')")
+    ap.add_argument(
+        "--protect",
+        nargs="*",
+        default=[],
+        help="Additional indivisible proper nouns or phrases to protect from internal splitting",
+    )
+    args = ap.parse_args()
+
+    if args.input == "-":
+        src = sys.stdin.read()
+    else:
+        with open(args.input, "r", encoding="utf-8") as f:
+            src = f.read()
+
+    out_html = segment_html_for_typesetting(src, extra_protected=args.protect)
+
+    if args.output == "-":
+        sys.stdout.write(out_html)
+    else:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(out_html)
+
+
+if __name__ == "__main__":
+    main()
