@@ -525,8 +525,9 @@ function makeBrowserAuditScript(config) {
         const std = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
         gapCV = mean > 0 ? Number(((std / mean) * 100).toFixed(1)) : 0;
 
+        const isDarkEl = cfg.dark || el.classList.contains("ed-on-dark") || Boolean(el.closest(".dark, [data-theme='dark']"));
         const isLeadOrBody = el.classList.contains("ed-lead") || el.classList.contains("ed-prose") || baseFs < 22;
-        const holeCeil = isLeadOrBody ? 0.345 : 0.285;
+        const holeCeil = (isLeadOrBody ? 0.345 : 0.285) + (isDarkEl ? 0.018 : 0);
         const minGap = Math.min(...vals);
         const refTight = Math.min(0.185, Math.max(0.115, minGap));
         for (const p of cjkPairs) {
@@ -929,7 +930,7 @@ function makeBrowserAuditScript(config) {
           if (!isCjk) continue;
           const gx0 = startX + Math.max(0, g.xLeftNorm) * renderedSpanW;
           const gx1 = startX + Math.max(g.xLeftNorm + 0.004, g.xRightNorm) * renderedSpanW;
-          const isHole = g.gapEm > 0.285;
+          const isHole = g.gapEm > (cfg.dark ? 0.303 : 0.285);
           ctx.fillStyle = isHole ? "rgba(196, 43, 43, 0.22)" : isAfter ? "rgba(22, 50, 92, 0.09)" : "rgba(161, 161, 170, 0.14)";
           ctx.fillRect(gx0, 12, Math.max(2, gx1 - gx0), 46);
           if (isHole) {

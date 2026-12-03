@@ -132,7 +132,7 @@ export function getGlyphOpticalProfile(ch, direction = "horizontal") {
     case "small_kana":
       return { kind, lead: 0.25, trail: 0.23, mass: 0.35 };
     case "chouon":
-      return { kind, lead: 0.14, trail: 0.14, mass: 0.34 };
+      return { kind, lead: 0.19, trail: 0.19, mass: 0.34 };
     case "hiragana": {
       let lead = 0.13;
       let trail = 0.13;
