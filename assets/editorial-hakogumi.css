@@ -188,7 +188,35 @@ td.col-prose {
     margin: 0 0 7pt 0 !important;
 }
 
-/* 6. Pinpoint Compound Token Protection */
+/* 6. Technical Code Spans & Fenced Code Blocks */
+code {
+    font-family: "Geist Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 0.90em;
+    background: #F4F4F5;
+    padding: 0.8pt 3pt;
+    word-break: break-all;
+}
+
+pre {
+    font-family: "Geist Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 7.8pt;
+    line-height: 12.6pt;
+    background: #F8F8F7;
+    border-top: 0.75pt solid #D4D4D8;
+    border-bottom: 0.75pt solid #D4D4D8;
+    padding: 7pt 9pt;
+    margin: 6pt 0 9pt 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+pre code {
+    font-size: inherit;
+    background: transparent;
+    padding: 0;
+}
+
+/* 7. Pinpoint Compound Token Protection */
 .nowrap {
     white-space: nowrap;
 }

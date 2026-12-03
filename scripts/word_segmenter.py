@@ -180,16 +180,21 @@ def protect_internal_breaks(token: str) -> str:
 def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] = ()) -> str:
     """
     Insert <wbr> strictly at valid morphological word boundaries across HTML text nodes
-    (preserving <svg> blocks and .nowrap / .prop-badge spans untouched).
+    (preserving <svg>, <pre>, <code>, <style>, <script> blocks and .nowrap / .prop-badge spans untouched).
     Pair with CSS `word-break: keep-all; text-align: justify;`.
     """
-    svg_blocks = []
+    stashed_blocks = []
 
-    def _stash_svg(m):
-        svg_blocks.append(m.group(0))
-        return f"__SVG_BLOCK_{len(svg_blocks) - 1}__"
+    def _stash_block(m):
+        stashed_blocks.append(m.group(0))
+        return f"__STASHED_BLOCK_{len(stashed_blocks) - 1}__"
 
-    staged = re.sub(r"<svg\b[^>]*>.*?</svg>", _stash_svg, html_str, flags=re.DOTALL | re.IGNORECASE)
+    staged = re.sub(
+        r"<(svg|pre|code|style|script)\b[^>]*>.*?</\1>",
+        _stash_block,
+        html_str,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
 
     parts = re.split(r"(<[^>]+>)", staged)
     skip_depth = 0
@@ -228,8 +233,8 @@ def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] =
             out.append(f"{lead_ws}{joined}{trail_ws}")
 
     res = "".join(out)
-    for i, svg in enumerate(svg_blocks):
-        res = res.replace(f"__SVG_BLOCK_{i}__", svg)
+    for i, blk in enumerate(stashed_blocks):
+        res = res.replace(f"__STASHED_BLOCK_{i}__", blk)
     return res
 
 

@@ -90,25 +90,34 @@ Human editorial designers never ship the first raw pass of text flow. Follow thi
 
 ### Step 1: Render PDF & Run Coordinate Audit
 ```bash
+# Quick 1-command Markdown -> Hakogumi PDF + 5-point coordinate audit:
+python3 scripts/build_pdf.py report.md -o report.pdf --audit
+
+# Or audit any existing PDF directly:
 python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --min-last 6
 ```
-`audit_typesetting.py` inspects actual glyph bounding boxes via PyMuPDF (`fitz`), automatically merging horizontal sub-fragments caused by OpenType `"halt"` punctuation kerning, and flags four defects:
+*(Note for Linux / Docker / CI runners: ensure Japanese fonts are installed, e.g. `apt-get install -y fonts-noto-cjk`, so Chromium does not render tofu boxes.)*
+
+`audit_typesetting.py` inspects actual glyph bounding boxes via PyMuPDF (`fitz`), auto-detects display covers (`--skip-pages auto`), scales tolerances proportionally from `7.2pt` to `11.5pt` (including `10.5pt` standard Japanese documents), and flags five defects:
+- **`MID_WORD` (最小単語内部の語中分割)**: Line wrap cuts inside an indivisible word or UAX#14 postfix token (e.g., `安全確 / 保`, `お / 金`, `99.2％ / という`).
 - **`WIDOW` (短行落ち・末尾1〜5文字落ち)**: Paragraph or cell last line has `<= N` core characters (e.g., `...提言いたしま / す。` or `...定着を / 実証`).
-- **`RAG` (行末欠け)**: Non-final line in a wide column (`> 140pt`) stops `> 6.5pt` short of the column's right edge.
-- **`STRETCH` (字間開き過ぎ)**: Justified line expands inter-character spacing beyond `+1.35pt/char` (usually caused by an overly long `.nowrap` span or URL).
-- **`SPLIT_NUM` / `SPLIT_PREFIX` (数値単位割れ・接頭割れ)**: Number separated from its unit (`1,200 / 円`) or era separated from digits (`令和 / 8年`).
+- **`RAG` (行末欠け)**: Non-final line in a wide column (`> 140pt`) stops `> 0.76em` short of the column's right edge.
+- **`STRETCH` (字間開き過ぎ)**: Justified line expands inter-character spacing beyond `+0.16em/char` (usually caused by an overly long `.nowrap` span or URL).
+- **`PAGE_COUNT` (ページ数不一致)**: Optional exact total page count assertion (`--expected-pages`).
 
 ### Step 2: Apply Micro-Tracking (*Oikomi* 追い込み / *Tsukidashi* 突き出し)
 Fix each flagged paragraph, list item, or table cell individually while keeping `font-size` and `line-height` **100% unchanged**:
 
 ```css
-/* Imperceptible DTP tracking range: -0.022em to +0.030em (±20–30/1000 em) */
-.fit-tight-1 { letter-spacing: 0.002em !important; }  /* Pulls ~1.5 chars over 3 lines */
-.fit-tight-2 { letter-spacing: -0.006em !important; } /* Pulls ~3.0 chars over 3 lines */
-.fit-tight-3 { letter-spacing: -0.014em !important; } /* Pulls ~4.5 chars over 3 lines */
-.fit-tight-4 { letter-spacing: -0.022em !important; } /* Pulls ~1.8 chars on a single 55-char line */
-.fit-loose-1 { letter-spacing: 0.020em !important; }  /* Pushes ~2.0 chars to next line */
-.fit-loose-2 { letter-spacing: 0.030em !important; }  /* Pushes ~3.5 chars to next line */
+/* Imperceptible DTP tracking range: -0.028em to +0.044em */
+.fit-tight-1 { letter-spacing: 0.002em !important; }
+.fit-tight-2 { letter-spacing: -0.006em !important; }
+.fit-tight-3 { letter-spacing: -0.014em !important; }
+.fit-tight-4 { letter-spacing: -0.022em !important; }
+.fit-tight-5 { letter-spacing: -0.028em !important; }
+.fit-loose-1 { letter-spacing: 0.020em !important; }
+.fit-loose-2 { letter-spacing: 0.030em !important; }
+.fit-loose-3 { letter-spacing: 0.044em !important; }
 ```
 
 **Decision Matrix for Widows (`WIDOW`)**:
@@ -129,7 +138,8 @@ Automated bbox auditing catches geometric defects, but **never ship without insp
 
 ## 4. Bundled Resources
 
-- [`scripts/word_segmenter.py`](scripts/word_segmenter.py): Morphological word-boundary `<wbr>` + `\u2060` Word Joiner engine (`segment_japanese_words`, `segment_html_for_typesetting`) powered by `janome`.
-- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): Standalone CLI PDF auditor (`--min-last`, `--rag-tol`, `--stretch-tol`, `--expected-pages`, `--json`) checking `MID_WORD`, `WIDOW`, `RAG`, `STRETCH`, and `PAGE_COUNT`. Returns exit code `0` when clean, `1` when fitting candidates remain.
-- [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py): Reusable Python post-processors for Pandoc/HTML pipelines (`sanitize_pandoc_tables`, `apply_micro_fitting`, `apply_editorial_nowrap`, `apply_heading_budoux`).
+- [`scripts/build_pdf.py`](scripts/build_pdf.py): One-command Markdown-to-Hakogumi PDF builder (`python3 scripts/build_pdf.py input.md -o output.pdf --audit`).
+- [`scripts/word_segmenter.py`](scripts/word_segmenter.py): Morphological word-boundary `<wbr>` + `\u2060` Word Joiner engine (`segment_japanese_words`, `segment_html_for_typesetting`, plus stdin/stdout CLI) powered by `janome`. Preserves `<svg>`, `<pre>`, `<code>`, `<style>`, and `<script>` blocks untouched.
+- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): Standalone CLI PDF auditor (`--min-last`, `--rag-tol`, `--stretch-tol`, `--expected-pages`, `--skip-pages auto`, `--protect`, `--json`) checking `MID_WORD`, `WIDOW`, `RAG`, `STRETCH`, and `PAGE_COUNT`.
+- [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py): Reusable Python post-processors (`sanitize_pandoc_tables`, `apply_micro_fitting`, `apply_editorial_nowrap`, `apply_heading_budoux`, `render_html_to_pdf`).
 - [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css): Reference A4 print CSS stylesheet implementing locked `1L` proportional rhythm, 2×2 four-quadrant synthesis grids, Hakogumi justification, unboxed editorial tables, Pandoc loose-list resets, and `.fit-tight-*` / `.fit-loose-*` utilities.

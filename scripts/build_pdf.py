@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+build_pdf.py — One-Command Markdown-to-Hakogumi PDF Builder & Auditor
+
+Converts a Japanese Markdown document into an editorial A4 PDF using Pandoc +
+morphological <wbr> segmentation + Headless Chrome/Chromium, then optionally runs
+the 5-point PyMuPDF coordinate audit.
+
+Usage:
+  python3 scripts/build_pdf.py report.md -o report.pdf --audit
+"""
+import os
+import sys
+import shutil
+import argparse
+import subprocess
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+sys.path.insert(0, REPO_ROOT)
+
+from scripts.word_segmenter import segment_html_for_typesetting
+from scripts.fitting_helpers import (
+    sanitize_pandoc_tables,
+    apply_heading_budoux,
+    render_html_to_pdf,
+)
+from scripts.audit_typesetting import audit_pdf
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description="Build a Japanese Hakogumi A4 PDF from Markdown and optionally run coordinate auditing."
+    )
+    ap.add_argument("markdown", help="Input Markdown file (.md)")
+    ap.add_argument("-o", "--output", default="", help="Output PDF path (default: <input>.pdf)")
+    ap.add_argument(
+        "--css",
+        default=os.path.join(REPO_ROOT, "assets", "editorial-hakogumi.css"),
+        help="Stylesheet path (default: assets/editorial-hakogumi.css)",
+    )
+    ap.add_argument("--protect", nargs="*", default=[], help="Additional indivisible proper nouns")
+    ap.add_argument("--audit", action="store_true", help="Run 5-point coordinate audit after building PDF")
+    ap.add_argument("--expected-pages", type=int, default=0, help="Expected page count for --audit")
+    ap.add_argument("--keep-html", action="store_true", help="Keep intermediate .html file next to output PDF")
+    args = ap.parse_args()
+
+    pandoc_bin = shutil.which("pandoc")
+    if not pandoc_bin:
+        sys.exit("Error: 'pandoc' not found in PATH. Install pandoc (e.g. brew install pandoc / apt install pandoc).")
+
+    out_pdf = args.output or (os.path.splitext(args.markdown)[0] + ".pdf")
+    out_html = os.path.splitext(out_pdf)[0] + ".tmp.html" if not args.keep_html else os.path.splitext(out_pdf)[0] + ".html"
+
+    with open(args.markdown, "r", encoding="utf-8") as f:
+        md_text = f.read()
+    with open(args.css, "r", encoding="utf-8") as f:
+        css_text = f.read()
+
+    raw_html = subprocess.run(
+        [pandoc_bin, "-f", "markdown", "-t", "html", "--wrap=none"],
+        input=md_text,
+        text=True,
+        capture_output=True,
+        check=True,
+    ).stdout
+
+    body_html = sanitize_pandoc_tables(raw_html)
+    body_html = segment_html_for_typesetting(body_html, extra_protected=args.protect)
+    body_html = apply_heading_budoux(body_html)
+
+    full_html = (
+        f'<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n'
+        f"<style>\n{css_text}\n</style>\n</head>\n<body>\n{body_html}\n</body>\n</html>\n"
+    )
+
+    with open(out_html, "w", encoding="utf-8") as f:
+        f.write(full_html)
+
+    try:
+        render_html_to_pdf(out_html, out_pdf)
+        print(f"Built PDF: {out_pdf}")
+    finally:
+        if not args.keep_html and os.path.exists(out_html):
+            os.remove(out_html)
+
+    if args.audit:
+        rc = audit_pdf(
+            pdf_path=out_pdf,
+            expected_pages=args.expected_pages,
+            extra_protected=tuple(args.protect),
+        )
+        sys.exit(1 if rc > 0 else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -34,9 +34,18 @@ ln -sfn ~/.agents/skills/jp-editorial-engine ~/.codex/skills/jp-editorial-engine
 
 # Python runtime dependencies for morphological segmentation & PDF coordinate auditing
 pip install -r ~/.agents/skills/jp-editorial-engine/requirements.txt
+
+# (Linux / Ubuntu / Docker only) Ensure Japanese CJK fonts and Pandoc/Chromium are installed
+# sudo apt-get install -y pandoc chromium-browser fonts-noto-cjk
 ```
 
 </details>
+
+### One-Command Markdown &rarr; Hakogumi PDF
+
+```bash
+python3 scripts/build_pdf.py report.md -o report.pdf --audit
+```
 
 ---
 
@@ -176,10 +185,12 @@ pandoc report.md -f markdown -t html --wrap=none \
 ```text
 jp-editorial-engine/
 ├── SKILL.md                       # Agent instructions, 5 structural rules & decision matrix
+├── requirements.txt               # janome, pymupdf, budoux
 ├── scripts/
+│   ├── build_pdf.py               # 1-command Markdown -> Hakogumi PDF + coordinate audit CLI
 │   ├── word_segmenter.py          # Janome POS morphological <wbr> + UAX#14 \u2060 engine
 │   ├── audit_typesetting.py       # PyMuPDF 5-point coordinate bbox auditor CLI
-│   └── fitting_helpers.py         # Pandoc table sanitizer, .nowrap & micro-tracking helpers
+│   └── fitting_helpers.py         # Pandoc sanitizer, cross-OS Chromium runner & micro-tracking
 └── assets/
     ├── editorial-hakogumi.css     # Reference A4 print stylesheet (1L rhythm & 2x2 grid)
     ├── hero-banner.png            # Key visual specimen plate

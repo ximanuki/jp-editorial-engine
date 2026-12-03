@@ -57,7 +57,7 @@ def audit_pdf(
     min_font_pt: float = 7.2,
     max_font_pt: float = 11.5,
     header_y_pt: float = 45.0,
-    footer_y_pt: float = 795.0,
+    footer_margin_pt: float = 46.0,
     extra_protected: tuple = (),
     as_json: bool = False,
 ) -> int:
@@ -86,6 +86,7 @@ def audit_pdf(
             continue
 
         page = doc[pno]
+        footer_y_pt = page.rect.height - footer_margin_pt
         pdict = page.get_text("dict")
         page_issues = []
 
