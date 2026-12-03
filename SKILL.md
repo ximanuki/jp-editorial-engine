@@ -38,7 +38,7 @@ A discipline and automated audit workflow that reproduces how human Japanese edi
   - `h2`: `margin: 15.5pt 0 7.5pt; padding-bottom: 4pt;`
   - `h3`: `margin: 13pt 0 5.5pt; padding: 1pt 0 1pt 7.5pt;`
   - `p`: `margin: 0 0 6pt;` / `li`: `margin: 0 0 4pt;` (clearly wider than intra-item line wrap)
-- **Page Vertical Fill Target (`70%–94%`)**: Measure the bottom-most element `y1` on every page (`785pt` printable bottom on A4). Dense narrative pages should fill `84%–94%` (`45–115pt` bottom headroom); synthesis matrix pages should use generous showcase cell padding (`12pt 6.5pt`) to sit at `70%–80%` rather than bunching into the top 45% of the sheet.
+- **Full-Frame Bottom-Anchored Swiss Grid (`下端基準ライン統一・充填率 98%`)**: In page-per-section whitepapers, never leave 30%–50% blank space at the bottom of pages. Wrap semantic section units (`H2/H3 + prose/table`) into `.unit-group` containers inside a fixed-height page container (`height: 258mm; display: flex; flex-direction: column; justify-content: space-between;`), keeping headings tightly bound to their own content inside each `.unit-group` while distributing inter-section breathing space down to a **consistent bottom baseline (`y ≈ 780pt–784pt`, `98%–99%` fill)** across every page! For showcase 4-row synthesis matrices, give `.unit-matrix` `flex: 1; display: flex; flex-direction: column;` and `table { flex: 1; height: 100%; }` with `td { vertical-align: middle; }` so rows distribute evenly without artificial empty holes.
 - **Never** shrink body `font-size` or `line-height` on dense pages (`.page-dense`). Set `em { font-style: normal; }` to avoid synthetic CJK oblique shearing.
 
 ### 2.2 Hakogumi Justification + JIS Strict Kinsoku (`箱組み × 厳格禁則`)
