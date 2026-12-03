@@ -21,6 +21,8 @@ export {
   measureCanvasOpticalKerning,
   isCursiveFontFamily,
   groupOpticalRuns,
+  normalizeJapaneseKana,
+  splitGraphemes,
 } from "./optical-kerning.mjs";
 
 export {
@@ -28,9 +30,15 @@ export {
   probeFontPairOnCanvas,
   autoCalibrateWao,
   formatCalibratedCss,
+  resolveCssFontFamily,
 } from "./wao-calibrate.mjs";
 
-import { solveOpticalKerning, groupOpticalRuns } from "./optical-kerning.mjs";
+import {
+  solveOpticalKerning,
+  groupOpticalRuns,
+  normalizeJapaneseKana,
+  splitGraphemes,
+} from "./optical-kerning.mjs";
 
 const _SEGMENTER =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
@@ -112,7 +120,8 @@ export function protectInternalBreaks(token) {
  * @param {number} [options.minTailChars=4] Minimum core chars on sentence-ending token (set 0 for fixed PDF micro-fitting, 4 for responsive Web)
  * @returns {string[]}
  */
-export function segmentJapaneseWords(text, options = {}) {
+export function segmentJapaneseWords(rawText, options = {}) {
+  const text = normalizeJapaneseKana(rawText);
   if (!text) return [];
   const { protect = [], minTailChars = 4 } = options;
 
@@ -193,20 +202,29 @@ export function segmentJapaneseWords(text, options = {}) {
     m1.push({ ...item });
   }
 
-  // Pass 2: Merge prefixes (お/ご/再/未/大/不...) forward
+  // Pass 2: Merge prefixes (お/ご/再/未/大/不...) and standalone 1-kanji compound heads (箱+組み, 枠+組み, 取+組み) forward
   const m2 = [];
   for (let i = 0; i < m1.length; i++) {
     const cur = m1[i];
     if (
       i + 1 < m1.length &&
       !cur.protected &&
-      PREFIX_SET.has(cur.s) &&
       !/^\s+$/.test(m1[i + 1].s) &&
       !CLOSE_BR_RE.test(m1[i + 1].s) &&
       !OPEN_BR_RE.test(m1[i + 1].s)
     ) {
-      m1[i + 1].s = cur.s + m1[i + 1].s;
-      continue;
+      const nextS = m1[i + 1].s;
+      const isPrefix = PREFIX_SET.has(cur.s);
+      const prevEndsWithParticle = m2.length === 0 || /[はがをにでとのへやも、。）」』】]$/.test(m2[m2.length - 1].s);
+      const isSingleKanjiHead =
+        cur.s.length === 1 &&
+        KANJI_ONLY_RE.test(cur.s) &&
+        prevEndsWithParticle &&
+        /^[\u4e00-\u9fff][\u3041-\u3096\u4e00-\u9fff]/.test(nextS);
+      if (isPrefix || isSingleKanjiHead) {
+        m1[i + 1].s = cur.s + nextS;
+        continue;
+      }
     }
     m2.push(cur);
   }
@@ -234,7 +252,10 @@ export function segmentJapaneseWords(text, options = {}) {
       if (CLOSE_BR_RE.test(surf)) {
         attachBack = true;
       } else if (BACKWARD_GRAMMAR_SET.has(surf)) {
-        attachBack = true;
+        // Prevent 9-to-15 char monster tokens that cause justified STRETCH: if the preceding noun is already >= 6 chars
+        // (e.g. "デスクトップ", "パートナーシップ") and `surf` is a 2+ char compound/postpositional phrase ("まで", "における", "によって"),
+        // allow a clean wrap boundary before `surf` while always gluing 1-char particles ("は","が","を","に","で","の")!
+        attachBack = !(coreLength(ps) >= 6 && surf.length >= 2);
       } else if (SUFFIX_KANJI_SET.has(surf) && KANJI_ONLY_RE.test(ps.slice(-1))) {
         attachBack = true;
       } else if (surf.length === 1 && KANJI_ONLY_RE.test(surf) && KANJI_ONLY_RE.test(ps.slice(-1)) && ps.length <= 2) {
@@ -386,9 +407,9 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Wrap inline ALL CAPS (2+ uppercase letters) and mixed/lowercase Latin words for Ch 4 & Ch 6 isolation,
-// plus 2-to-3 char digits/acronyms in `.ed-tcy` when `direction === "vertical"` (Ch 5-11).
-const WAO_TOKEN_RE = /([A-Z]{2,}(?:[0-9.\-]*[A-Z0-9])?|[A-Za-z][A-Za-z0-9.+#\-_]*(?:\s+[A-Za-z][A-Za-z0-9.+#\-_]*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+// Wrap inline ALL CAPS (2+ uppercase letters, no lowercase) and mixed/lowercase Latin words + trailing version numbers
+// (`Next.js 15`, `GPT-4o`, `UTF-8`, `v2.0.0`, preserving internal `\u2060` Word Joiners intact!).
+const WAO_TOKEN_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
 
 export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal" } = {}) {
   // Split out HTML entities (&amp;, &#123;, etc.) first so entity names are never wrapped!
@@ -397,14 +418,15 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
     .map((chunk) => {
       if (chunk.startsWith("&") && chunk.endsWith(";")) return chunk;
       return chunk.replace(WAO_TOKEN_RE, (m) => {
-        if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(m)) {
+        const clean = m.replace(/\u2060/g, "");
+        if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
           return `<span class="ed-tcy">${m}</span>`;
         }
-        if (/^[A-Z]{2,}/.test(m)) {
-          return `<span class="ed-caps">${m}</span>`;
-        }
-        if (/[a-z]/.test(m)) {
+        if (/[a-z]/.test(clean)) {
           return `<span class="ed-latin">${m}</span>`;
+        }
+        if ((clean.match(/[A-Z]/g) || []).length >= 2) {
+          return `<span class="ed-caps">${m}</span>`;
         }
         return m;
       });
@@ -413,10 +435,11 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
 }
 
 /**
- * Tier 1 (Display / Headline): Full 1-character 3-char optical kerning HTML with screen-reader
- * protection (`aria-label` + `aria-hidden="true"`), Wao isolation, and optional vertical `tcy`.
+ * Tier 1 (Display / Headline): Full 1-grapheme 3-char optical kerning HTML with WAI-ARIA 1.2
+ * `.ed-sr-only` + `aria-hidden="true"` accessibility/copy-paste protection, Wao isolation, and `tcy`.
  */
-export function formatOpticalHeadingHtml(text, options = {}) {
+export function formatOpticalHeadingHtml(rawText, options = {}) {
+  const text = normalizeJapaneseKana(rawText);
   if (!text) return "";
   const {
     direction = "horizontal",
@@ -427,7 +450,14 @@ export function formatOpticalHeadingHtml(text, options = {}) {
     fontFamily = "",
     protect = [],
     minTailChars = 5,
+    maxOpticalLength = 180,
+    includeSrOnly = true,
   } = options;
+
+  const graphemes = splitGraphemes(text);
+  if (graphemes.length > maxOpticalLength) {
+    return formatEditorialLeadHtml(text, options);
+  }
 
   // Segment into phrase/word groups first so `<wbr>` only lands at valid semantic boundaries!
   const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
@@ -440,11 +470,11 @@ export function formatOpticalHeadingHtml(text, options = {}) {
     fontFamily,
   });
 
-  // Compute character index boundaries where `<wbr>` is permitted
+  // Compute grapheme index boundaries where `<wbr>` is permitted
   const wbrIndices = new Set();
   let charAcc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
-    charAcc += Array.from(wordSegs[w]).length;
+    charAcc += splitGraphemes(wordSegs[w]).length;
     wbrIndices.add(charAcc);
   }
 
@@ -467,7 +497,10 @@ export function formatOpticalHeadingHtml(text, options = {}) {
     return r.trackingEm !== 0 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
   });
 
-  return `<span class="ed-optical" role="text" aria-label="${escapeHtml(text)}"><span aria-hidden="true">${pieces.join("")}</span></span>`;
+  if (!includeSrOnly) {
+    return pieces.join("");
+  }
+  return `<span class="ed-optical"><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
 }
 
 /**

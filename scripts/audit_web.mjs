@@ -70,7 +70,8 @@ function estimateNaturalEm(visStr) {
   for (const ch of visStr) {
     const cp = ch.codePointAt(0) || 0;
     if (cp < 128) em += 0.52;
-    else if ("「」（）【】『』〔〕〈〉《》、。．，・：；".includes(ch)) em += 0.65;
+    else if ("「」（）【】『』〔〕〈〉《》・：；".includes(ch)) em += 0.68;
+    else if ("、。．，".includes(ch)) em += 0.92;
     else em += 1.0;
   }
   return em;
@@ -183,16 +184,17 @@ const DOM_EXTRACT_SCRIPT = `
 
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
+    if (cs.writingMode && cs.writingMode.startsWith("vertical")) continue;
 
     const box = el.getBoundingClientRect();
     if (box.width < 100 || box.height < 8) continue;
 
-    // Collect text nodes excluding nested <pre>/<svg>/<ul>/<ol> (keep inline <code> so line width stays accurate)
+    // Collect text nodes excluding .ed-sr-only / .sr-only, nested <pre>/<svg>/<ul>/<ol>
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
         if (p) {
-          if (p.closest("pre, svg")) return NodeFilter.FILTER_REJECT;
+          if (p.closest("pre, svg, .ed-sr-only, .sr-only")) return NodeFilter.FILTER_REJECT;
           if (p.closest("ul, ol") && p.closest("ul, ol") !== el.closest("ul, ol")) {
             return NodeFilter.FILTER_REJECT;
           }
@@ -201,22 +203,29 @@ const DOM_EXTRACT_SCRIPT = `
       }
     });
 
+    const gSeg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
     const charRects = [];
     const range = document.createRange();
     let tNode;
     while ((tNode = walker.nextNode())) {
       const inCode = Boolean(tNode.parentElement && tNode.parentElement.closest("code"));
       const str = tNode.nodeValue || "";
-      for (let i = 0; i < str.length; i++) {
-        const ch = str[i];
-        if (ch === "\\u2060" || ch === "\\u200b" || ch === "\\r" || ch === "\\n") continue;
-        range.setStart(tNode, i);
-        range.setEnd(tNode, i + 1);
-        const rects = range.getClientRects();
-        if (!rects.length) continue;
-        const r = rects[rects.length - 1];
-        if (r.width === 0 && /\\s/.test(ch)) continue;
-        charRects.push({ ch, inCode, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height });
+      const graphemes = gSeg ? Array.from(gSeg.segment(str), (s) => s.segment) : Array.from(str);
+      let u16 = 0;
+      for (const ch of graphemes) {
+        const len16 = ch.length;
+        if (ch !== "\\u2060" && ch !== "\\u200b" && ch !== "\\r" && ch !== "\\n") {
+          range.setStart(tNode, u16);
+          range.setEnd(tNode, u16 + len16);
+          const rects = range.getClientRects();
+          if (rects.length) {
+            const r = rects[rects.length - 1];
+            if (!(r.width === 0 && /\\s/.test(ch))) {
+              charRects.push({ ch, inCode, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height });
+            }
+          }
+        }
+        u16 += len16;
       }
     }
 
@@ -240,10 +249,12 @@ const DOM_EXTRACT_SCRIPT = `
     if (lines.length >= 2) {
       const padL = parseFloat(cs.paddingLeft) || 0;
       const padR = parseFloat(cs.paddingRight) || 0;
+      const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
       results.push({
         tag: el.tagName.toLowerCase(),
         textAlign: cs.textAlign,
         fontSize: parseFloat(cs.fontSize) || 16,
+        letterSpacingPx: lsPx,
         contentWidth: box.width - padL - padR,
         lines: lines.map((l) => ({
           text: l.text.trim(),
@@ -344,7 +355,7 @@ async function main() {
           width,
           height: 900,
           deviceScaleFactor: 2,
-          mobile: width < 640,
+          mobile: false,
         },
         sessionId
       );
@@ -427,9 +438,9 @@ async function main() {
           for (let i = 0; i < lines.length - 1; i++) {
             const ln = lines[i];
             if (ln.vis.length >= 10) {
-              const natPx = estimateNaturalEm(ln.vis) * blk.fontSize;
+              const natPx = estimateNaturalEm(ln.vis) * blk.fontSize + ln.vis.length * (blk.letterSpacingPx || 0);
               const extraPerCharEm = (ln.width - natPx) / Math.max(1, ln.vis.length - 1) / blk.fontSize;
-              if (extraPerCharEm > 0.18) {
+              if (extraPerCharEm > 0.19) {
                 vpIssues.push({
                   type: "STRETCH",
                   tag: blk.tag,

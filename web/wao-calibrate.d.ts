@@ -22,6 +22,8 @@ export declare function computeWaoHarmonyFromMetrics(
   styleHint?: "sans" | "serif"
 ): WaoHarmonyResult;
 
+export declare function resolveCssFontFamily(fontSpec: string, referenceEl?: HTMLElement): string;
+
 export declare function probeFontPairOnCanvas(
   jpFontFamily: string,
   latinFontFamily: string,

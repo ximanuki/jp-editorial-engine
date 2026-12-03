@@ -18,7 +18,7 @@ A full-spectrum Japanese editorial typesetting and optical letter-spacing engine
 
 | Medium / Tier | Engine / Component | Spacing & Wrapping Discipline |
 |---|---|---|
-| **Web Display Headings (`h1`–`h3`)** | `<EditorialHeading>` (`optical={true}` default) / `formatOpticalHeadingHtml` / `rehypeEditorial` | **3-char sliding-window white-area kerning** (`role="text" aria-label` + `aria-hidden="true"`), OpenType `palt`-aware damping, `.ed-latin` ligature/kerning preservation, `.ed-caps-optical` pair kerning, semantic `<wbr>`. |
+| **Web Display Headings (`h1`–`h3`)** | `<EditorialHeading>` (`optical={true}` default) / `formatOpticalHeadingHtml` / `rehypeEditorial` | **3-char sliding-window white-area kerning** (`.ed-sr-only` + `aria-hidden="true"` WAI-ARIA 1.2 & copy-paste safe), OpenType `palt`-aware damping, `.ed-latin` ligature/kerning preservation, `.ed-caps-optical` pair kerning, semantic `<wbr>`. |
 | **Web Lead Copy (`.ed-lead`)** | `<EditorialLead>` / `formatEditorialLeadHtml` | **Selective kana / small-kana (`っ,ゃ,ゅ,ょ`) pair kerning** + `.ed-latin` / `.ed-caps` Wao isolation + `<wbr>` (lightweight DOM). |
 | **Web Body Prose (`.ed-prose`)** | `<EditorialText>` / `rehypeEditorial` / `formatEditorialHtml` | **Zero per-char DOM bloat**: `Intl.Segmenter` (`0 KB` dict) + grammar/UAX#14 `\u2060` merger + `minTailChars: 4` anti-widow lock + `.ed-latin` (`0em` lowercase lock) + mobile ragged-left / desktop `justify`. |
 | **Vertical Copy (`vertical-rl`)** | `vertical={true}` prop / `.ed-vertical` + `.ed-tcy` | Vertical flat-glyph optical profiles (`一, 二, こ, に, へ, つ, ー`) + automatic 2–3 char **Tatechuyoko (`縦中横`, `text-combine-upright: all`)**. *(For 100+ page vertical novels with ruby, use `minitype`.)* |

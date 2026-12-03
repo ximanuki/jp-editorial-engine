@@ -26,6 +26,8 @@ export interface GlyphKerningNode {
 }
 
 export declare function isCursiveFontFamily(fontFamily?: string): boolean;
+export declare function normalizeJapaneseKana(text: string): string;
+export declare function splitGraphemes(text: string): string[];
 export declare function classifyChar(ch: string): string;
 export declare function getGlyphOpticalProfile(
   ch: string,

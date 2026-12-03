@@ -1,22 +1,27 @@
 /**
- * rehype-editorial.mjs — Universal Rehype Plugin for Astro, Next.js (@next/mdx), Fumadocs & Unified (v2.0)
+ * rehype-editorial.mjs — Universal Rehype Plugin for Astro, Next.js (@next/mdx), Fumadocs & Unified (v2.0.1)
  *
  * Automatically transforms Japanese & Wao-konshoku HTML AST:
  *   1. Display Headings (`h1`–`h3` when `opticalHeadings: true`): 3-char optical white-area kerning
- *      with screen-reader-safe `role="text" aria-label` + `aria-hidden="true"`, `.ed-latin` / `.ed-caps-optical`
- *      run preservation, and semantic `<wbr>` phrase wrapping.
+ *      with WAI-ARIA 1.2 `.ed-sr-only` + `aria-hidden="true"` protection (supporting inline `<code>`, `<strong>`,
+ *      `<em>`, `<a>` inside headings!), `.ed-latin` / `.ed-caps-optical` preservation, and `<wbr>`.
  *   2. Prose & Containers (`p`, `li`, `td`, `blockquote`, `h4`–`h6`): Minimal indivisible Japanese word units
  *      with `<wbr>`, UAX #14 `\u2060` Word Joiners, responsive sentence-tail anti-widow lock (`minTailChars`),
  *      and Ch 4 & Ch 6 `.ed-latin` / `.ed-caps` / `.ed-tcy` Wao-konshoku isolation.
  *   3. Skips `<pre>`, `<code>`, `<svg>`, `<script>`, `<style>`, and `.nowrap` / `.ed-nowrap` / `.not-prose`.
  */
 import { WORD_JOINER, toEditorialSegments, segmentJapaneseWords } from "./editorial.mjs";
-import { solveOpticalKerning, groupOpticalRuns } from "./optical-kerning.mjs";
+import {
+  solveOpticalKerning,
+  groupOpticalRuns,
+  normalizeJapaneseKana,
+  splitGraphemes,
+} from "./optical-kerning.mjs";
 
 const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math"]);
 const TARGET_CONTAINERS = new Set(["p", "li", "td", "th", "blockquote", "dd", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const OPTICAL_HEADING_SIZES = { h1: 36, h2: 28, h3: 22 };
-const WAO_SPLIT_RE = /([A-Z]{2,}(?:[0-9.\-]*[A-Z0-9])?|[A-Za-z][A-Za-z0-9.+#\-_]*(?:\s+[A-Za-z][A-Za-z0-9.+#\-_]*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
 
 function hasSkipClass(node) {
   const cls = node?.properties?.className;
@@ -39,6 +44,18 @@ function addClass(node, clsName) {
   node.properties.className = list;
 }
 
+function extractHastPlainText(node) {
+  if (!node) return "";
+  if (node.type === "text") return node.value || "";
+  if (node.type === "element") {
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "svg" || tag === "script" || tag === "style") return "";
+    if (tag === "br") return " ";
+    return (node.children || []).map(extractHastPlainText).join("");
+  }
+  return "";
+}
+
 function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true } = {}) {
   if (!waoIsolate) return [{ type: "text", value: seg }];
   const parts = seg.split(WAO_SPLIT_RE);
@@ -46,12 +63,13 @@ function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true }
   const nodes = [];
   for (const p of parts) {
     if (!p) continue;
-    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(p)) {
+    const clean = p.replace(/\u2060/g, "");
+    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: p }] });
-    } else if (/^[A-Z]{2,}/.test(p)) {
-      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: p }] });
-    } else if (/[a-z]/.test(p)) {
+    } else if (/[a-z]/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
+    } else if ((clean.match(/[A-Z]/g) || []).length >= 2) {
+      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: p }] });
     } else {
       nodes.push({ type: "text", value: p });
     }
@@ -59,7 +77,9 @@ function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true }
   return nodes;
 }
 
-function buildOpticalHeadingHast(text, tag, options) {
+function buildOpticalFragmentHast(rawText, tag, options) {
+  const text = normalizeJapaneseKana(rawText);
+  if (!text) return [];
   const {
     direction = "horizontal",
     darkMode = false,
@@ -80,12 +100,12 @@ function buildOpticalHeadingHast(text, tag, options) {
   const wbrIndices = new Set();
   let acc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
-    acc += Array.from(wordSegs[w]).length;
+    acc += splitGraphemes(wordSegs[w]).length;
     wbrIndices.add(acc);
   }
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
-  const innerChildren = runs.map((r) => {
+  return runs.map((r) => {
     if (r.type === "wbr") {
       return { type: "element", tagName: "wbr", properties: {}, children: [] };
     }
@@ -121,20 +141,34 @@ function buildOpticalHeadingHast(text, tag, options) {
         }
       : { type: "text", value: r.char };
   });
+}
 
-  return {
-    type: "element",
-    tagName: "span",
-    properties: { className: ["ed-optical"], role: "text", "aria-label": text },
-    children: [
-      {
-        type: "element",
-        tagName: "span",
-        properties: { "aria-hidden": "true" },
-        children: innerChildren,
-      },
-    ],
-  };
+function transformOpticalHeadingChildren(children, tag, opts) {
+  const out = [];
+  for (const ch of children || []) {
+    if (ch.type === "text" && ch.value) {
+      const ws = ch.value.match(/^(\s*)([\s\S]*?)(\s*)$/);
+      const lead = ws ? ws[1] : "";
+      const body = ws ? ws[2] : ch.value;
+      const trail = ws ? ws[3] : "";
+      if (lead) out.push({ type: "text", value: lead });
+      if (body) out.push(...buildOpticalFragmentHast(body, tag, opts));
+      if (trail) out.push({ type: "text", value: trail });
+    } else if (ch.type === "element") {
+      const cTag = String(ch.tagName || "").toLowerCase();
+      if (SKIP_TAGS.has(cTag) || hasSkipClass(ch)) {
+        out.push(ch);
+      } else {
+        out.push({
+          ...ch,
+          children: transformOpticalHeadingChildren(ch.children, tag, opts),
+        });
+      }
+    } else {
+      out.push(ch);
+    }
+  }
+  return out;
 }
 
 export default function rehypeEditorial(options = {}) {
@@ -168,25 +202,37 @@ export default function rehypeEditorial(options = {}) {
         }
       }
 
-      // Single-text-node h1–h3 -> full 1-char optical kerning with aria-label protection
-      if (
-        isOpticalTarget &&
-        Array.isArray(node.children) &&
-        node.children.length === 1 &&
-        node.children[0].type === "text" &&
-        node.children[0].value &&
-        /[\u3040-\u30ff\u4e00-\u9fff]/.test(node.children[0].value)
-      ) {
-        const raw = node.children[0].value.trim();
-        if (raw) {
+      // h1–h3 (plain OR containing inline `<code>`/`<strong>`/`<a>`) -> unified `.ed-sr-only` + optical visual layer!
+      if (isOpticalTarget && Array.isArray(node.children) && node.children.length > 0) {
+        const plain = normalizeJapaneseKana(extractHastPlainText(node).trim());
+        if (plain && /[\u3040-\u30ff\u4e00-\u9fff]/.test(plain) && splitGraphemes(plain).length <= 180) {
+          const visualChildren = transformOpticalHeadingChildren(node.children, tag, {
+            direction,
+            darkMode,
+            tone,
+            protect,
+            minTailChars: Math.max(5, minTailChars),
+          });
           node.children = [
-            buildOpticalHeadingHast(raw, tag, {
-              direction,
-              darkMode,
-              tone,
-              protect,
-              minTailChars: Math.max(5, minTailChars),
-            }),
+            {
+              type: "element",
+              tagName: "span",
+              properties: { className: ["ed-optical"] },
+              children: [
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: { className: ["ed-sr-only"] },
+                  children: [{ type: "text", value: plain }],
+                },
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: { "aria-hidden": "true" },
+                  children: visualChildren,
+                },
+              ],
+            },
           ];
           return;
         }
@@ -197,9 +243,10 @@ export default function rehypeEditorial(options = {}) {
         for (let idx = 0; idx < node.children.length; idx++) {
           const child = node.children[idx];
           if (isTarget && child.type === "text" && child.value && (/[\u3040-\u30ff\u4e00-\u9fff]/.test(child.value) || (waoIsolate && /[A-Za-z]/.test(child.value)))) {
-            const wsMatch = child.value.match(/^(\s*)([\s\S]*?)(\s*)$/);
+            const normVal = normalizeJapaneseKana(child.value);
+            const wsMatch = normVal.match(/^(\s*)([\s\S]*?)(\s*)$/);
             const lead = wsMatch ? wsMatch[1] : "";
-            const body = wsMatch ? wsMatch[2] : child.value;
+            const body = wsMatch ? wsMatch[2] : normVal;
             const trail = wsMatch ? wsMatch[3] : "";
 
             if (!body) {

@@ -67,10 +67,30 @@ export function computeWaoHarmonyFromMetrics(jpMetrics, latinMetrics, styleHint 
 /**
  * Measure normalized `em` glyph metrics on an HTML5 `<canvas>` in `< 1ms` (Browser or Headless Chrome).
  */
+/**
+ * Resolve CSS custom property font stacks (e.g. Next.js `next/font` `var(--font-inter)`) into concrete
+ * computed font-family names before passing to HTML5 `<canvas>` `ctx.font` (which rejects `var(...)`).
+ */
+export function resolveCssFontFamily(fontSpec, referenceEl) {
+  if (!fontSpec || typeof document === "undefined" || !String(fontSpec).includes("var(")) {
+    return fontSpec;
+  }
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:fixed;left:-9999px;visibility:hidden;pointer-events:none;";
+  probe.style.fontFamily = fontSpec;
+  const host = referenceEl || document.body || document.documentElement;
+  host.appendChild(probe);
+  const resolved = getComputedStyle(probe).fontFamily || fontSpec;
+  probe.remove();
+  return resolved;
+}
+
 export function probeFontPairOnCanvas(jpFontFamily, latinFontFamily, fontWeight = 400) {
   if (typeof document === "undefined") {
     throw new Error("probeFontPairOnCanvas requires a browser or Headless Chrome DOM environment.");
   }
+  const resolvedJpFamily = resolveCssFontFamily(jpFontFamily);
+  const resolvedLatinFamily = resolveCssFontFamily(latinFontFamily);
   const S = 120;
   const baseY = 140;
   const W = 220;
@@ -115,15 +135,15 @@ export function probeFontPairOnCanvas(jpFontFamily, latinFontFamily, fontWeight 
     return { topEm, bottomEm, heightEm: topEm - bottomEm };
   }
 
-  const jpBox = measureBox(["国", "東", "永", "あ"], jpFontFamily);
-  const capBox = measureBox(["H", "I", "E"], latinFontFamily);
-  const xBox = measureBox(["x", "z", "v"], latinFontFamily);
+  const jpBox = measureBox(["国", "東", "永", "あ"], resolvedJpFamily);
+  const capBox = measureBox(["H", "I", "E"], resolvedLatinFamily);
+  const xBox = measureBox(["x", "z", "v"], resolvedLatinFamily);
 
-  ctx.font = `${fontWeight} ${S}px ${latinFontFamily}`;
+  ctx.font = `${fontWeight} ${S}px ${resolvedLatinFamily}`;
   const spaceAdvEm = ctx.measureText(" ").width / S;
 
   const isSerif = /serif|mincho|明朝|garamond|times|georgia|cormorant|playfair/i.test(
-    `${jpFontFamily} ${latinFontFamily}`
+    `${resolvedJpFamily} ${resolvedLatinFamily}`
   );
 
   return computeWaoHarmonyFromMetrics(

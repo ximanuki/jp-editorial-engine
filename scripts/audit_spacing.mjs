@@ -244,7 +244,8 @@ function makeBrowserAuditScript(config) {
       return k === "kanji" || k === "hiragana" || k === "katakana" || k === "small_kana" || k === "chouon";
     }
 
-    // Extract exact rendered character positions inside an element (ignoring aria-label duplicate if aria-hidden inner exists)
+    // Extract exact rendered grapheme positions inside an element (preferring aria-hidden visual layer, skipping .ed-sr-only)
+    const _gSeg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
     function extractRenderedChars(el) {
       const ariaHiddenRoot = el.querySelector('[aria-hidden="true"]');
       const walkRoot = ariaHiddenRoot || el;
@@ -253,16 +254,16 @@ function makeBrowserAuditScript(config) {
       let tNode;
       while ((tNode = walker.nextNode())) {
         const parent = tNode.parentElement;
-        if (!parent) continue;
+        if (!parent || parent.closest(".ed-sr-only")) continue;
         const tag = parent.tagName.toLowerCase();
         if (tag === "script" || tag === "style" || tag === "code" || tag === "pre") continue;
         const cs = getComputedStyle(parent);
         if (cs.display === "none" || cs.visibility === "hidden") continue;
 
         const str = tNode.nodeValue || "";
-        // Convert code points with UTF-16 offsets
+        const graphemes = _gSeg ? Array.from(_gSeg.segment(str), (s) => s.segment) : Array.from(str);
         let u16 = 0;
-        for (const ch of Array.from(str)) {
+        for (const ch of graphemes) {
           const len16 = ch.length;
           if (!/[\\u200b\\u2060\\r\\n]/.test(ch)) {
             const r = document.createRange();

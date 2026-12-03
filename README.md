@@ -80,7 +80,7 @@ python3 scripts/build_pdf.py report.md -o report.pdf --audit
 3. **欧文小文字の側距ロック・合字保護 ＆ 大文字の対称トラッキング**  
    和文の字間調整が欧文小文字へ漏出して英単語がバラバラになる事故（`LOWERCASE_TRACKING_LEAK`）を `.ed-latin`（`letter-spacing: 0em !important` ＋ OpenType `fi`/`fl` 合字・`Ty` カーニング保持）で完全遮断。連続大文字（`.ed-caps`）は開いた上で末尾右オーバーハングを相殺し、`生成AIの時代` が左右対称の中央に収まります。
 4. **3段階 Web アーキテクチャ ＋ 縦組み・縦中横（`vertical-rl` + `.ed-tcy`）**  
-   - **Display（`<EditorialHeading>`）**：`aria-label` でスクリーンリーダー・SEO・コピー文字列を100%保護した1文字光学カーニング
+   - **Display（`<EditorialHeading>`）**：WAI-ARIA 1.2準拠の `.ed-sr-only`（`user-select: none`）でスクリーンリーダー・Lighthouse・SEO・コピー文字列を100%保護した1書記素光学カーニング（NFD結合濁点・IVS異体字・ZWJ絵文字・インライン `<code>`/`<strong>` 対応）
    - **Lead（`<EditorialLead>`）**：小書き文字（`っ,ゃ,ゅ,ょ`）・疎な仮名ペアのみ選択補正する軽量リード組版
    - **Body（`<EditorialText>` / `rehypeEditorial`）**：文字分割 DOM ゼロで形態素 `<wbr>` ＋ 和欧分離 ＋ 短行落ち防止ロック
    - **Vertical（`vertical` prop）**：縦組み専用の扁平字形プロファイル（`一, 二, こ, に, へ, ー`）＋ 2〜3桁英数字の自動縦中横（`.ed-tcy`）

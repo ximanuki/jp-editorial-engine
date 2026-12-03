@@ -46,6 +46,33 @@ const MID_PUNCT = new Set("・：；！？!?".split(""));
 
 const SCRIPT_FONT_RE = /\b(?:script|cursive|brush|hand|calligraphy|zapfino|snell|dancing|pacifico|allura|great\s*vibes)\b/i;
 
+const _GRAPHEME_SEG =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("ja", { granularity: "grapheme" })
+    : null;
+
+/**
+ * Normalize ONLY decomposed NFD Kana + combining dakuten/handakuten (`か\u3099` -> `が`),
+ * NEVER touching CJK Compatibility Ideographs (`神`, `塚`, `﨑` in proper Japanese surnames) or IVS!
+ */
+export function normalizeJapaneseKana(text) {
+  if (!text) return "";
+  return String(text).replace(/[\u3041-\u3096\u309D\u30A1-\u30FA\u30FD][\u3099\u309A]/g, (m) => m.normalize("NFC"));
+}
+
+/**
+ * Split text into extended Unicode grapheme clusters so IVS kanji (`葛\u{E0100}`) and ZWJ emojis (`👨‍💻`)
+ * are NEVER torn apart into separate `<span>` elements.
+ */
+export function splitGraphemes(text) {
+  const norm = normalizeJapaneseKana(text);
+  if (!norm) return [];
+  if (_GRAPHEME_SEG) {
+    return Array.from(_GRAPHEME_SEG.segment(norm), (s) => s.segment);
+  }
+  return Array.from(norm);
+}
+
 export function isCursiveFontFamily(fontFamily = "") {
   return SCRIPT_FONT_RE.test(fontFamily);
 }
@@ -234,7 +261,7 @@ export function solveOpticalKerning(text, options = {}) {
     textAutospace = true,
   } = options;
 
-  const chars = Array.from(text || "");
+  const chars = splitGraphemes(text || "");
   if (chars.length === 0) return [];
   if (chars.length === 1) {
     return [{ char: chars[0], kind: classifyChar(chars[0]), trackingEm: 0 }];
@@ -381,7 +408,7 @@ export function measureCanvasOpticalKerning(text, computedStyleObj = {}) {
   if (typeof document === "undefined") {
     return solveOpticalKerning(text, computedStyleObj);
   }
-  const chars = Array.from(text || "");
+  const chars = splitGraphemes(text || "");
   if (chars.length <= 1) return solveOpticalKerning(text, computedStyleObj);
 
   const fontFamily = computedStyleObj.fontFamily || "sans-serif";
@@ -517,7 +544,7 @@ export function measureCanvasOpticalKerning(text, computedStyleObj = {}) {
 // ---------------------------------------------------------------------------
 
 function isAsciiWordContinuation(ch) {
-  return /[A-Za-z0-9.+#\-_']/.test(ch);
+  return /^[A-Za-z0-9.+#\-_\u2060']$/.test(ch);
 }
 
 /**

@@ -1,16 +1,22 @@
 /**
- * react.mjs — 3-Tier Japanese Editorial React & Next.js RSC Primitives (v2.0)
+ * react.mjs — 3-Tier Japanese Editorial React & Next.js RSC Primitives (v2.0.1)
  *
- *   1. `<EditorialHeading>` (Tier 1 Display): 1-char 3-char optical kerning + `aria-label` accessibility
- *      protection + vertical writing (`tcy`) + contextual size/weight/dark/tone adaptation.
+ *   1. `<EditorialHeading>` (Tier 1 Display): 1-grapheme 3-char optical kerning + unified WAI-ARIA 1.2
+ *      `.ed-sr-only` accessibility/copy-paste protection across nested JSX & numbers (`<strong>`, `<em>`, `{n}`)
+ *      + vertical writing (`tcy`) + contextual size/weight/dark/tone adaptation.
  *   2. `<EditorialLead>`    (Tier 2 Lead):    Selective kana/small-kana pair kerning + Wao isolation + `<wbr>`.
  *   3. `<EditorialText>`    (Tier 3 Body):    Zero-DOM-bloat Wao `.ed-latin`/`.ed-caps` isolation + `<wbr>`.
  */
 import React, { Fragment, createElement } from "react";
 import { toEditorialSegments, segmentJapaneseWords } from "./editorial.mjs";
-import { solveOpticalKerning, groupOpticalRuns } from "./optical-kerning.mjs";
+import {
+  solveOpticalKerning,
+  groupOpticalRuns,
+  normalizeJapaneseKana,
+  splitGraphemes,
+} from "./optical-kerning.mjs";
 
-const WAO_SPLIT_RE = /([A-Z]{2,}(?:[0-9.\-]*[A-Z0-9])?|[A-Za-z][A-Za-z0-9.+#\-_]*(?:\s+[A-Za-z][A-Za-z0-9.+#\-_]*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
 
 function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true) {
   if (!waoIsolate) return seg;
@@ -18,23 +24,41 @@ function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = 
   if (parts.length === 1) return seg;
   return parts.map((p, idx) => {
     if (!p) return null;
-    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(p)) {
+    const clean = p.replace(/\u2060/g, "");
+    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
       return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, p);
     }
-    if (/^[A-Z]{2,}/.test(p)) {
-      return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, p);
-    }
-    if (/[a-z]/.test(p)) {
+    if (/[a-z]/.test(clean)) {
       return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, p);
+    }
+    if ((clean.match(/[A-Z]/g) || []).length >= 2) {
+      return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, p);
     }
     return p;
   });
 }
 
+function extractPlainTextFromChildren(children) {
+  let acc = "";
+  React.Children.forEach(children, (child) => {
+    if (typeof child === "string" || typeof child === "number") {
+      acc += String(child);
+    } else if (React.isValidElement(child)) {
+      const tag = typeof child.type === "string" ? child.type.toLowerCase() : "";
+      if (tag === "br") acc += " ";
+      else if (tag !== "svg" && child.props && child.props.children != null) {
+        acc += extractPlainTextFromChildren(child.props.children);
+      }
+    }
+  });
+  return normalizeJapaneseKana(acc);
+}
+
 /**
  * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans.
  */
-export function renderEditorialNodes(text, options = {}) {
+export function renderEditorialNodes(rawText, options = {}) {
+  const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", waoIsolate = true } = options;
   const segs = toEditorialSegments(text, options);
@@ -49,10 +73,8 @@ export function renderEditorialNodes(text, options = {}) {
   return nodes;
 }
 
-/**
- * Convert plain Japanese text into 1-char optically kerned React nodes with `aria-label` protection.
- */
-export function renderOpticalHeadingNodes(text, options = {}) {
+function renderOpticalFragmentNodes(rawText, options = {}) {
+  const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const {
     direction = "horizontal",
@@ -63,7 +85,13 @@ export function renderOpticalHeadingNodes(text, options = {}) {
     fontFamily = "",
     protect = [],
     minTailChars = 5,
+    maxOpticalLength = 180,
   } = options;
+
+  const graphemes = splitGraphemes(text);
+  if (graphemes.length > maxOpticalLength) {
+    return renderLeadNodes(text, options);
+  }
 
   const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
   const kerned = solveOpticalKerning(text, {
@@ -78,12 +106,12 @@ export function renderOpticalHeadingNodes(text, options = {}) {
   const wbrIndices = new Set();
   let acc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
-    acc += Array.from(wordSegs[w]).length;
+    acc += splitGraphemes(wordSegs[w]).length;
     wbrIndices.add(acc);
   }
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
-  const inner = runs.map((r, idx) => {
+  return runs.map((r, idx) => {
     if (r.type === "wbr") return createElement("wbr", { key: `owbr-${idx}` });
     if (r.type === "tcy") return createElement("span", { key: `otcy-${idx}`, className: "ed-tcy" }, r.text);
     if (r.type === "latin") return createElement("span", { key: `olat-${idx}`, className: "ed-latin" }, r.text);
@@ -102,15 +130,25 @@ export function renderOpticalHeadingNodes(text, options = {}) {
       ? createElement("span", { key: `och-${idx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
       : r.char;
   });
+}
 
+/**
+ * Convert plain Japanese text into 1-grapheme optically kerned React nodes with WAI-ARIA 1.2 `.ed-sr-only` protection.
+ */
+export function renderOpticalHeadingNodes(rawText, options = {}) {
+  const text = normalizeJapaneseKana(rawText);
+  if (!text) return null;
+  const inner = renderOpticalFragmentNodes(text, options);
   return createElement(
     "span",
-    { className: "ed-optical", role: "text", "aria-label": text },
+    { className: "ed-optical" },
+    createElement("span", { className: "ed-sr-only" }, text),
     createElement("span", { "aria-hidden": "true" }, inner)
   );
 }
 
-function renderLeadNodes(text, options = {}) {
+function renderLeadNodes(rawText, options = {}) {
+  const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", protect = [], minTailChars = 5 } = options;
   const words = toEditorialSegments(text, { protect, minTailChars });
@@ -152,12 +190,33 @@ function renderLeadNodes(text, options = {}) {
   return out;
 }
 
+// Merge adjacent string/number JSX siblings (`"第"`, 26, `"回"`) before transforming so tokens like `"第26回"` stay intact!
+function normalizeChildArray(children) {
+  const flat = React.Children.toArray(children);
+  const merged = [];
+  for (const item of flat) {
+    if (typeof item === "string" || typeof item === "number") {
+      const s = String(item);
+      if (merged.length > 0 && typeof merged[merged.length - 1] === "string") {
+        merged[merged.length - 1] += s;
+      } else {
+        merged.push(s);
+      }
+    } else {
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 function transformChildren(children, mode, options) {
-  return React.Children.map(children, (child) => {
+  const normalized = normalizeChildArray(children);
+  return normalized.map((child, idx) => {
     if (typeof child === "string") {
+      if (mode === "optical-inner") return createElement(Fragment, { key: `optf-${idx}` }, renderOpticalFragmentNodes(child, options));
       if (mode === "optical") return renderOpticalHeadingNodes(child, options);
-      if (mode === "lead") return createElement(Fragment, null, renderLeadNodes(child, options));
-      return createElement(Fragment, null, renderEditorialNodes(child, options));
+      if (mode === "lead") return createElement(Fragment, { key: `leadf-${idx}` }, renderLeadNodes(child, options));
+      return createElement(Fragment, { key: `bodyf-${idx}` }, renderEditorialNodes(child, options));
     }
     if (React.isValidElement(child)) {
       const tag = typeof child.type === "string" ? child.type.toLowerCase() : "";
@@ -171,10 +230,10 @@ function transformChildren(children, mode, options) {
       ) {
         return child;
       }
-      if (child.props && child.props.children) {
+      if (child.props && child.props.children != null) {
         return React.cloneElement(
           child,
-          undefined,
+          { key: child.key ?? `el-${idx}` },
           transformChildren(child.props.children, mode, options)
         );
       }
@@ -258,7 +317,7 @@ export function EditorialLead({
 
 /**
  * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 3-char white-area kerning
- * with full `aria-label` accessibility protection).
+ * with unified `.ed-sr-only` WAI-ARIA 1.2 accessibility & copy-paste protection across nested JSX).
  */
 export function EditorialHeading({
   as = "h2",
@@ -284,18 +343,32 @@ export function EditorialHeading({
     .filter(Boolean)
     .join(" ");
   const dataAttrs = typeof tone === "string" ? { "data-ed-tone": tone } : {};
-  const mode = optical ? "optical" : "body";
+  const opts = {
+    protect,
+    minTailChars,
+    direction,
+    tone,
+    darkMode,
+    fontSizePx,
+    fontWeight,
+  };
+
+  if (!optical) {
+    return createElement(as, { className: classes, ...dataAttrs, ...rest }, transformChildren(children, "body", opts));
+  }
+
+  const plainText = extractPlainTextFromChildren(children);
+  const visualNodes = transformChildren(children, "optical-inner", opts);
   return createElement(
     as,
     { className: classes, ...dataAttrs, ...rest },
-    transformChildren(children, mode, {
-      protect,
-      minTailChars,
-      direction,
-      tone,
-      darkMode,
-      fontSizePx,
-      fontWeight,
-    })
+    plainText
+      ? createElement(
+          "span",
+          { className: "ed-optical" },
+          createElement("span", { className: "ed-sr-only" }, plainText),
+          createElement("span", { "aria-hidden": "true" }, visualNodes)
+        )
+      : visualNodes
   );
 }

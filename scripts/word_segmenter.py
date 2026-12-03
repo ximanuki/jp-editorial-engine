@@ -178,7 +178,7 @@ def protect_internal_breaks(token: str) -> str:
 
 
 WAO_TOKEN_RE = re.compile(
-    r"([A-Z]{2,}(?:[0-9.\-]*[A-Z0-9])?|[A-Za-z][A-Za-z0-9.+#\-_]*(?:\s+[A-Za-z][A-Za-z0-9.+#\-_]*)*)"
+    r"([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*)"
 )
 
 
@@ -193,10 +193,11 @@ def isolate_wao_tokens_html(segment_str: str) -> str:
 
         def _wrap(m):
             tok = m.group(0)
-            if re.match(r"^[A-Z]{2,}", tok):
-                return f'<span class="ed-caps">{tok}</span>'
-            if re.search(r"[a-z]", tok):
+            clean = tok.replace(WORD_JOINER, "")
+            if re.search(r"[a-z]", clean):
                 return f'<span class="ed-latin">{tok}</span>'
+            if len(re.findall(r"[A-Z]", clean)) >= 2:
+                return f'<span class="ed-caps">{tok}</span>'
             return tok
 
         out.append(WAO_TOKEN_RE.sub(_wrap, ch))

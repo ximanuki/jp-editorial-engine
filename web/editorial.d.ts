@@ -22,6 +22,9 @@ export {
   solveOpticalKerning,
   measureCanvasOpticalKerning,
   isCursiveFontFamily,
+  groupOpticalRuns,
+  normalizeJapaneseKana,
+  splitGraphemes,
 } from "./optical-kerning.js";
 
 export {
@@ -29,6 +32,7 @@ export {
   probeFontPairOnCanvas,
   autoCalibrateWao,
   formatCalibratedCss,
+  resolveCssFontFamily,
 } from "./wao-calibrate.js";
 
 export interface EditorialOptions extends OpticalKerningOptions {
