@@ -1,14 +1,14 @@
 ---
-name: jp-editorial-fitting
+name: jp-editorial-engine
 description: >-
-  Japanese long-form editorial typesetting (組版・箱組み) and line-by-line paragraph/cell micro-fitting
-  (追い込み・突き出し) for HTML-to-PDF reports, whitepapers, proposals, and books. Eliminates right-edge
-  rag, 1-to-5-char widow lines (短行落ち・末尾1文字落ち), over-stretched justification gaps, broken
-  number+unit tokens, and Pandoc/BudouX layout traps using PyMuPDF coordinate auditing and CSS micro-tracking.
+  Japanese long-form editorial typesetting engine (組版・箱組み・形態素改行制御) and line-by-line paragraph/cell
+  micro-fitting (追い込み・突き出し) for HTML-to-PDF reports, whitepapers, proposals, and books. Eliminates mid-word
+  splits, right-edge rag, 1-to-5-char widow lines (短行落ち), over-stretched justification gaps, and Pandoc/BudouX
+  layout traps using Janome morphological segmentation, PyMuPDF coordinate auditing, and CSS micro-tracking.
   Use when generating or polishing multi-page Japanese PDFs, whitepapers, policy proposals, or print layouts.
 ---
 
-# Japanese Editorial Hakogumi & Micro-Fitting (`jp-editorial-fitting`)
+# Japanese Editorial Engine (`jp-editorial-engine`)
 
 A discipline and automated audit workflow that reproduces how human Japanese editorial designers (*版面設計・文字組版デザイナー*) fit multi-page documents line by line: achieving **crisp rectangular right edges (*箱組み / ベタ組みジャスティファイ*)** AND **unbroken semantic flow (*追い込み・突き出しによる短行落ち解消*)** simultaneously on a locked baseline grid.
 
@@ -129,6 +129,7 @@ Automated bbox auditing catches geometric defects, but **never ship without insp
 
 ## 4. Bundled Resources
 
-- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): Standalone CLI PDF auditor (`--min-last`, `--rag-tol`, `--stretch-tol`, `--expected-pages`, `--json`). Returns exit code `0` when clean, `1` when fitting candidates or page-count mismatches remain.
+- [`scripts/word_segmenter.py`](scripts/word_segmenter.py): Morphological word-boundary `<wbr>` + `\u2060` Word Joiner engine (`segment_japanese_words`, `segment_html_for_typesetting`) powered by `janome`.
+- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): Standalone CLI PDF auditor (`--min-last`, `--rag-tol`, `--stretch-tol`, `--expected-pages`, `--json`) checking `MID_WORD`, `WIDOW`, `RAG`, `STRETCH`, and `PAGE_COUNT`. Returns exit code `0` when clean, `1` when fitting candidates remain.
 - [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py): Reusable Python post-processors for Pandoc/HTML pipelines (`sanitize_pandoc_tables`, `apply_micro_fitting`, `apply_editorial_nowrap`, `apply_heading_budoux`).
-- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css): Reference A4 print CSS stylesheet implementing locked `pt` baseline rhythm, Hakogumi justification, unboxed editorial tables, Pandoc loose-list resets, and `.fit-tight-*` / `.fit-loose-*` utilities.
+- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css): Reference A4 print CSS stylesheet implementing locked `1L` proportional rhythm, 2×2 four-quadrant synthesis grids, Hakogumi justification, unboxed editorial tables, Pandoc loose-list resets, and `.fit-tight-*` / `.fit-loose-*` utilities.

@@ -1,6 +1,6 @@
-# jp-editorial-fitting
+# jp-editorial-engine
 
-**和文エディトリアル組版の「箱組み（右端揃え）」と「1行単位の追い込み・突き出しフィッティング」を HTML → PDF パイプラインで再現する Agent Skill ＆ 座標検査ツール**
+**和文エディトリアル組版の「形態素改行制御 × 箱組み（右端揃え）× 1行単位の追い込み・突き出しフィッティング」を HTML → PDF パイプラインで再現する組版エンジン ＆ Agent Skill**
 
 English summary: An Agent Skill (`SKILL.md` + PyMuPDF coordinate auditor + Pandoc/HTML helpers) that brings human Japanese editorial typesetting (*Hakogumi* rectangular justification, pinpoint compound-token protection, and imperceptible per-paragraph *oikomi/tsukidashi* micro-tracking) to Chromium/HTML-to-PDF documents.
 
@@ -53,18 +53,18 @@ PDF 出力 ──► scripts/audit_typesetting.py（PyMuPDF グリフ座標監�
 ### Skills CLI（Claude Code / Antigravity / Codex / Cursor 対応）
 
 ```bash
-npx skills add ximanuki/jp-editorial-fitting
+npx skills add ximanuki/jp-editorial-engine
 ```
 
 ### 手動クローン
 
 ```bash
 # 共通スキルディレクトリ
-git clone https://github.com/ximanuki/jp-editorial-fitting.git ~/.agents/skills/jp-editorial-fitting
+git clone https://github.com/ximanuki/jp-editorial-engine.git ~/.agents/skills/jp-editorial-engine
 
 # Claude Code / Codex 個別ディレクトリを使う場合
-ln -s ~/.agents/skills/jp-editorial-fitting ~/.claude/skills/jp-editorial-fitting
-ln -s ~/.agents/skills/jp-editorial-fitting ~/.codex/skills/jp-editorial-fitting
+ln -s ~/.agents/skills/jp-editorial-engine ~/.claude/skills/jp-editorial-engine
+ln -s ~/.agents/skills/jp-editorial-engine ~/.codex/skills/jp-editorial-engine
 ```
 
 ---
@@ -121,10 +121,11 @@ html = apply_heading_budoux(html)     # 見出し h1〜h4 のみ文節保護
 
 ## ファイル構成
 
-- [`SKILL.md`](SKILL.md) — エージェント向け組版・箱組み・追い込み／突き出し設計ルール一式
-- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py) — PyMuPDF ベースの組版座標監査 CLI
+- [`SKILL.md`](SKILL.md) — エージェント向け組版・形態素改行・固定比率余白・追い込み／突き出し設計ルール一式
+- [`scripts/word_segmenter.py`](scripts/word_segmenter.py) — Janome 品詞解析＋UAX#14 `\u2060` 保護による最小語境界 `<wbr>` エンジン
+- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py) — PyMuPDF ベースの組版座標監査 CLI（`MID_WORD` / `WIDOW` / `RAG` / `STRETCH` / `PAGE_COUNT`）
 - [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py) — Pandoc / HTML 前処理・ピンポイント `nowrap`・マイクロトラッキング注入ヘルパー
-- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css) — A4 エディトリアル箱組み・固定ベースライングリッド CSS テンプレート
+- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css) — A4 エディトリアル箱組み・1L 固定比率ベースライングリッド・4象限グリッド CSS テンプレート
 
 ---
 
