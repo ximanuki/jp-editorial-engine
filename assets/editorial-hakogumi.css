@@ -190,15 +190,15 @@ td.col-prose {
 
 /* 6. Technical Code Spans & Fenced Code Blocks */
 code {
-    font-family: "Geist Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-    font-size: 0.90em;
+    font-family: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: 0.88em;
     background: #F4F4F5;
     padding: 0.8pt 3pt;
     word-break: break-all;
 }
 
 pre {
-    font-family: "Geist Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    font-family: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     font-size: 7.8pt;
     line-height: 12.6pt;
     background: #F8F8F7;

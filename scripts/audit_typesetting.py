@@ -104,6 +104,20 @@ def audit_pdf(
                 vis = clean_visible(txt)
                 if not vis:
                     continue
+                # Skip pure-ASCII lines (code syntax, standalone URLs) with zero Japanese characters
+                if not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", vis):
+                    continue
+
+                def _is_mono(sp_obj) -> bool:
+                    return bool(sp_obj.get("flags", 0) & 8) or any(
+                        k in sp_obj.get("font", "").lower()
+                        for k in ("mono", "menlo", "monaco", "consolas", "courier", "sourcecode", "firacode", "jetbrains")
+                    )
+
+                # Skip <pre><code> lines where Japanese spans themselves are rendered in a monospace font
+                jp_spans = [sp for sp in spans if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", sp.get("text", ""))]
+                if jp_spans and all(_is_mono(sp) for sp in jp_spans):
+                    continue
                 if vis in ("•", "◦", "▪", "・", "-"):
                     bullet_ys.append((bbox[0], bbox[1]))
                     continue

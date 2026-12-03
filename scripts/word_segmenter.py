@@ -187,7 +187,7 @@ def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] =
 
     def _stash_block(m):
         stashed_blocks.append(m.group(0))
-        return f"__STASHED_BLOCK_{len(stashed_blocks) - 1}__"
+        return f"<x-stash-{len(stashed_blocks) - 1}/>"
 
     staged = re.sub(
         r"<(svg|pre|code|style|script)\b[^>]*>.*?</\1>",
@@ -234,7 +234,7 @@ def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] =
 
     res = "".join(out)
     for i, blk in enumerate(stashed_blocks):
-        res = res.replace(f"__STASHED_BLOCK_{i}__", blk)
+        res = res.replace(f"<x-stash-{i}/>", blk)
     return res
 
 

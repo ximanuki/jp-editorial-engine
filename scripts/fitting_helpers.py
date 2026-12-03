@@ -50,14 +50,19 @@ def apply_editorial_nowrap(
         merged = pattern.pattern[:-1] + "|" + "|".join(extra_list) + ")"
         active_pattern = re.compile(merged)
 
-    # Protect <svg>...</svg> blocks completely
-    svg_blocks = []
+    # Protect <svg>, <pre>, <code>, <style>, and <script> blocks completely
+    stashed_blocks = []
 
-    def _stash_svg(m):
-        svg_blocks.append(m.group(0))
-        return f"__SVG_PLACEHOLDER_{len(svg_blocks) - 1}__"
+    def _stash_blk(m):
+        stashed_blocks.append(m.group(0))
+        return f"<x-svg-{len(stashed_blocks) - 1}/>"
 
-    staged = re.sub(r"<svg\b[^>]*>.*?</svg>", _stash_svg, html_str, flags=re.DOTALL | re.IGNORECASE)
+    staged = re.sub(
+        r"<(svg|pre|code|style|script)\b[^>]*>.*?</\1>",
+        _stash_blk,
+        html_str,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
 
     parts = re.split(r"(<[^>]+>)", staged)
     in_nowrap = 0
@@ -75,8 +80,8 @@ def apply_editorial_nowrap(
             out.append(part)
 
     result = "".join(out)
-    for idx, svg in enumerate(svg_blocks):
-        result = result.replace(f"__SVG_PLACEHOLDER_{idx}__", svg)
+    for idx, blk in enumerate(stashed_blocks):
+        result = result.replace(f"<x-svg-{idx}/>", blk)
     return result
 
 
