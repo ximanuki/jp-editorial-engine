@@ -1,6 +1,6 @@
 {
   "name": "jp-editorial-engine",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Full-spectrum Japanese editorial typesetting & optical letter-spacing engine for Web (Next.js / Astro / React) and PDF (Pandoc + Chromium + PyMuPDF)",
   "license": "MIT",
   "author": "ximanuki",

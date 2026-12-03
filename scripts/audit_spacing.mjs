@@ -525,14 +525,17 @@ function makeBrowserAuditScript(config) {
         const std = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
         gapCV = mean > 0 ? Number(((std / mean) * 100).toFixed(1)) : 0;
 
+        const isSerifEl = /mincho|明朝|serif|garamond|caslon|baskerville|shippori/i.test(rootCs.fontFamily);
         const isDarkEl = cfg.dark || el.classList.contains("ed-on-dark") || Boolean(el.closest(".dark, [data-theme='dark']"));
         const isLeadOrBody = el.classList.contains("ed-lead") || el.classList.contains("ed-prose") || baseFs < 22;
-        const holeCeil = (isLeadOrBody ? 0.345 : 0.285) + (isDarkEl ? 0.018 : 0);
+        // Slender Mincho strokes naturally carry ~0.045em more intra-membrane air than thick Sans strokes (Ch 4-3 & 5-6)
+        const baseCeil = isLeadOrBody ? 0.355 : isSerifEl ? 0.342 : 0.295;
+        const holeCeil = baseCeil + (isDarkEl ? 0.018 : 0);
         const minGap = Math.min(...vals);
-        const refTight = Math.min(0.185, Math.max(0.115, minGap));
+        const refTight = Math.min(isSerifEl ? 0.205 : 0.185, Math.max(0.115, minGap));
         for (const p of cjkPairs) {
           const isKanaInvolved = p.k1 !== "kanji" || p.k2 !== "kanji";
-          if ((isKanaInvolved && p.gapEm > holeCeil) || (p.gapEm > holeCeil - 0.02 && p.gapEm > refTight * 1.85)) {
+          if ((isKanaInvolved && p.gapEm > holeCeil) || (p.gapEm > holeCeil - 0.015 && p.gapEm > refTight * 1.88)) {
             issues.push({
               type: "GAP_HOLE",
               pair: p.pair,
@@ -540,12 +543,12 @@ function makeBrowserAuditScript(config) {
               detail: \`文字間 '\${p.pair}' の視覚的白面積 (\${p.gapEm.toFixed(3)}em) が基準 (\${refTight.toFixed(3)}em) に対して開き過ぎています（白抜け穴・Ch 5-7/5-9）\`,
             });
           }
-          if (p.minRowDistEm < 0.010 || p.gapEm < 0.045) {
+          if (p.minRowDistEm < 0.025 || p.gapEm < 0.115) {
             issues.push({
               type: "INK_CLUMP",
               pair: p.pair,
               gapEm: p.gapEm,
-              detail: \`文字間 '\${p.pair}' が詰まり過ぎて黒ダマ・衝突を起こしています (最短距離 \${p.minRowDistEm.toFixed(3)}em・Ch 3-3/3-5）\`,
+              detail: \`文字間 '\${p.pair}' が詰まり過ぎて窮屈・圧迫感を起こしています (白面積 \${p.gapEm.toFixed(3)}em / 最短距離 \${p.minRowDistEm.toFixed(3)}em・Ch 2-4/3-5）\`,
             });
           }
         }
@@ -924,13 +927,15 @@ function makeBrowserAuditScript(config) {
         const glyphBaseY = 48;
 
         // 1. Shade inter-glyph gap bands using normalized [0..1] span coordinates
+        const isSerifSrc = /mincho|明朝|serif|garamond|caslon|baskerville|shippori/i.test(getComputedStyle(srcEl).fontFamily);
+        const heatHoleCeil = (isSerifSrc ? 0.342 : 0.295) + (cfg.dark ? 0.018 : 0);
         const renderedSpanW = natW * fitScale;
         for (const g of analysis.pairGaps) {
           const isCjk = isCjkBodyKind(g.k1) && isCjkBodyKind(g.k2);
           if (!isCjk) continue;
           const gx0 = startX + Math.max(0, g.xLeftNorm) * renderedSpanW;
           const gx1 = startX + Math.max(g.xLeftNorm + 0.004, g.xRightNorm) * renderedSpanW;
-          const isHole = g.gapEm > (cfg.dark ? 0.303 : 0.285);
+          const isHole = g.gapEm > heatHoleCeil;
           ctx.fillStyle = isHole ? "rgba(196, 43, 43, 0.22)" : isAfter ? "rgba(22, 50, 92, 0.09)" : "rgba(161, 161, 170, 0.14)";
           ctx.fillRect(gx0, 12, Math.max(2, gx1 - gx0), 46);
           if (isHole) {

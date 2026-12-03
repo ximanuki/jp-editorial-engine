@@ -162,11 +162,12 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
         profs = [_py_glyph_profile(c) for c in chars]
         n_pairs = len(chars) - 1
         raw_k = [0.0] * max(0, n_pairs)
-        size_adj = -0.008 if tag.lower() == "h1" else -0.004
+        palt_overtrimmed = set("としらりくてへちこにょゅゃっ")
 
         for i in range(n_pairs):
-            k1, l1, r1, m1 = profs[i]
-            k2, l2, r2, m2 = profs[i + 1]
+            k1 = profs[i][0]
+            k2 = profs[i + 1][0]
+            c1 = chars[i]
             if k1 == "latin_lower" and k2 == "latin_lower":
                 raw_k[i] = 0.0
                 continue
@@ -178,15 +179,22 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
             ):
                 raw_k[i] = 0.0
                 continue
-            if k1 in ("kanji", "hiragana", "katakana", "small_kana", "chouon"):
-                perceived = r1 + l2
-                personal = ((m1 + m2) * 0.5 - 0.68) * 0.045
-                delta = (0.145 - perceived) * 0.58 + personal + size_adj
-                if chars[i] == chars[i + 1] and delta < -0.045:
-                    delta = -0.045
-                raw_k[i] = round(max(-0.14, min(0.10, delta)), 4)
+            # Display headings in editorial-hakogumi.css use Mincho (`A1 Mincho` / `Hiragino Mincho`) with `"palt" 1, "kern" 1`,
+            # which ALREADY shaves -20%..-32% off narrow kana (`と`, `し`, `ら`)! Restore calm personal space especially at `kana <-> kanji` (`と和`, `行と`)!
+            if k1 == "kanji" and k2 == "kanji":
+                raw_k[i] = 0.024
+            elif (k1 == "kanji") != (k2 == "kanji") and k2 not in ("chouon",) and k1 not in ("chouon",):
+                raw_k[i] = 0.048 if c1 == "と" else (0.042 if c1 in palt_overtrimmed else 0.028)
+            elif k1 == "chouon" or k2 == "chouon":
+                raw_k[i] = -0.008
+            elif k1 == "small_kana" or k2 == "small_kana":
+                raw_k[i] = 0.010
+            elif k1 == "hiragana" and k2 == "hiragana":
+                raw_k[i] = 0.044 if c1 == "と" else (0.036 if c1 in palt_overtrimmed else 0.022)
+            else:
+                raw_k[i] = 0.014
 
-        # 3-char sliding-window equilibration
+        # 3-char sliding-window smoothing across CJK triads
         bal = list(raw_k)
         for _ in range(2):
             nxt = list(bal)
@@ -195,11 +203,9 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
                     profs[j][0] in ("kanji", "hiragana", "katakana", "small_kana", "chouon")
                     for j in (i - 1, i, i + 1)
                 ):
-                    eff_l = profs[i - 1][2] + profs[i][1] + bal[i - 1]
-                    eff_r = profs[i][2] + profs[i + 1][1] + bal[i]
-                    diff = eff_r - eff_l
-                    nxt[i - 1] = round(max(-0.14, min(0.10, nxt[i - 1] + diff * 0.22)), 4)
-                    nxt[i] = round(max(-0.14, min(0.10, nxt[i] - diff * 0.22)), 4)
+                    diff = bal[i] - bal[i - 1]
+                    nxt[i - 1] = round(max(-0.045, min(0.085, nxt[i - 1] + diff * 0.18)), 4)
+                    nxt[i] = round(max(-0.045, min(0.085, nxt[i] - diff * 0.18)), 4)
             bal = nxt
 
         pieces = []

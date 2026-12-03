@@ -199,10 +199,10 @@ export function computeContextualTrackingOffset({
   darkMode = false,
   tone = "neutral",
 } = {}) {
-  // 3-7 Size curve: tighten large display (>20px down to -0.024em at 56px), open small captions (<14px up to +0.020em at 11px)
+  // 3-7 Size curve: only gently tighten huge hero type (>44px down to -0.012em at 72px); open small captions (<14px)
   let sizeAdj = 0;
-  if (fontSizePx > 18) {
-    sizeAdj = -Math.min(0.026, ((fontSizePx - 18) / 38) * 0.024);
+  if (fontSizePx > 44) {
+    sizeAdj = -Math.min(0.012, ((fontSizePx - 44) / 28) * 0.012);
   } else if (fontSizePx < 14) {
     sizeAdj = Math.min(0.022, ((14 - fontSizePx) / 4) * 0.018);
   }
@@ -248,6 +248,11 @@ function pairInterlockBonus(c1, c2, direction) {
  * @param {object} [options]
  * @returns {Array<{ char: string, kind: string, trackingEm: number }>}
  */
+// Narrow kana that OpenType `palt` trims aggressively (-18% to -32% advance reduction in A1 Mincho / Hiragino / AXIS),
+// stripping too much personal space especially in Mincho and before heavy kanji (`と和`, `しい`, `とひ`, `らが`).
+const PALT_OVERTRIMMED_KANA = new Set("としらりくてへちこにょゅゃっ".split(""));
+const SERIF_FONT_HINT_RE = /mincho|明朝|serif|garamond|caslon|baskerville|shippori|yu\s*mincho/i;
+
 export function solveOpticalKerning(text, options = {}) {
   const {
     direction = "horizontal",
@@ -268,21 +273,18 @@ export function solveOpticalKerning(text, options = {}) {
   }
 
   const isCursive = isCursiveFontFamily(fontFamily);
+  const isSerif = SERIF_FONT_HINT_RE.test(fontFamily);
   const profiles = chars.map((ch) => getGlyphOpticalProfile(ch, direction));
   const contextOffset = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
 
-  // Ch 5-8: Distinguish fonts with built-in proportional kana (`palt`: Hiragino, A1 Mincho, AXIS, YuMincho)
-  // from full-width kana fonts (Noto Sans JP / Noto Serif JP / BIZ UDP) so `palt` fonts are never over-crushed!
-  const knownFullWidthKanaFont = /\b(?:noto\s+(?:sans|serif)\s+(?:jp|cjk)|biz\s+udp|meiryo|ms\s+[pg]?(?:gothic|mincho))\b/i.test(
-    fontFamily
-  );
+  // Ch 5-8: Distinguish fonts where OpenType `palt` is active (`A P-OTF A1 Mincho`, `Hiragino`, `AXIS`, `YuGothic`)
+  // from `paltActive: false` full-width beta-gumi (`1.00em` virtual body).
+  const knownFullWidthOnly = /\b(?:ms\s+[pg]?(?:gothic|mincho))\b/i.test(fontFamily);
   const effectivePalt =
     direction === "horizontal" &&
     paltActive &&
-    (typeof paltSupported === "boolean" ? paltSupported : !knownFullWidthKanaFont);
-  const kanaDamping = effectivePalt ? 0.28 : 0.68;
+    (typeof paltSupported === "boolean" ? paltSupported : !knownFullWidthOnly);
 
-  // Target neutral inter-glyph optical white gap in `em`
   const targetGap = 0.155;
   const nPairs = chars.length - 1;
   const rawK = new Array(nPairs).fill(0);
@@ -343,27 +345,77 @@ export function solveOpticalKerning(text, options = {}) {
       continue;
     }
 
-    // Core Japanese pair optical white-area delta (Ch 1-2, 2-3, 5-5..5-9)
-    const perceivedGap = p1.trail + p2.lead + pairInterlockBonus(c1, c2, direction);
-    const avgMass = (p1.mass + p2.mass) * 0.5;
-    const personalSpace = (avgMass - 0.68) * 0.038;
-    // Small kana (`っ,ゃ,ゅ,ょ`) retain slightly stronger tightening even under `palt` (Ch 5-9)
-    const pairDamp =
-      effectivePalt && (p1.kind === "small_kana" || p2.kind === "small_kana") ? 0.45 : kanaDamping;
-    let delta = (targetGap - perceivedGap) * pairDamp + personalSpace + contextOffset;
+    // Core Japanese pair optical white-area delta (Ch 1-2, 2-4, 3-5, 5-5..5-9)
+    let delta = 0;
+    if (effectivePalt) {
+      // CRITICAL (Ch 5-8): When `font-feature-settings: "palt" 1, "kern" 1` is active, the font's GPOS table
+      // HAS ALREADY shaved -15%..-32% off narrow kana (`と`:0.68em, `し`:0.73em, `ら`:0.74em, `ょ`:0.62em in A1 Mincho)!
+      // Never subtract full-width side-bearings a second time! Instead:
+      //   1. Restore gentle personal space (+0.022..+0.038em) on over-trimmed `palt` kana (`し`, `と`, `ら`),
+      //      especially in Mincho (`isSerif`) where brush terminals need breathing room (Ch 4-3 & 5-6).
+      //   2. Add mass-pressure cushion (Ch 2-4 & 3-5) at `kana <-> kanji` boundaries (`と和`, `行と`, `美し`, `の統`)
+      //      so a trimmed `0.68em` kana never crashes into a heavy `1.00em` kanji wall!
+      //   3. Only gently tighten remaining wide cavities: Katakana + chouon (`ター`, `フェ`) and Sans small-kana (`ちょ`, `っと`).
+      const isKanji1 = p1.kind === "kanji";
+      const isKanji2 = p2.kind === "kanji";
+      const isHira1 = p1.kind === "hiragana";
+      const isHira2 = p2.kind === "hiragana";
+      const isKata1 = p1.kind === "katakana";
+      const isKata2 = p2.kind === "katakana";
+      const isSmall1 = p1.kind === "small_kana";
+      const isSmall2 = p2.kind === "small_kana";
 
-    // Ch 3-3: Identical consecutive characters ("いい", "ここ", "00") must not collide
-    if (c1 === c2 && delta < -0.038) {
-      delta = -0.038;
+      if (isKanji1 && isKanji2) {
+        // Calm editorial breathing room between dense kanji walls
+        delta = (isSerif ? 0.022 : 0.012) + contextOffset;
+      } else if ((isKanji1 && (isHira2 || isKata2)) || ((isHira1 || isKata1) && isKanji2)) {
+        // Ch 2-4 & 3-5: Kana <-> Kanji boundary (`と和`, `行と`, `美し`, `の統`) needs personal space against kanji mass!
+        const extraTo = c1 === "と" ? (isSerif ? 0.024 : 0.014) : PALT_OVERTRIMMED_KANA.has(c1) ? (isSerif ? 0.018 : 0.010) : 0;
+        const toeGuard = BOTTOM_RIGHT_TOE.has(c1) && BOTTOM_LEFT_SWEEP.has(c2) ? 0.010 : 0;
+        delta = (isSerif ? 0.026 : 0.014) + extraTo + toeGuard + contextOffset;
+      } else if (p1.kind === "chouon" || p2.kind === "chouon") {
+        // Katakana chouon (`ター`, `フェー`, `ース`): tighten horizontal dash gap gently
+        delta = (isSerif ? -0.008 : -0.024) + contextOffset;
+      } else if (isSmall1 || isSmall2) {
+        // Small kana (`ちょ`, `っ`, `ゃ`): Mincho `palt` already shaves `ょ` to 0.62em; Sans needs gentle -0.018em
+        delta = (isSerif ? 0.010 : -0.018) + contextOffset;
+      } else if (isKata1 && isKata2) {
+        // Angular katakana pairs (`イン`, `ンタ`, `サイ`) still carry slightly wider side-bearings in Sans
+        delta = (isSerif ? 0.012 : -0.012) + contextOffset;
+      } else if (isHira1 && isHira2) {
+        // Hiragana-Hiragana (`しい`, `とひ`, `らが`, `なの`): restore `palt` over-trim (`と`:0.68em, `し`:0.73em, `ら`:0.74em)
+        const trimRestore =
+          c1 === "と"
+            ? isSerif ? 0.044 : 0.014
+            : PALT_OVERTRIMMED_KANA.has(c1)
+            ? isSerif ? 0.036 : 0.008
+            : isSerif ? 0.022 : 0.002;
+        delta = trimRestore + contextOffset;
+      } else {
+        delta = (isSerif ? 0.016 : 0.006) + contextOffset;
+      }
+
+      if (c1 === c2 && delta < 0.012) {
+        delta = 0.012;
+      }
+      rawK[i] = Number(Math.max(-0.045, Math.min(0.085, delta)).toFixed(4));
+    } else {
+      // Full-width `1.00em` virtual body (`paltActive === false` or `vertical-rl`)
+      const perceivedGap = p1.trail + p2.lead + pairInterlockBonus(c1, c2, direction);
+      const avgMass = (p1.mass + p2.mass) * 0.5;
+      const personalSpace = (avgMass - 0.68) * 0.038;
+      delta = (targetGap - perceivedGap) * 0.68 + personalSpace + contextOffset;
+      if (c1 === c2 && delta < -0.038) {
+        delta = -0.038;
+      }
+      rawK[i] = Number(Math.max(-0.135, Math.min(0.10, delta)).toFixed(4));
     }
-
-    const minClamp = effectivePalt ? -0.065 : -0.135;
-    rawK[i] = Number(Math.max(minClamp, Math.min(0.10, delta)).toFixed(4));
   }
 
   // Pass 2: 3-Character Sliding-Window Equilibration (Ch 2-6 & 2-7)
-  // Smooth abrupt transitions across CJK triads (c_{i-1}, c_i, c_{i+1}) so the middle character's
-  // perceived left and right optical gaps match within gentle tolerance.
+  // Smooth abrupt transitions across CJK triads (c_{i-1}, c_i, c_{i+1}).
+  // When `effectivePalt` is false, use full `p.lead / p.trail`; when `effectivePalt` is true, smooth `rawK` directly
+  // so `palt`-trimmed narrow kana never get re-penalized by pre-`palt` 1.00em trail estimates!
   const balancedK = [...rawK];
   for (let pass = 0; pass < 2; pass++) {
     const nextK = [...balancedK];
@@ -377,12 +429,17 @@ export function solveOpticalKerning(text, options = {}) {
         ["kanji", "hiragana", "katakana", "small_kana", "chouon"].includes(pNext.kind);
       if (!allCjk) continue;
 
-      const effLeftGap = pPrev.trail + pMid.lead + balancedK[i - 1];
-      const effRightGap = pMid.trail + pNext.lead + balancedK[i];
-      const diff = effRightGap - effLeftGap;
-      // Gently shift 25% of residual asymmetry so c_i sits optically centered between c_{i-1} and c_{i+1}
-      nextK[i - 1] = Number(Math.max(-0.14, Math.min(0.10, nextK[i - 1] + diff * 0.22)).toFixed(4));
-      nextK[i] = Number(Math.max(-0.14, Math.min(0.10, nextK[i] - diff * 0.22)).toFixed(4));
+      if (effectivePalt) {
+        const diff = balancedK[i] - balancedK[i - 1];
+        nextK[i - 1] = Number(Math.max(-0.045, Math.min(0.085, nextK[i - 1] + diff * 0.18)).toFixed(4));
+        nextK[i] = Number(Math.max(-0.045, Math.min(0.085, nextK[i] - diff * 0.18)).toFixed(4));
+      } else {
+        const effLeftGap = pPrev.trail + pMid.lead + balancedK[i - 1];
+        const effRightGap = pMid.trail + pNext.lead + balancedK[i];
+        const diff = effRightGap - effLeftGap;
+        nextK[i - 1] = Number(Math.max(-0.14, Math.min(0.10, nextK[i - 1] + diff * 0.22)).toFixed(4));
+        nextK[i] = Number(Math.max(-0.14, Math.min(0.10, nextK[i] - diff * 0.22)).toFixed(4));
+      }
     }
     for (let j = 0; j < nPairs; j++) balancedK[j] = nextK[j];
   }
