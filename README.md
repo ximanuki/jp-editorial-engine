@@ -1,134 +1,181 @@
-# jp-editorial-engine
+<p align="center">
+  <img src="assets/hero-banner.png" alt="jp-editorial-engine — Japanese Long-Form Typesetting & Micro-Fitting Engine" width="100%">
+</p>
 
-**和文エディトリアル組版の「形態素改行制御 × 箱組み（右端揃え）× 1行単位の追い込み・突き出しフィッティング」を HTML → PDF パイプラインで再現する組版エンジン ＆ Agent Skill**
+<p align="center">
+  <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-1E1D1B?style=flat-square" alt="Agent Skill"></a>
+  <a href="scripts/word_segmenter.py"><img src="https://img.shields.io/badge/MORPHOLOGY-JANOME_POS_%2B_UAX%2314-16325C?style=flat-square" alt="Janome POS"></a>
+  <a href="scripts/audit_typesetting.py"><img src="https://img.shields.io/badge/BBOX_AUDIT-PYMUPDF_(FITZ)-B91C1C?style=flat-square" alt="PyMuPDF Audit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-57554F?style=flat-square" alt="MIT License"></a>
+</p>
 
-English summary: An Agent Skill (`SKILL.md` + PyMuPDF coordinate auditor + Pandoc/HTML helpers) that brings human Japanese editorial typesetting (*Hakogumi* rectangular justification, pinpoint compound-token protection, and imperceptible per-paragraph *oikomi/tsukidashi* micro-tracking) to Chromium/HTML-to-PDF documents.
-
----
-
-## 解決する課題（なぜ従来の HTML → PDF 組版は「右端ガタガタ」か「単語ブツ切り」の二択になるのか？）
-
-HTML / CSS や Markdown（Pandoc + Headless Chrome）で複数ページの日本語白書・提案書・レポートを組む際、従来のアプローチは以下の**二律背反の罠**に陥ります。
-
-1. **素のベタ組み（`word-break: normal`）の罠＝「語中ブツ切り」**  
-   右端は揃うものの、`安全確 / 保`、`誇り醸 / 成`、`お / 金`、`大 / 規模`、`不 / 足`、`大 / 型`、`トイ / レ` のように、**絶対に切ってはいけない最小単語のど真ん中**で行送りされてしまいます。
-2. **文節改行（`BudouX + word-break: keep-all`）の長文罠＝「行末大穴・字間スカスカ」**  
-   `BudouX` は複合語や助詞まで含めた長い文節（10〜15文字）を1塊にするため、左揃えでは行末に **4〜8文字分の大穴（ラグ）** が空き、`justify` と併用すると字間が異常に間延びします。
-3. **人間のエディトリアルデザイナーの解＝「形態素（最小語）境界 `<wbr>` × 箱組み × 1段落ごとの追い込み・突き出し」**  
-   - **複合語の語境界（`安全 / 確保`、`出店者 / 売上`、`大規模 / 催事`）では改行を許可**しつつ、**最小単語の内部（`確 / 保`、`お / 金`、`不 / 足`）では絶対に割らない**形態素 `<wbr>` 制御（Janome 品詞解析＋`\u2060` Word Joiner）。
-   - その上で `text-align: justify`（箱組み）をかけ、短行落ち（`WIDOW`）や字間開き（`STRETCH`）が出た段落・表セルだけを PyMuPDF 座標監査で特定し、`±0.006em〜0.022em` の不可視トラッキングで1行ずつフィッティングします。
-3. **Pandoc 固有の組版破壊**  
-   - ネストリストで `<li><p>...</p><ul>` が出力され、行送りが二重に開く。
-   - パイプ表で `<colgroup>` とインライン `style="text-align: left;"` が自動付与され、CSS の列幅設計と箱組み（`justify`）が無効化される。
-4. **ページごとの文字サイズ縮小による行送りドリフト**  
-   情報量の多いページだけ `.dense` 等で本文フォントサイズや `line-height` を縮めると、見開き・ページめくり時に強い違和感が生じます。
+<p align="center">
+  <b>語中分割ゼロの「形態素改行」と「箱組み（右端揃え）」を両立し、1行単位の追い込み・突き出しまで自動化する和文組版エンジン。</b><br>
+  <sub>Precision Japanese editorial typesetting (<i>Kumihan</i>, <i>Hakogumi</i> justification, and glyph-coordinate micro-fitting) for HTML/Markdown-to-PDF pipelines.</sub>
+</p>
 
 ---
 
-## アプローチ：人間のエディトリアルデザイナーの手順をコード化する
-
-```
-Markdown / HTML
-   │
-   ├─ 1. 1L 基準の固定比率ベースライングリッド（space-between による不自然な引き伸ばし禁止）
-   ├─ 2. 本文は scripts/word_segmenter.py（形態素 <wbr> ＋ \u2060）＋ word-break: keep-all ＋ text-align: justify
-   │     ※ BudouX + keep-all は見出し（h1〜h4）のみに限定
-   ├─ 3. 疎密差は構造で均一化（密ページの表注スリム化 .table-note ／ 4項目総括ページの 2×2 4象限グリッド化）
-   ├─ 4. Pandoc (--wrap=none) の <colgroup> / inline text-align 除去 ＋ table-layout: fixed 列幅設計
-   ▼
-PDF 出力 ──► scripts/audit_typesetting.py（PyMuPDF グリフ座標監査）
-   │            ・MID_WORD（最小単語内部の語中分割）
-   │            ・WIDOW（末尾短行落ち）
-   │            ・RAG（非最終行の右端欠け）
-   │            ・STRETCH（ジャスティファイ字間開き過ぎ）
-   │            ・PAGE_COUNT（厳格ページ数一致）
-   ▼
-検出箇所へ ±0.006em〜0.028em の微細トラッキング（追い込み / 突き出し）適用 ──► 全ページ CLEAN ＆ PNG 目視確認
-```
-
----
-
-## インストール（Agent Skill として導入）
-
-### Skills CLI（Claude Code / Antigravity / Codex / Cursor 対応）
+## Quick Install
 
 ```bash
 npx skills add ximanuki/jp-editorial-engine
 ```
 
-### 手動クローン
+<details>
+<summary><b>Manual Installation (Claude Code / Codex / Antigravity)</b></summary>
 
 ```bash
-# 共通スキルディレクトリ
 git clone https://github.com/ximanuki/jp-editorial-engine.git ~/.agents/skills/jp-editorial-engine
 
-# Claude Code / Codex 個別ディレクトリを使う場合
-ln -s ~/.agents/skills/jp-editorial-engine ~/.claude/skills/jp-editorial-engine
-ln -s ~/.agents/skills/jp-editorial-engine ~/.codex/skills/jp-editorial-engine
+# Optional symlinks for Claude Code & Codex skill loaders
+ln -sfn ~/.agents/skills/jp-editorial-engine ~/.claude/skills/jp-editorial-engine
+ln -sfn ~/.agents/skills/jp-editorial-engine ~/.codex/skills/jp-editorial-engine
+
+# Python runtime dependencies for morphological segmentation & PDF coordinate auditing
+pip install janome pymupdf budoux
 ```
+
+</details>
 
 ---
 
-## 同梱スクリプトの使い方
+## Why `jp-editorial-engine`? — The Japanese HTML-to-PDF Trilemma
 
-### 1. 組版座標監査 CLI（`scripts/audit_typesetting.py`）
+HTML / CSS（Pandoc + Headless Chromium）で複数ページの日本語白書・政策提言書・リサーチレポートを組む際、従来の手法では**「単語の分断」か「右端の崩壊」の二択**に陥ります。
 
-PyMuPDF（`fitz`）で PDF 内の全行バウンディングボックスを解析し、OpenType `"halt"`（約物半角詰め）による行分割アーティファクトを自動結合した上で、フィッティング候補行を検出します。
+<p align="center">
+  <img src="assets/specimen-comparison.png" alt="Comparison of raw beta-gumi, BudouX phrase wrapping, and jp-editorial-engine" width="100%">
+</p>
+
+| 組版方式 | 改行単位 | 右端の揃い（箱組み） | 長文冊子での挙動 |
+| :--- | :--- | :--- | :--- |
+| **A. 素のベタ組み**<br>`word-break: normal` | 任意の1文字境界 | 揃う | **× 語中分割が多発**：`安全確／保`・`お／金`・`大／規模`・`不／足` など最小単語の内部が無差別に切断される。 |
+| **B. 文節改行（スライド向け）**<br>`BudouX + keep-all` | 文節（10〜15文字） | 崩れる／間延び | **× 右端大穴・字間爆発**：長い文節が1塊になるため、左揃えでは4〜7文字の穴が空き、`justify` 時は字間が異常に開く。 |
+| **C. `jp-editorial-engine`**<br>`Janome <wbr> + keep-all + fit` | **最小語（2〜4文字）**<br>＋複合語境界のみ許可 | **美しい箱組み** | **✓ 両立完遂**：`安全／確保`・`大規模／催事` の語境界のみで折り返しつつ最小語内部を保護し、微細トラッキングで短行落ちも解消。 |
+
+---
+
+## Closed-Loop Architecture
+
+人間のエディトリアルデザイナーが InDesign 上で行う「版面設計 ➔ 禁則・語境界制御 ➔ ゲラ赤字入れ ➔ 1行単位の追い込み／突き出し」を、4段階の閉ループとして実装しています。
+
+<p align="center">
+  <img src="assets/architecture-flow.png" alt="4-Stage Closed-Loop Typesetting Architecture" width="100%">
+</p>
+
+---
+
+## Usage
+
+### 1. 5-Point PDF Coordinate Auditor (`scripts/audit_typesetting.py`)
+
+PyMuPDF（`fitz`）で出力 PDF の実グリフ座標（`x0, y0, x1, y1`）を走査し、OpenType `"halt"`（約物半角詰め）による行分割アーティファクトを自動結合した上で、5種類の組版欠陥を検出します。
 
 ```bash
-pip install pymupdf
+# 全10ページ厳守 ＋ 6文字以下の短行落ち・語中分割・右端欠け・字間開きを検査
+python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --min-last 6
 
-# 10ページ厳守 ＋ 6文字以下の短行落ち・右端欠け・字間開き・単位割れを検査
-python3 scripts/audit_typesetting.py path/to/document.pdf --expected-pages 10 --min-last 6
-
-# CI / エージェント連携向け JSON 出力（課題ありの場合は exit code 1）
-python3 scripts/audit_typesetting.py path/to/document.pdf --json
+# CI / 自律エージェントループ向け JSON 出力（欠陥残存時は exit code 1、完遂時は 0）
+python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --json
 ```
 
-**出力例（修正前 → 修正後）：**
+| 監査コード | 検出対象 | 判定ロジック |
+| :--- | :--- | :--- |
+| **`MID_WORD`** | 最小単語内部の語中分割 | 行末と次行頭を結合し Janome 最小語境界と照合（例：`安全確 / 保`、`99.2％ / という` を検出） |
+| **`WIDOW`** | 段落・表セル末尾の短行落ち | 最終行の実文字数（句読点・括弧除く）が閾値以下（例：`...寄せられて / おります。`） |
+| **`RAG`** | 非最終行の右端欠け | 広幅カラム（`> 140pt`）の非最終行が右端基準線より `> 6.5pt` 手前で途切れている行 |
+| **`STRETCH`** | ジャスティファイ字間開き過ぎ | 実描画幅が自然文字幅合計より `+1.35pt/字` 以上間延びしている行 |
+| **`PAGE_COUNT`** | ページ溢れ・白紙ページ混入 | `--expected-pages` 指定値との不一致 |
 
 ```text
-Page 4 (2 items):
-  [WIDOW/1文字落ち] y=185.8: ...へと発展させるために提言しま / 'す。'
-  [WIDOW/2文字落ち] y=419.0: ...固定ファン層の定着を / '実証'
-```
-↓ `.fit-tight-1`（`-0.008em` 追い込み）と表列幅比率の調整後：
-```text
-Page 4: CLEAN (0 issues)
+# Before micro-fitting (exit code 1)
+Page 6 (3 items):
+  [MID_WORD] y=258.3: '再訪意向99.2％' / 'という実証済みの基盤' -> 語中分割: 99.2％ / という
+  [STRETCH/字間開き +1.54pt/字] L2/5 y=271.7: 来場者を中心市街地・駅周辺・温泉地へと...
+  [WIDOW/4文字落ち] y=488.4: ...良かった」と実感できる賑わいを / '育みます。'
+
+# After word_segmenter UAX#14 joiner + .fit-tight-4 (exit code 0)
+Page 6: CLEAN (0 issues)
 === Total detected fitting candidates: 0 ===
 ```
 
-### 2. Pandoc / HTML 組版ヘルパー（`scripts/fitting_helpers.py`）
+### 2. Morphological Segmentation & Pandoc Helpers (`scripts/`)
 
 ```python
+import subprocess
+from scripts.word_segmenter import segment_html_for_typesetting
 from scripts.fitting_helpers import (
     sanitize_pandoc_tables,
     apply_micro_fitting,
-    apply_editorial_nowrap,
     apply_heading_budoux,
 )
 
-html = sanitize_pandoc_tables(raw_pandoc_html)
+# 1. Always pass --wrap=none so Pandoc never injects 72-col newlines inside Japanese text
+raw_html = subprocess.run(
+    ["pandoc", "-f", "markdown", "-t", "html", "--wrap=none"],
+    input=markdown_src, text=True, capture_output=True, check=True
+).stdout
+
+# 2. Strip Pandoc auto <colgroup> and inline style="text-align: left;"
+html = sanitize_pandoc_tables(raw_html)
+
+# 3. Apply per-paragraph / per-cell micro-tracking (Oikomi / Tsukidashi)
 html = apply_micro_fitting(html, [
-    ("持続的な観光・経済振興へと発展させるために提言します。", "fit-tight-1"),
-    ("双方を支える重要な基盤強化につながります。", "fit-loose-1"),
+    ("経済波及を広げる好循環の創出が期待されます。", "fit-tight-4"),  # -0.022em (追い込み)
+    ("広域観光動線への組込みを図ります。", "fit-loose-1"),            # +0.020em (突き出し)
 ])
-html = apply_editorial_nowrap(html)   # 数値+単位・日付・敬語末尾のみピンポイント保護（<svg>内は自動スキップ）
-html = apply_heading_budoux(html)     # 見出し h1〜h4 のみ文節保護
+
+# 4. Insert morphological <wbr> + UAX#14 \u2060 Word Joiners (skips <svg> and .nowrap)
+html = segment_html_for_typesetting(html, extra_protected=["地域ブランド名"])
+
+# 5. Phrase-wrap display headings (h1-h4) only
+html = apply_heading_budoux(html)
 ```
 
 ---
 
-## ファイル構成
+## Core Design System Principles (`SKILL.md`)
 
-- [`SKILL.md`](SKILL.md) — エージェント向け組版・形態素改行・固定比率余白・追い込み／突き出し設計ルール一式
-- [`scripts/word_segmenter.py`](scripts/word_segmenter.py) — Janome 品詞解析＋UAX#14 `\u2060` 保護による最小語境界 `<wbr>` エンジン
-- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py) — PyMuPDF ベースの組版座標監査 CLI（`MID_WORD` / `WIDOW` / `RAG` / `STRETCH` / `PAGE_COUNT`）
-- [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py) — Pandoc / HTML 前処理・ピンポイント `nowrap`・マイクロトラッキング注入ヘルパー
-- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css) — A4 エディトリアル箱組み・1L 固定比率ベースライングリッド・4象限グリッド CSS テンプレート
+1. **`1L` 基準の固定比率余白スケール（`justify-content: space-between` の禁止）**  
+   複数ページ文書でセクション間に可変 `space-between` をかけると、密な塊とポカンと空いた穴が混在する「島浮き」が起きます。本文 `8.65pt / 15.6pt（1L）` を単一基準とし、見出し近接比（`上 : 下 ≒ 2.1 : 1`）・段落間・箇条書き間をすべて固定比率で統一します。
+2. **構造による紙面密度（グレーバリュー）の均一化**  
+   ページごとの情報量差は、文字サイズ縮小や余白の引き伸ばしではなく構造で吸収します。最密ページの表注は `.table-note`（`7.45pt / 12.0pt`）へ整理し、情報量が少ない4項目総括ページは `01〜04` の明朝インデックス付き **2列×2段（4象限）エディトリアル・グリッド（`.effect-grid-2x2`）** へ展開します。
+3. **Unicode UAX #14 の抜け穴封じ（`\u2060` Word Joiner）**  
+   `word-break: keep-all` 下でも、閉じ括弧 `）」』】` やパーセント記号 `％`（Postfix Numeric）の直後はブラウザが勝手に改行を許可します。`word_segmenter.py` はトークン内部へ `\u2060` を自動挿入し、`99.2％／という` や `」／は、` の分断を完全に防ぎます。
+4. **Pandoc の3大組版トラップ解除**  
+   `--wrap=none` による72桁改行防止、`li > p { margin: 0 !important; }` によるネストリスト二重マージン解除、`<colgroup>` 除去＋`table-layout: fixed` による列幅・箱組み制御を標準化しています。
+5. **不可視域（`-0.028em` 〜 `+0.044em`）のマイクロトラッキング**  
+   人間の視覚で字間変化と気づかれない DTP 標準レンジ内で、段落・セル単位の追い込み（`.fit-tight-1..5`）と突き出し（`.fit-loose-1..3`）を行います。
 
 ---
 
+## Ecosystem & Scope
+
+| 用途・媒体 | 推奨ツール / スキル |
+| :--- | :--- |
+| **1〜3行のスライド見出し・SNS図解カード** | `BudouX` + `word-break: keep-all` + `text-align: left`（文節ラグ組） |
+| **A4/B5 横書き複数ページ白書・提案書・レポート（HTML → PDF）** | **`jp-editorial-engine`**（本リポジトリ） |
+| **縦書き・ルビ・学術組版・本格書籍組版** | [`minitype`](https://typeset.jp/)（TypeScript ヘッドレス組版エンジン） |
+
+---
+
+## Repository Structure
+
+```text
+jp-editorial-engine/
+├── SKILL.md                       # Agent instructions, 5 structural rules & decision matrix
+├── scripts/
+│   ├── word_segmenter.py          # Janome POS morphological <wbr> + UAX#14 \u2060 engine
+│   ├── audit_typesetting.py       # PyMuPDF 5-point coordinate bbox auditor CLI
+│   └── fitting_helpers.py         # Pandoc table sanitizer, .nowrap & micro-tracking helpers
+└── assets/
+    ├── editorial-hakogumi.css     # Reference A4 print stylesheet (1L rhythm & 2x2 grid)
+    ├── hero-banner.png            # Key visual specimen plate
+    ├── specimen-comparison.png    # 3-way typesetting comparison plate
+    └── architecture-flow.png      # 4-stage pipeline diagram
+```
+
 ## License
 
-MIT License
+[MIT License](LICENSE) &copy; [@ximanuki](https://github.com/ximanuki)
