@@ -177,10 +177,39 @@ def protect_internal_breaks(token: str) -> str:
     return core + trail
 
 
-def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] = ()) -> str:
+WAO_TOKEN_RE = re.compile(
+    r"([A-Z]{2,}(?:[0-9.\-]*[A-Z0-9])?|[A-Za-z][A-Za-z0-9.+#\-_]*(?:\s+[A-Za-z][A-Za-z0-9.+#\-_]*)*)"
+)
+
+
+def isolate_wao_tokens_html(segment_str: str) -> str:
+    """Wrap inline ALL CAPS (.ed-caps) and mixed/lowercase Latin (.ed-latin) while skipping HTML entities."""
+    chunks = re.split(r"(&[A-Za-z0-9#]+;)", segment_str)
+    out = []
+    for ch in chunks:
+        if ch.startswith("&") and ch.endswith(";"):
+            out.append(ch)
+            continue
+
+        def _wrap(m):
+            tok = m.group(0)
+            if re.match(r"^[A-Z]{2,}", tok):
+                return f'<span class="ed-caps">{tok}</span>'
+            if re.search(r"[a-z]", tok):
+                return f'<span class="ed-latin">{tok}</span>'
+            return tok
+
+        out.append(WAO_TOKEN_RE.sub(_wrap, ch))
+    return "".join(out)
+
+
+def segment_html_for_typesetting(
+    html_str: str, extra_protected: Iterable[str] = (), wao_isolate: bool = True
+) -> str:
     """
     Insert <wbr> strictly at valid morphological word boundaries across HTML text nodes
-    (preserving <svg>, <pre>, <code>, <style>, <script> blocks and .nowrap / .prop-badge spans untouched).
+    (preserving <svg>, <pre>, <code>, <style>, <script> blocks and .nowrap / .prop-badge spans untouched),
+    and optionally isolate inline Latin (.ed-latin) & ALL CAPS (.ed-caps) tokens for Wao-konshoku harmony.
     Pair with CSS `word-break: keep-all; text-align: justify;`.
     """
     stashed_blocks = []
@@ -201,9 +230,12 @@ def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] =
     out = []
     for idx, part in enumerate(parts):
         if part.startswith("<"):
-            if 'class="nowrap"' in part or 'class="prop-badge"' in part:
+            if re.match(r"^<span\b", part, flags=re.IGNORECASE) and (
+                skip_depth > 0
+                or re.search(r'class=["\'][^"\']*\b(?:nowrap|ed-nowrap|prop-badge|ed-optical)\b', part)
+            ):
                 skip_depth += 1
-            elif part == "</span>" and skip_depth > 0:
+            elif re.match(r"^</span>", part, flags=re.IGNORECASE) and skip_depth > 0:
                 skip_depth -= 1
             out.append(part)
         else:
@@ -215,16 +247,19 @@ def segment_html_for_typesetting(html_str: str, extra_protected: Iterable[str] =
             if not body:
                 out.append(part)
                 continue
-            words = segment_japanese_words(body, extra_protected=extra_protected)
+            from html import escape as _html_esc, unescape as _html_unesc
+
+            raw_body = _html_unesc(body)
+            words = segment_japanese_words(raw_body, extra_protected=extra_protected)
             buf = []
             for w in words:
                 if w.isspace():
                     buf.append(w)
                 else:
-                    sw = protect_internal_breaks(w)
+                    sw = _html_esc(protect_internal_breaks(w), quote=False)
                     if buf and not buf[-1].isspace():
                         buf.append("<wbr>")
-                    buf.append(sw)
+                    buf.append(isolate_wao_tokens_html(sw) if wao_isolate else sw)
             joined = "".join(buf)
             if idx >= 2 and parts[idx - 1].startswith("</") and re.match(
                 r"^[はがをにでとのへやも、。）」』】]", body

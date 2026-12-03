@@ -95,9 +95,142 @@ def apply_heading_budoux(html_str: str, parser=None) -> str:
             return html_str
 
     def _tr(m):
+        if 'class="ed-optical"' in m.group(0):
+            return m.group(0)
         return parser.translate_html_string(m.group(0))
 
     return re.sub(r"<h[1-4][^>]*>.*?</h[1-4]>", _tr, html_str, flags=re.DOTALL)
+
+
+_SMALL_KANA_PY = set("ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ")
+_OPEN_BOTH_PY = set("いりこにへノハト")
+_OPEN_L_PY = set("くしつてとらるろわをんスフマムヤユヨラリルレロワヲン")
+_OPEN_R_PY = set("くしつてとへらりるれろイクトヒフヘホリルレ")
+
+
+def _py_glyph_profile(ch: str):
+    cp = ord(ch)
+    if ch in _SMALL_KANA_PY:
+        return ("small_kana", 0.25, 0.23, 0.35)
+    if ch in ("ー", "〜", "—"):
+        return ("chouon", 0.14, 0.14, 0.34)
+    if 0x3041 <= cp <= 0x3096:
+        l_edge = 0.21 if ch in _OPEN_BOTH_PY else (0.19 if ch in _OPEN_L_PY else 0.13)
+        r_edge = 0.21 if ch in _OPEN_BOTH_PY else (0.20 if ch in _OPEN_R_PY else 0.13)
+        if ch in "まもむめぬねあおうわ":
+            l_edge, r_edge = 0.11, 0.12
+        return ("hiragana", l_edge, r_edge, 0.54)
+    if 0x30A1 <= cp <= 0x30FA:
+        l_edge = 0.22 if ch in _OPEN_BOTH_PY else (0.20 if ch in _OPEN_L_PY else 0.15)
+        r_edge = 0.22 if ch in _OPEN_BOTH_PY else (0.21 if ch in _OPEN_R_PY else 0.15)
+        return ("katakana", l_edge, r_edge, 0.50)
+    if 0x4E00 <= cp <= 0x9FFF or ch == "々":
+        if ch in "一二三七十厂刀力":
+            return ("kanji", 0.12, 0.12, 0.45)
+        return ("kanji", 0.06, 0.06, 0.88)
+    if 0x41 <= cp <= 0x5A:
+        return ("latin_upper", 0.10, 0.10, 0.68)
+    if 0x61 <= cp <= 0x7A:
+        return ("latin_lower", 0.08, 0.08, 0.64)
+    return ("other", 0.09, 0.09, 0.65)
+
+
+def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = ()) -> str:
+    """
+    Apply 3-character sliding-window optical kerning + Wao `.ed-latin` / `.ed-caps` isolation
+    + semantic `<wbr>` boundaries to plain-text `<h1>` and `<h2>` headings for PDF parity (v2.0).
+    """
+    from html import escape as _esc, unescape as _unesc
+    from scripts.word_segmenter import segment_japanese_words
+
+    def _transform_heading(m):
+        tag, attrs, inner = m.group(1), m.group(2) or "", m.group(3)
+        if "<" in inner:
+            return m.group(0)
+        text = _unesc(inner).strip()
+        if not text or not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", text):
+            return m.group(0)
+
+        word_segs = segment_japanese_words(text, extra_protected=extra_protected)
+        wbr_indices = set()
+        acc = 0
+        for w in word_segs[:-1]:
+            acc += len(w)
+            wbr_indices.add(acc)
+
+        chars = list(text)
+        profs = [_py_glyph_profile(c) for c in chars]
+        n_pairs = len(chars) - 1
+        raw_k = [0.0] * max(0, n_pairs)
+        size_adj = -0.008 if tag.lower() == "h1" else -0.004
+
+        for i in range(n_pairs):
+            k1, l1, r1, m1 = profs[i]
+            k2, l2, r2, m2 = profs[i + 1]
+            if k1 == "latin_lower" and k2 == "latin_lower":
+                raw_k[i] = 0.0
+                continue
+            if k1 == "latin_upper" and k2 == "latin_upper":
+                raw_k[i] = 0.042
+                continue
+            if (k1 in ("kanji", "hiragana", "katakana", "small_kana", "chouon")) != (
+                k2 in ("kanji", "hiragana", "katakana", "small_kana", "chouon")
+            ):
+                raw_k[i] = 0.0
+                continue
+            if k1 in ("kanji", "hiragana", "katakana", "small_kana", "chouon"):
+                perceived = r1 + l2
+                personal = ((m1 + m2) * 0.5 - 0.68) * 0.045
+                delta = (0.145 - perceived) * 0.58 + personal + size_adj
+                if chars[i] == chars[i + 1] and delta < -0.045:
+                    delta = -0.045
+                raw_k[i] = round(max(-0.14, min(0.10, delta)), 4)
+
+        # 3-char sliding-window equilibration
+        bal = list(raw_k)
+        for _ in range(2):
+            nxt = list(bal)
+            for i in range(1, n_pairs):
+                if all(
+                    profs[j][0] in ("kanji", "hiragana", "katakana", "small_kana", "chouon")
+                    for j in (i - 1, i, i + 1)
+                ):
+                    eff_l = profs[i - 1][2] + profs[i][1] + bal[i - 1]
+                    eff_r = profs[i][2] + profs[i + 1][1] + bal[i]
+                    diff = eff_r - eff_l
+                    nxt[i - 1] = round(max(-0.14, min(0.10, nxt[i - 1] + diff * 0.22)), 4)
+                    nxt[i] = round(max(-0.14, min(0.10, nxt[i] - diff * 0.22)), 4)
+            bal = nxt
+
+        pieces = []
+        idx = 0
+        while idx < len(chars):
+            if idx in wbr_indices:
+                pieces.append("<wbr>")
+            if re.match(r"[A-Za-z]", chars[idx]):
+                j = idx + 1
+                while j < len(chars) and j not in wbr_indices and re.match(r"[A-Za-z0-9.+#\-_']", chars[j]):
+                    j += 1
+                run_txt = "".join(chars[idx:j])
+                if re.search(r"[a-z]", run_txt):
+                    pieces.append(f'<span class="ed-latin">{_esc(run_txt)}</span>')
+                    idx = j
+                    continue
+                if len(re.findall(r"[A-Z]", run_txt)) >= 2:
+                    pieces.append(f'<span class="ed-caps">{_esc(run_txt)}</span>')
+                    idx = j
+                    continue
+            tr = bal[idx] if idx < n_pairs else 0.0
+            esc_c = _esc(chars[idx])
+            if abs(tr) >= 0.008:
+                pieces.append(f'<span style="letter-spacing:{tr}em">{esc_c}</span>')
+            else:
+                pieces.append(esc_c)
+            idx += 1
+
+        return f'<{tag}{attrs}><span class="ed-optical">{"".join(pieces)}</span></{tag}>'
+
+    return re.sub(r"<(h[12])(\s[^>]*)?>(.*?)</\1>", _transform_heading, html_str, flags=re.DOTALL | re.IGNORECASE)
 
 
 def apply_micro_fitting(html_str: str, rules: Iterable[Tuple[str, str]]) -> str:

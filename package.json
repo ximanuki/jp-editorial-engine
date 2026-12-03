@@ -1,7 +1,7 @@
 {
   "name": "jp-editorial-engine",
-  "version": "1.1.0",
-  "description": "Japanese editorial typesetting engine for Web (Next.js / Astro / React) and PDF (Pandoc + Chromium + PyMuPDF)",
+  "version": "2.0.0",
+  "description": "Full-spectrum Japanese editorial typesetting & optical letter-spacing engine for Web (Next.js / Astro / React) and PDF (Pandoc + Chromium + PyMuPDF)",
   "license": "MIT",
   "author": "ximanuki",
   "repository": {
@@ -9,6 +9,11 @@
     "url": "https://github.com/ximanuki/jp-editorial-engine.git"
   },
   "type": "module",
+  "bin": {
+    "jp-editorial-audit-web": "./scripts/audit_web.mjs",
+    "jp-editorial-calibrate": "./scripts/calibrate_fonts.mjs",
+    "jp-editorial-proof": "./scripts/audit_spacing.mjs"
+  },
   "sideEffects": [
     "**/*.css"
   ],
@@ -20,6 +25,14 @@
     "./web": {
       "types": "./web/editorial.d.ts",
       "default": "./web/editorial.mjs"
+    },
+    "./optical": {
+      "types": "./web/optical-kerning.d.ts",
+      "default": "./web/optical-kerning.mjs"
+    },
+    "./wao": {
+      "types": "./web/wao-calibrate.d.ts",
+      "default": "./web/wao-calibrate.mjs"
     },
     "./react": {
       "types": "./web/react.d.ts",

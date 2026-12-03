@@ -166,8 +166,8 @@ def audit_pdf(
             for ln in r:
                 if merged_lines and abs(ln["y0"] - merged_lines[-1]["y0"]) < 2.4:
                     prev = merged_lines[-1]
-                    adjacent_x = -16.0 <= (ln["x0"] - prev["x1"]) <= 4.0
-                    same_sz = abs(ln["size"] - prev["size"]) < 1.0
+                    adjacent_x = -16.0 <= (ln["x0"] - prev["x1"]) <= max(6.0, prev["size"] * 0.65)
+                    same_sz = abs(ln["size"] - prev["size"]) < max(1.3, prev["size"] * 0.18)
                     if adjacent_x and same_sz:
                         prev["x1"] = max(prev["x1"], ln["x1"])
                         prev["y0"] = min(prev["y0"], ln["y0"])

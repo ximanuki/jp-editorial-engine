@@ -1,13 +1,58 @@
 /* ==========================================================================
-   editorial-web.css
-   Responsive Japanese Editorial Stylesheet for Next.js / Astro / React / Web
+   editorial-web.css (v2.0)
+   Full-Spectrum Japanese Editorial Stylesheet for Next.js / Astro / React
+   - Chapters 1–5: Optical kerning, kana/kanji balance, vertical-rl + tcy
+   - Chapter 3:    Size curve, weight protection, dark-mode irradiation, tone
+   - Chapter 4 & 6: Wao-konshoku scale/baseline/word-space & lowercase lock
    ========================================================================== */
 
-/* 1. Prose Paragraphs, Lists & Table Cells (.ed-prose)
-   - Mobile (< 640px): Ragged-right (`text-align: left`) + morphological `<wbr>`
-     prevents mid-word cuts WITHOUT stretching narrow 18-char mobile lines.
-   - Tablet / Desktop (>= 640px): Flush rectangular Hakogumi (`text-align: justify`)
-     once column measure is wide enough (>= ~28em) for smooth inter-character spacing. */
+:root {
+  /* Auto-calibratable Wao-konshoku variables (set via `calibrate_fonts.mjs` or `autoCalibrateWao()`) */
+  --ed-latin-scale: 1;
+  --ed-latin-shift: 0em;
+  --ed-latin-word-space: 0em;
+  --ed-latin-tracking: 0em;
+  --ed-caps-scale: 0.96;
+  --ed-caps-tracking: 0.045em;
+
+  /* Chapter 3 Contextual offsets */
+  --ed-tone-offset: 0em;
+  --ed-irradiation-offset: 0em;
+}
+
+/* Chapter 3-8: Dark-Mode / Inverted Text Irradiation Compensation
+   White glyphs on dark backgrounds bloom optically on human retinas -> open slightly */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ed-irradiation-offset: 0.016em;
+  }
+}
+
+.dark,
+[data-theme="dark"],
+.ed-on-dark {
+  --ed-irradiation-offset: 0.018em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.light,
+[data-theme="light"] {
+  --ed-irradiation-offset: 0em;
+}
+
+/* Chapter 3-10: Mood / Tone Control (`data-ed-tone="tight" | "neutral" | "airy"`) */
+[data-ed-tone="tight"] {
+  --ed-tone-offset: -0.016em;
+}
+[data-ed-tone="neutral"] {
+  --ed-tone-offset: 0em;
+}
+[data-ed-tone="airy"] {
+  --ed-tone-offset: 0.032em;
+}
+
+/* 1. Tier 3 Prose Paragraphs, Lists & Table Cells (.ed-prose) */
 .ed-prose,
 .ed-container p,
 .ed-container li,
@@ -20,6 +65,7 @@
   font-kerning: normal;
   font-feature-settings: "halt" 1;
   text-autospace: normal;
+  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
   text-align: left;
   text-wrap: pretty;
 }
@@ -35,18 +81,20 @@
   }
 }
 
-/* Force ragged-right even on desktop (e.g. narrow 3-column feature cards or sidebars) */
-.ed-prose-left {
-  text-align: left !important;
+/* 2. Tier 2 Lead Copy (.ed-lead) */
+.ed-lead {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  line-break: strict;
+  font-kerning: normal;
+  font-feature-settings: "palt" 1, "kern" 1;
+  text-autospace: normal;
+  letter-spacing: calc(0.015em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
+  text-align: left;
+  text-wrap: pretty;
 }
 
-/* Force flush Hakogumi even on mobile when measure is known to be wide enough */
-.ed-prose-justify {
-  text-align: justify !important;
-  text-justify: inter-ideograph;
-}
-
-/* 2. Display & Section Headings (.ed-heading) */
+/* 3. Tier 1 Display & Section Headings (.ed-heading) */
 .ed-heading,
 .ed-container h1,
 .ed-container h2,
@@ -60,18 +108,86 @@
   font-kerning: normal;
   font-feature-settings: "palt" 1, "kern" 1;
   text-autospace: normal;
+  letter-spacing: calc(var(--ed-tone-offset) + var(--ed-irradiation-offset));
   text-align: left;
   text-wrap: balance;
 }
 
-/* 3. Prevent Synthetic Browser Oblique Shearing on Japanese `<em>` */
+/* Reset container tracking inside 1-char optical heading spans (per-char tracking already includes tone & irradiation) */
+.ed-optical {
+  letter-spacing: 0em;
+}
+
+/* 4. Chapter 4 & Chapter 6: Wao-Konshoku Inline Isolation
+   CRITICAL (Ch 6-5): Lock `.ed-latin` lowercase to `0em` + `common-ligatures` so Japanese
+   tracking (`--ed-tone-offset` / prose letter-spacing) NEVER decomposes English words! */
+.ed-latin,
+.ed-latin-ch {
+  font-size: calc(1em * var(--ed-latin-scale, 1));
+  vertical-align: var(--ed-latin-shift, 0em);
+  letter-spacing: var(--ed-latin-tracking, 0em) !important;
+  word-spacing: var(--ed-latin-word-space, 0em);
+  font-variant-ligatures: common-ligatures contextual;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+/* Chapter 4-1: ALL CAPS optical breathing room & slight cap-height moderation.
+   Cancel trailing letter-spacing on the last cap via negative margin-right so `生成AIの時代` stays symmetrically centered! */
+.ed-caps {
+  font-size: calc(1em * var(--ed-caps-scale, 0.96));
+  vertical-align: var(--ed-latin-shift, 0em);
+  letter-spacing: calc(var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)) !important;
+  margin-right: calc(-1 * (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)));
+  font-feature-settings: "kern" 1, "cpsp" 1;
+}
+
+/* Pair-kerned ALL CAPS inside `<EditorialHeading optical>` (uses per-pair `HI` vs `VA` kerning instead of uniform tracking) */
+.ed-caps-optical {
+  font-size: calc(1em * var(--ed-caps-scale, 0.96));
+  vertical-align: var(--ed-latin-shift, 0em);
+  letter-spacing: 0em;
+  font-feature-settings: "kern" 1, "cpsp" 1;
+}
+
+/* Fallback CJK<->Latin 1/8em cushion ONLY on browsers lacking CSS `text-autospace: normal` */
+@supports not (text-autospace: normal) {
+  .ed-latin,
+  .ed-caps {
+    margin-inline: 0.08em;
+  }
+}
+
+/* 5. Chapter 5-2 & 5-11: Vertical Writing (`vertical-rl`) & Tatechuyoko (`縦中横`) */
+.ed-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-feature-settings: "vert" 1, "vkna" 1;
+  text-align: left !important;
+}
+
+.ed-tcy {
+  text-combine-upright: all;
+  -webkit-text-combine: horizontal;
+  letter-spacing: 0em !important;
+}
+
+/* 6. Utilities */
+.ed-prose-left {
+  text-align: left !important;
+}
+
+.ed-prose-justify {
+  text-align: justify !important;
+  text-justify: inter-ideograph;
+}
+
 .ed-prose em,
+.ed-lead em,
 .ed-heading em,
 .ed-container em {
   font-style: normal;
 }
 
-/* 4. Explicit Non-Breaking Span Utility */
 .ed-nowrap,
 .nowrap {
   white-space: nowrap;

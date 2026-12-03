@@ -13,6 +13,25 @@
 
 export const WORD_JOINER = "\u2060";
 
+export {
+  classifyChar,
+  getGlyphOpticalProfile,
+  computeContextualTrackingOffset,
+  solveOpticalKerning,
+  measureCanvasOpticalKerning,
+  isCursiveFontFamily,
+  groupOpticalRuns,
+} from "./optical-kerning.mjs";
+
+export {
+  computeWaoHarmonyFromMetrics,
+  probeFontPairOnCanvas,
+  autoCalibrateWao,
+  formatCalibratedCss,
+} from "./wao-calibrate.mjs";
+
+import { solveOpticalKerning, groupOpticalRuns } from "./optical-kerning.mjs";
+
 const _SEGMENTER =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
     ? new Intl.Segmenter("ja", { granularity: "word" })
@@ -143,8 +162,8 @@ export function segmentJapaneseWords(text, options = {}) {
         continue;
       }
       if (
-        /[0-9A-Za-z.,:=\-]$/.test(ps) &&
-        /^[0-9A-Za-z.,:=\-%％万円億兆人名件店舗社回年ヶカ月日車線倍割歳号丁目番地]+$/.test(surf)
+        /[0-9A-Za-z.,:=\-&]$/.test(ps) &&
+        /^[0-9A-Za-z.,:=\-&%％万円億兆人名件店舗社回年ヶカ月日車線倍割歳号丁目番地]+$/.test(surf)
       ) {
         prev.s += surf;
         prev.wordLike = true;
@@ -297,9 +316,9 @@ export function formatEditorialHtml(htmlStr, options = {}) {
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
     if (part.startsWith("<")) {
-      if (/class=["'][^"']*\b(?:nowrap|ed-nowrap|prop-badge)\b/.test(part)) {
+      if (/^<span\b/i.test(part) && (skipDepth > 0 || /class=["'][^"']*\b(?:nowrap|ed-nowrap|prop-badge|ed-optical)\b/.test(part))) {
         skipDepth++;
-      } else if (part === "</span>" && skipDepth > 0) {
+      } else if (/^<\/span>/i.test(part) && skipDepth > 0) {
         skipDepth--;
       }
       out.push(part);
@@ -316,7 +335,10 @@ export function formatEditorialHtml(htmlStr, options = {}) {
         out.push(part);
         continue;
       }
-      const segs = toEditorialSegments(body, options);
+      const unescapedBody = unescapeHtmlEntities(body);
+      const segs = toEditorialSegments(unescapedBody, options);
+      const useWao = options.waoIsolate !== false;
+      const dir = options.direction || "horizontal";
       const buf = [];
       for (const seg of segs) {
         if (/^\s+$/.test(seg)) {
@@ -325,7 +347,8 @@ export function formatEditorialHtml(htmlStr, options = {}) {
           if (buf.length > 0 && !/^\s+$/.test(buf[buf.length - 1])) {
             buf.push("<wbr>");
           }
-          buf.push(seg);
+          const safeSeg = escapeHtml(seg);
+          buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir }) : safeSeg);
         }
       }
       let joined = buf.join("");
@@ -341,4 +364,148 @@ export function formatEditorialHtml(htmlStr, options = {}) {
     res = res.replace(`<x-ed-stash-${i}/>`, stashed[i]);
   }
   return res;
+}
+
+function unescapeHtmlEntities(s) {
+  return String(s)
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, "\u00a0")
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// Wrap inline ALL CAPS (2+ uppercase letters) and mixed/lowercase Latin words for Ch 4 & Ch 6 isolation,
+// plus 2-to-3 char digits/acronyms in `.ed-tcy` when `direction === "vertical"` (Ch 5-11).
+const WAO_TOKEN_RE = /([A-Z]{2,}(?:[0-9.\-]*[A-Z0-9])?|[A-Za-z][A-Za-z0-9.+#\-_]*(?:\s+[A-Za-z][A-Za-z0-9.+#\-_]*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+
+export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal" } = {}) {
+  // Split out HTML entities (&amp;, &#123;, etc.) first so entity names are never wrapped!
+  return htmlSafeSegment
+    .split(/(&[A-Za-z0-9#]+;)/g)
+    .map((chunk) => {
+      if (chunk.startsWith("&") && chunk.endsWith(";")) return chunk;
+      return chunk.replace(WAO_TOKEN_RE, (m) => {
+        if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(m)) {
+          return `<span class="ed-tcy">${m}</span>`;
+        }
+        if (/^[A-Z]{2,}/.test(m)) {
+          return `<span class="ed-caps">${m}</span>`;
+        }
+        if (/[a-z]/.test(m)) {
+          return `<span class="ed-latin">${m}</span>`;
+        }
+        return m;
+      });
+    })
+    .join("");
+}
+
+/**
+ * Tier 1 (Display / Headline): Full 1-character 3-char optical kerning HTML with screen-reader
+ * protection (`aria-label` + `aria-hidden="true"`), Wao isolation, and optional vertical `tcy`.
+ */
+export function formatOpticalHeadingHtml(text, options = {}) {
+  if (!text) return "";
+  const {
+    direction = "horizontal",
+    fontSizePx = 32,
+    fontWeight = 600,
+    darkMode = false,
+    tone = "neutral",
+    fontFamily = "",
+    protect = [],
+    minTailChars = 5,
+  } = options;
+
+  // Segment into phrase/word groups first so `<wbr>` only lands at valid semantic boundaries!
+  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
+  const nodes = solveOpticalKerning(text, {
+    direction,
+    fontSizePx,
+    fontWeight,
+    darkMode,
+    tone,
+    fontFamily,
+  });
+
+  // Compute character index boundaries where `<wbr>` is permitted
+  const wbrIndices = new Set();
+  let charAcc = 0;
+  for (let w = 0; w < wordSegs.length - 1; w++) {
+    charAcc += Array.from(wordSegs[w]).length;
+    wbrIndices.add(charAcc);
+  }
+
+  const runs = groupOpticalRuns(nodes, wbrIndices, { direction });
+  const pieces = runs.map((r) => {
+    if (r.type === "wbr") return "<wbr>";
+    if (r.type === "tcy") return `<span class="ed-tcy">${escapeHtml(r.text)}</span>`;
+    if (r.type === "latin") return `<span class="ed-latin">${escapeHtml(r.text)}</span>`;
+    if (r.type === "caps") {
+      const inner = r.chars
+        .map((c) =>
+          c.trackingEm !== 0
+            ? `<span style="letter-spacing:${c.trackingEm}em">${escapeHtml(c.char)}</span>`
+            : escapeHtml(c.char)
+        )
+        .join("");
+      return `<span class="ed-caps-optical">${inner}</span>`;
+    }
+    const esc = escapeHtml(r.char);
+    return r.trackingEm !== 0 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
+  });
+
+  return `<span class="ed-optical" role="text" aria-label="${escapeHtml(text)}"><span aria-hidden="true">${pieces.join("")}</span></span>`;
+}
+
+/**
+ * Tier 2 (Lead Copy): Selective pair-kerning on sparse kana/small-kana unevenness + Wao isolation
+ * + morphological `<wbr>` (keeps DOM lightweight while eliminating kana whitespace holes).
+ */
+export function formatEditorialLeadHtml(text, options = {}) {
+  if (!text) return "";
+  const { direction = "horizontal", protect = [], minTailChars = 5 } = options;
+  const words = toEditorialSegments(text, { protect, minTailChars });
+  const renderedWords = words.map((word) => {
+    if (/^\s+$/.test(word)) return word;
+    const cleanWord = word.replace(/\u2060/g, "");
+    const kerned = solveOpticalKerning(cleanWord, { ...options, fontSizePx: options.fontSizePx || 19 });
+    const hasSignificantKanaDelta = kerned.some(
+      (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
+    );
+    if (!hasSignificantKanaDelta) {
+      return isolateWaoTokensHtml(escapeHtml(word), { direction });
+    }
+    const runs = groupOpticalRuns(kerned, new Set(), { direction });
+    return runs
+      .map((r) => {
+        if (r.type === "tcy") return `<span class="ed-tcy">${escapeHtml(r.text)}</span>`;
+        if (r.type === "latin") return `<span class="ed-latin">${escapeHtml(r.text)}</span>`;
+        if (r.type === "caps") return `<span class="ed-caps">${escapeHtml(r.text)}</span>`;
+        const esc = escapeHtml(r.char);
+        return Math.abs(r.trackingEm) >= 0.014 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
+      })
+      .join("");
+  });
+
+  const out = [];
+  for (let i = 0; i < renderedWords.length; i++) {
+    if (i > 0 && !/^\s+$/.test(renderedWords[i]) && !/^\s+$/.test(renderedWords[i - 1])) {
+      out.push("<wbr>");
+    }
+    out.push(renderedWords[i]);
+  }
+  return out.join("");
 }

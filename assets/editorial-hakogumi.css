@@ -216,9 +216,52 @@ pre code {
     padding: 0;
 }
 
-/* 7. Pinpoint Compound Token Protection */
-.nowrap {
+/* 7. Pinpoint Compound Token Protection & Wao-Konshoku / Vertical Utilities (v2.0) */
+.nowrap,
+.ed-nowrap {
     white-space: nowrap;
+}
+
+.ed-optical {
+    letter-spacing: 0em;
+}
+
+.ed-latin,
+.ed-latin-ch {
+    font-size: calc(1em * var(--ed-latin-scale, 1));
+    vertical-align: var(--ed-latin-shift, 0em);
+    letter-spacing: var(--ed-latin-tracking, 0em) !important;
+    word-spacing: var(--ed-latin-word-space, 0em);
+    font-variant-ligatures: common-ligatures contextual;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.ed-caps {
+    font-size: calc(1em * var(--ed-caps-scale, 0.96));
+    vertical-align: var(--ed-latin-shift, 0em);
+    letter-spacing: var(--ed-caps-tracking, 0.045em) !important;
+    margin-right: calc(-1 * var(--ed-caps-tracking, 0.045em));
+    font-feature-settings: "kern" 1, "cpsp" 1;
+}
+
+.ed-caps-optical {
+    font-size: calc(1em * var(--ed-caps-scale, 0.96));
+    vertical-align: var(--ed-latin-shift, 0em);
+    letter-spacing: 0em;
+    font-feature-settings: "kern" 1, "cpsp" 1;
+}
+
+.ed-vertical {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    font-feature-settings: "vert" 1, "vkna" 1;
+    text-align: left !important;
+}
+
+.ed-tcy {
+    text-combine-upright: all;
+    -webkit-text-combine: horizontal;
+    letter-spacing: 0em !important;
 }
 
 /* 7. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)

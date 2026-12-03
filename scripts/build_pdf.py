@@ -23,6 +23,7 @@ sys.path.insert(0, REPO_ROOT)
 from scripts.word_segmenter import segment_html_for_typesetting
 from scripts.fitting_helpers import (
     sanitize_pandoc_tables,
+    apply_optical_headings_html,
     apply_heading_budoux,
     render_html_to_pdf,
 )
@@ -67,6 +68,7 @@ def main():
     ).stdout
 
     body_html = sanitize_pandoc_tables(raw_html)
+    body_html = apply_optical_headings_html(body_html, extra_protected=args.protect)
     body_html = segment_html_for_typesetting(body_html, extra_protected=args.protect)
     body_html = apply_heading_budoux(body_html)
 

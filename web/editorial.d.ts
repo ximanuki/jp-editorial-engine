@@ -1,29 +1,57 @@
-export interface EditorialOptions {
+import type {
+  WritingDirection,
+  SpacingTone,
+  OpticalKerningOptions,
+  GlyphKerningNode,
+} from "./optical-kerning.js";
+import type { WaoHarmonyResult, WaoMeasuredMetrics } from "./wao-calibrate.js";
+
+export type {
+  WritingDirection,
+  SpacingTone,
+  OpticalKerningOptions,
+  GlyphKerningNode,
+  WaoHarmonyResult,
+  WaoMeasuredMetrics,
+};
+
+export {
+  classifyChar,
+  getGlyphOpticalProfile,
+  computeContextualTrackingOffset,
+  solveOpticalKerning,
+  measureCanvasOpticalKerning,
+  isCursiveFontFamily,
+} from "./optical-kerning.js";
+
+export {
+  computeWaoHarmonyFromMetrics,
+  probeFontPairOnCanvas,
+  autoCalibrateWao,
+  formatCalibratedCss,
+} from "./wao-calibrate.js";
+
+export interface EditorialOptions extends OpticalKerningOptions {
   /** Additional proper nouns or brand terms that must never split internally. */
   protect?: string[];
   /**
    * Minimum non-punctuation characters kept together at the end of a sentence (`。` / `！` / `？`)
-   * to prevent 1-to-3 character orphan widows across responsive viewports.
-   * Default: `4` (set `0` for fixed-width PDF micro-fitting).
+   * to prevent 1-to-3 character orphan widows across responsive viewports. Default: `4`.
    */
   minTailChars?: number;
+  /** Automatically isolate `.ed-latin` / `.ed-caps` / `.ed-tcy` tokens (default: `true`). */
+  waoIsolate?: boolean;
 }
 
 export declare const WORD_JOINER: string;
 
 export declare function protectInternalBreaks(token: string): string;
-
-export declare function segmentJapaneseWords(
-  text: string,
-  options?: EditorialOptions
-): string[];
-
-export declare function toEditorialSegments(
-  text: string,
-  options?: EditorialOptions
-): string[];
-
-export declare function formatEditorialHtml(
-  htmlStr: string,
-  options?: EditorialOptions
+export declare function segmentJapaneseWords(text: string, options?: EditorialOptions): string[];
+export declare function toEditorialSegments(text: string, options?: EditorialOptions): string[];
+export declare function isolateWaoTokensHtml(
+  htmlSafeSegment: string,
+  options?: { direction?: WritingDirection }
 ): string;
+export declare function formatEditorialHtml(htmlStr: string, options?: EditorialOptions): string;
+export declare function formatOpticalHeadingHtml(text: string, options?: EditorialOptions): string;
+export declare function formatEditorialLeadHtml(text: string, options?: EditorialOptions): string;
