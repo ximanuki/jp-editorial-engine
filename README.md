@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="assets/hero-banner.png" alt="jp-editorial-engine — Japanese Editorial Typesetting & Optical Letter-Spacing Engine" width="100%">
+  <img src="assets/hero-banner.png" alt="jp-editorial-engine — Japanese & Latin 2D Pixel-Physics Optical Letter-Spacing & Editorial Typesetting Engine" width="100%">
 </p>
 
 <p align="center">
   <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-1E1D1B?style=flat-square" alt="Agent Skill"></a>
-  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v2.0-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-0F766E?style=flat-square" alt="Web Next.js Astro React"></a>
-  <a href="web/optical-kerning.mjs"><img src="https://img.shields.io/badge/SPACING-3--CHAR_OPTICAL_%2B_WAO_AUTO--CALIBRATE-16325C?style=flat-square" alt="Optical Kerning + Wao Calibrate"></a>
-  <a href="scripts/word_segmenter.py"><img src="https://img.shields.io/badge/PDF-JANOME_%2B_PYMUPDF_AUDIT-3F3F46?style=flat-square" alt="Janome + PyMuPDF"></a>
+  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.0-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-0F766E?style=flat-square" alt="Web Next.js Astro React"></a>
+  <a href="web/optical-kerning.mjs"><img src="https://img.shields.io/badge/OPTICAL_v3.0-2D_PIXEL_CONTOUR_(CJK_%2B_LATIN)-16325C?style=flat-square" alt="2D Pixel Optical Kerning"></a>
+  <a href="scripts/word_segmenter.py"><img src="https://img.shields.io/badge/PDF-CHROME_PREKERN_%2B_JANOME_%2B_PYMUPDF-3F3F46?style=flat-square" alt="Janome + PyMuPDF"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-57554F?style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <b>「語中分割ゼロの形態素改行 × 箱組み」に加え、3文字法による「白い面積の光学カーニング」と「任意の和欧混植ペア自動較正」を統合した、Web（Next.js / Astro / React）＆長文 PDF 対応の日本語組版エンジン。</b><br>
-  <sub>Full-spectrum Japanese editorial typesetting, optical letter-spacing, universal Wao-konshoku font calibration, and automated DOM / 4-stage visual proof / PDF coordinate auditing.</sub>
+  <b>文字名テーブル・フォント名分岐ゼロの「実グリフ2Dピクセル輪郭・3文字連立光学カーニング（和文・欧文共通）」と「スマホ幅からの動的追い込み箱組み × 任意の和欧自動較正」を統合した、Web（Next.js / Astro / React）＆長文 PDF 組版エンジン。</b><br>
+  <sub>True 2D pixel-physics Japanese & Latin optical letter-spacing, universal Wao-konshoku calibration, mobile-to-desktop Hakogumi micro-fitting, and automated 4-stage visual proof / DOM / PDF coordinate auditing.</sub>
 </p>
 
 ---
@@ -43,49 +43,41 @@ ln -sfn ~/.agents/skills/jp-editorial-engine ~/.codex/skills/jp-editorial-engine
 
 # Python runtime dependencies for morphological segmentation & PDF coordinate auditing
 pip install -r ~/.agents/skills/jp-editorial-engine/requirements.txt
-
-# (Linux / Ubuntu / Docker only) Ensure Japanese CJK fonts and Pandoc/Chromium are installed
-# sudo apt-get install -y pandoc chromium-browser fonts-noto-cjk
 ```
 
 </details>
 
-### One-Command Quick Start (Web Audit / Proof Sheet / PDF Build)
+### One-Command Quick Start (Web Audit / 4-Stage Proof Sheet / PDF Build)
 
 ```bash
 # 1. Measure & generate zero-CLS CSS for ANY (Japanese, Latin) font pair
-node scripts/calibrate_fonts.mjs --jp "Hiragino Sans" --en "Inter"
+node scripts/calibrate_fonts.mjs --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro"
 
-# 2. Audit optical letter-spacing & generate a 4-stage designer proofing sheet PNG
+# 2. Audit 2D pixel-contour optical spacing (Japanese + Latin) & generate a 4-stage proofing sheet PNG
 node scripts/audit_spacing.mjs --text "美しいTypographyとひらがなの呼吸" --proof spacing-proof.png
 
-# 3. Build a Hakogumi A4 PDF from Markdown & run 5-point PyMuPDF coordinate auditing
+# 3. Build a Hakogumi A4 PDF (auto-running Headless Chrome 2D heading pre-kerning + 5-point PyMuPDF audit)
 python3 scripts/build_pdf.py report.md -o report.pdf --audit
 ```
 
 ---
 
-## What's New in `v2.0` — Deep Optical Letter-Spacing & Wao-Konshoku
+## What's New in `v3.0` — True 2D Pixel-Physics Optical Solver (CJK + Latin) & Mobile Hakogumi
 
-改行位置と箱組みだけでなく、タイポグラフィの核心である **「文字間の白い面積の等量化」「環境適応（サイズ・ウェイト・ダーク背景光滲・トーン）」「和欧混植の光学サイズ自動較正・欧文小文字保護」** まで一貫して自動化・定量監査します。
+文字ごとの決め打ちテーブルやフォント名分岐を一切持たず、**描画される実フォントの `<canvas>` 2D走査線輪郭・内部カウンター（懐）・3文字連立方程式** から和文・欧文双方のスペーシングを直接導出し、同じ物理指標で厳格監査します。
 
 <p align="center">
-  <img src="assets/spacing-proof.png" alt="4-Stage Letter-Spacing & Wao-Konshoku Objective Proofing Sheet" width="100%">
+  <img src="assets/spacing-proof.png" alt="4-Stage 2D Pixel-Contour Optical Letter-Spacing & Wao-Konshoku Proofing Sheet" width="100%">
 </p>
 
-1. **白い面積モデル × 3文字スライディング法（`web/optical-kerning.mjs`）**  
-   バウンディングボックスの機械的等間隔ではなく、隣接字間の「視覚的な端（凹みに膜を張った白い面積）」・上下オーバーハング噛み合わせ（`VA`, `丁+っ`）・下部張り出し衝突ガード（`と+文`, `し+い`）・連続同字フロア（`いい`, `00`）を計算し、3文字単位で中央文字が視覚的中心に立つよう調整します。OpenType `palt` 内蔵フォント（A1明朝・AXIS・ヒラギノ）の二重詰めも自動抑止します。
-2. **任意の和欧フォントペア自動較正（`scripts/calibrate_fonts.mjs` / `autoCalibrateWao`）**  
-   固定プリセット表に頼らず、任意の `(和文フォント, 欧文フォント)` の実グリフ画素境界（漢字字面高 vs 欧文 Cap高・x高・単語空白幅）を計測し、CLS ゼロの `@font-face { size-adjust }` と `--ed-latin-scale` / `--ed-latin-shift` を自動算出します。
-3. **欧文小文字の側距ロック・合字保護 ＆ 大文字の対称トラッキング**  
-   和文の字間調整が欧文小文字へ漏出して英単語がバラバラになる事故（`LOWERCASE_TRACKING_LEAK`）を `.ed-latin`（`letter-spacing: 0em !important` ＋ OpenType `fi`/`fl` 合字・`Ty` カーニング保持）で完全遮断。連続大文字（`.ed-caps`）は開いた上で末尾右オーバーハングを相殺し、`生成AIの時代` が左右対称の中央に収まります。
-4. **3段階 Web アーキテクチャ ＋ 縦組み・縦中横（`vertical-rl` + `.ed-tcy`）**  
-   - **Display（`<EditorialHeading>`）**：WAI-ARIA 1.2準拠の `.ed-sr-only`（`user-select: none`）でスクリーンリーダー・Lighthouse・SEO・コピー文字列を100%保護した1書記素光学カーニング（NFD結合濁点・IVS異体字・ZWJ絵文字・インライン `<code>`/`<strong>` 対応）
-   - **Lead（`<EditorialLead>`）**：小書き文字（`っ,ゃ,ゅ,ょ`）・疎な仮名ペアのみ選択補正する軽量リード組版
-   - **Body（`<EditorialText>` / `rehypeEditorial`）**：文字分割 DOM ゼロで形態素 `<wbr>` ＋ 和欧分離 ＋ 短行落ち防止ロック
-   - **Vertical（`vertical` prop）**：縦組み専用の扁平字形プロファイル（`一, 二, こ, に, へ, ー`）＋ 2〜3桁英数字の自動縦中横（`.ed-tcy`）
-5. **4段客観視校正シート ＆ 黒み濃度 CV 数値監査（`scripts/audit_spacing.mjs`）**  
-   デザイナーが行う客観視手法（① 通常表示、② ブラー黒み検査、③ 180°上下反転検査、④ 文字間白面積ヒートマップ＆ガウシアン黒み濃度波形）を1枚の `@2x` PNG として出力し、`GAP_HOLE`・`INK_CLUMP`・`WAO_MISMATCH`・`LOWERCASE_TRACKING_LEAK` を `exit 0/1` で自動判定します。
+1. **実グリフ2D走査線輪郭 × 3文字三対角連立ソルバー（和文・欧文共通 `solveCanvasOpticalKerning`）**  
+   各書記素・合字ユニット（`ffi`, `fl`, IVS異体字, ZWJ絵文字）を `120px` でラスタライズし、2pxセリフ突起を除外した光学ステム端（8%/92%分位）・内部カウンター幅（45%分位）・2D走査線クリアランスを実測。フォント自身の `"東"/"国"`（和文）および `"H"/"n"/"o"`（欧文）を基準チャネルとし、`T-y`, `L-T`, `W-A`, `A-V` のオーバーハング噛み合わせから `A1明朝` 等 `palt` 内蔵フォントの過密防止（`しい`・`とひ`・`と和` の懐保護）まで単一の物理式で解きます。
+2. **スマホ幅（`>= 300px`）からの箱組み ＆ 動的追い込み・突き出し（`fitProseParagraphs` / `observeProseHakogumi`）**  
+   複合語保護（`持続可能性`・`大規模催事`・`Next.js 15`）と狭幅スマホカラムの右端揃え（箱組み）を両立。InDesign の段落コンポーザと同様に、スマホ幅で行末の字間伸び（`STRETCH`）が生じた段落のみ微細な追い込み・突き出し（`--ed-fit-offset`、欧文小文字は `0em` 固定）を自動適用し、`360px〜1280px` 全画面幅で語中分割ゼロ・字間爆発ゼロの箱組みを維持します。
+3. **任意の和欧フォントペア自動較正（`scripts/calibrate_fonts.mjs` / `autoCalibrateWao`）**  
+   任意の `(和文フォント, 欧文フォント)` の実グリフ画素境界（漢字字面高 vs 欧文 Cap高・x高・単語空白幅）を計測し、CLS ゼロの `@font-face { size-adjust }` と `--ed-latin-scale` / `--ed-latin-shift` を自動算出します。
+4. **和欧共通・5大物理不変条件の定量監査 ＆ 4段客観視校正シート（`scripts/audit_spacing.mjs`）**  
+   ① `COUNTER_FUSION`（接触・懐とのゲシュタルト逆転・細仮名→高密度漢字の壁面圧迫）、② `TRIAD_ASYMMETRY`（3文字法の中央文字ずれ）、③ `GAP_HOLE`（白抜け穴）、④ `WAO_MISMATCH`（和欧光学サイズ不整合）、⑤ `LOWERCASE_TRACKING_LEAK`（欧文小文字への字間漏出）を `exit 0/1` で自動判定し、`@2x` PNG 校正シートを出力します。
 
 ---
 
@@ -97,17 +89,15 @@ HTML / CSS で日本語の Web 記事や複数ページの白書・提案書・�
   <img src="assets/specimen-comparison.png" alt="Comparison of raw beta-gumi, BudouX phrase wrapping, and jp-editorial-engine" width="100%">
 </p>
 
-| 組版方式 | 改行単位 | 右端の揃い（箱組み） | 長文・レスポンシブでの挙動 |
+| 組版方式 | 改行単位 | 右端の揃い（箱組み） | スマホ〜長文での挙動 |
 | :--- | :--- | :--- | :--- |
-| **A. 素のベタ組み**<br>`word-break: normal` | 任意の1文字境界 | 揃う | **× 語中分割が多発**：`安全確／保`・`お／金`・`大／規模`・`不／足` など最小単語の内部が無差別に切断される。 |
+| **A. 素のベタ組み**<br>`word-break: normal` | 任意の1文字境界 | 揃う | **× 語中分割が多発**：`安全確／保`・`基／盤`・`大／規模`・`不／足` など最小単語の内部が無差別に切断される。 |
 | **B. 文節改行（スライド向け）**<br>`BudouX + keep-all` | 文節（10〜15文字） | 崩れる／間延び | **× 右端大穴・字間爆発**：長い文節が1塊になるため、左揃えでは4〜7文字の穴が空き、`justify` 時は字間が異常に開く。 |
-| **C. `jp-editorial-engine`**<br>`最小語 <wbr> + keep-all + optical` | **最小語（2〜4文字）**<br>＋複合語境界のみ許可 | **美しい箱組み** | **✓ 両立完遂**：`安全／確保`・`大規模／催事` の語境界のみで折り返しつつ最小語内部を保護し、短行落ち・和欧不均衡・仮名の白抜けも解消。 |
+| **C. `jp-editorial-engine v3.0`**<br>`最小語 <wbr> + 動的追い込み + 2D光学` | **最小語＋複合語保護**<br>（`持続可能性` 等を保護） | **スマホ〜PCまで箱組み** | **✓ 両立完遂**：語境界のみで折り返しつつ動的追い込みでスマホ幅の字間伸びも抑止し、見出しの和欧2D光学カーニングまで一貫解決。 |
 
 ---
 
 ## Closed-Loop Architecture
-
-人間のエディトリアルデザイナーが行う「版面・和欧較正 ➔ 光学カーニング＆最小語境界制御 ➔ 実座標・黒み濃度監査 ➔ 追い込み／突き出し」を閉ループとして実装しています。
 
 <p align="center">
   <img src="assets/architecture-flow.png" alt="4-Stage Closed-Loop Typesetting Architecture" width="100%">
@@ -117,30 +107,47 @@ HTML / CSS で日本語の Web 記事や複数ページの白書・提案書・�
 
 ## Web Usage (`Next.js` / `Astro` / `React` — 外部辞書 0 KB)
 
-ブラウザおよび Node 18+ / Edge 標準搭載の `Intl.Segmenter("ja", { granularity: "word" })` を核としているため、**数MBの形態素辞書をクライアントへ配信することなく（外部 npm 依存 0 個）** 動作します。
+### 1. Next.js App Router (RSC Server Components + Client Pixel Hydrator)
 
-### 1. Next.js App Router (RSC: クライアント JS 増加 0 byte) / React
+`app/layout.tsx` に一度だけ `<EditorialOpticalHydrator />` を置くと、各ページの `<EditorialHeading>`・`<EditorialText>` は **Server Component のまま**、フォント読み込み完了後に `<canvas>` 2Dピクセル輪郭カーニング（和文・欧文見出し）とレスポンシブ箱組み追い込み（本文）が自動適用されます。
 
 ```tsx
+// app/layout.tsx
 import "jp-editorial-engine/css";
+import { EditorialOpticalHydrator } from "jp-editorial-engine/client";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ja">
+      <body>
+        {children}
+        <EditorialOpticalHydrator />
+      </body>
+    </html>
+  );
+}
+```
+
+```tsx
+// app/page.tsx (Server Component)
 import { EditorialHeading, EditorialLead, EditorialText } from "jp-editorial-engine/react";
 
 export default function FeatureSection() {
   return (
     <section>
-      {/* Tier 1: 3文字光学カーニング + aria-label 保護 + ダーク背景/トーン適応 */}
+      {/* Tier 1: 和文・欧文とも実ピクセル2D輪郭から3文字連立光学カーニング（ffi合字・WAI-ARIA・コピー保護） */}
       <EditorialHeading as="h1" fontSizePx={40} tone="neutral">
         美しいTypographyとひらがなの呼吸
       </EditorialHeading>
 
-      {/* Tier 2: 小書き・疎な仮名ペアのみ選択カーニング + 和欧分離 */}
+      {/* Tier 2: 小書き・疎な仮名ペア選択補正 + 和欧分離 */}
       <EditorialLead>
         ちょっと待って、Next.jsやAstroの日本語サイトで文字間がスカスカしていませんか。
       </EditorialLead>
 
-      {/* Tier 3: DOM肥大ゼロの形態素 <wbr> + 欧文小文字ロック + 文末短行落ち防止 */}
+      {/* Tier 3: スマホ〜PC箱組み + 複合語保護（持続可能性・Next.js 15） + 自動追い込み */}
       <EditorialText protect={["自社プロダクト名"]}>
-        冬期の安全確保と住民サービスの持続可能性を両立させるため、再契約意向99.2％という評価基盤を活かした広域連携を推進します。
+        冬期の安全確保と住民サービスの持続可能性を両立させるため、Next.js 15やGPT-4oによる広域連携基盤を推進します。
       </EditorialText>
 
       {/* 縦組みコピー + 2〜3桁英数字の自動縦中横 (.ed-tcy) */}
@@ -152,25 +159,7 @@ export default function FeatureSection() {
 }
 ```
 
-### 2. 任意の和欧フォントペア自動較正（ビルド時 Zero-CLS ＆ ランタイム `< 1ms`）
-
-```bash
-# システムフォントや Google Fonts の実グリフ寸法を計測し、@font-face size-adjust と CSS変数を出力
-node scripts/calibrate_fonts.mjs --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro"
-node scripts/calibrate_fonts.mjs --jp "Noto Sans JP" --en "Inter" --google-fonts
-```
-
-動的フォント環境ではクライアント側で1行呼ぶだけで自動較正できます：
-
-```ts
-import { autoCalibrateWao } from "jp-editorial-engine/wao";
-
-// document.fonts.ready 後に < 1ms で実測し --ed-latin-scale / --ed-latin-shift を反映
-await document.fonts.ready;
-autoCalibrateWao({ jpFont: "Hiragino Sans", latinFont: "Inter" });
-```
-
-### 3. Astro / Next.js MDX（Rehype プラグインで全記事へ一括適用）
+### 2. Astro / Next.js MDX（Rehype プラグイン ＋ 静的ビルド事前カーニング CLI）
 
 ```js
 // astro.config.mjs
@@ -179,88 +168,41 @@ import rehypeEditorial from "jp-editorial-engine/rehype";
 
 export default defineConfig({
   markdown: {
-    // h1〜h3 の光学カーニング（aria-label保護）、本文の最小語 <wbr>、.ed-latin / .ed-caps 分離を一括適用
+    // 和文・英語単体とも h1〜h3 を光学ユニット化し、本文に最小語 <wbr> と .ed-latin / .ed-caps 分離を適用
     rehypePlugins: [[rehypeEditorial, { protect: ["自社プロダクト名"], tone: "neutral" }]],
   },
 });
-// ※ 共通レイアウト側で `import "jp-editorial-engine/css";` を読み込んでください
 ```
 
-### 4. マルチ画面幅・光学スペーシング監査 CLI（Playwright 等不要）
-
-ローカルの Chrome / Chromium（CDP 標準 WebSocket）だけで、スマホ〜PC幅の改行・箱組み監査と4段客観視校正シート出力を実行できます：
+静的 HTML に対してビルド時に Headless Chrome で2Dピクセルカーニングを焼き込むことも可能です：
 
 ```bash
-# スマホ(375px)・タブレット(768px)・PC(1280px)の語中分割・短行落ち・箱組み監査
-node scripts/audit_web.mjs http://localhost:3000 --viewports 375,768,1280
+node scripts/prekern_html.mjs dist/index.html -o dist/index.html
+```
 
-# 白抜け穴(GAP_HOLE)・黒ダマ(INK_CLUMP)・和欧不均衡(WAO_MISMATCH)・小文字漏出の数値監査 ＋ 4段校正PNG出力
+### 3. マルチ画面幅・2D光学スペーシング監査 CLI（外部 npm パッケージ不要）
+
+```bash
+# スマホ(360/375/430px)・タブレット(768px)・PC(1280px)の語中分割・短行落ち・字間伸び・箱組み監査
+node scripts/audit_web.mjs http://localhost:3000 --viewports 360,375,430,768,1280
+
+# 和欧5大物理不変条件（COUNTER_FUSION / TRIAD_ASYMMETRY / GAP_HOLE / WAO_MISMATCH / LEAK）監査 ＋ 4段校正PNG出力
 node scripts/audit_spacing.mjs http://localhost:3000 --proof spacing-proof.png
 ```
 
 ---
 
-## PDF Usage (`Pandoc` + `Headless Chromium` + `PyMuPDF`)
+## PDF Usage (`Pandoc` + `prekern_html.mjs` + `Headless Chromium` + `PyMuPDF`)
 
-### 1. 5-Point PDF Coordinate Auditor (`scripts/audit_typesetting.py`)
-
-PyMuPDF（`fitz`）で出力 PDF の実グリフ座標（`x0, y0, x1, y1`）を走査し、5種類の組版欠陥を検出します。
+`scripts/build_pdf.py` は Markdown から HTML を生成した後、印刷前に自動で `scripts/prekern_html.mjs` を呼び出して実フォントの2Dピクセル輪郭カーニングを見出しへ反映し、PyMuPDF（`fitz`）で出力 PDF の実座標5項目監査を実行します。
 
 ```bash
-# 1コマンドで Markdown -> 光学見出し＋形態素箱組み PDF 生成 ＋ 5項目座標監査
+# 1コマンドで Markdown -> 2D光学見出し＋形態素箱組み A4 PDF 生成 ＋ 5項目座標監査
 python3 scripts/build_pdf.py report.md -o report.pdf --audit
 
 # 既存 PDF の単体監査（CI / 自律エージェントループ向け --json 対応）
 python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --min-last 6
 ```
-
-| 監査コード | 検出対象 | 判定ロジック |
-| :--- | :--- | :--- |
-| **`MID_WORD`** | 最小単語内部の語中分割 | 行末と次行頭を結合し Janome 最小語境界と照合（例：`安全確 / 保`、`99.2％ / という` を検出） |
-| **`WIDOW`** | 段落・表セル末尾の短行落ち | 最終行の実文字数（句読点・括弧除く）が閾値以下（例：`...寄せられて / おります。`） |
-| **`RAG`** | 非最終行の右端欠け | 広幅カラム（`> 140pt`）の非最終行が右端基準線より `> 0.76em` 手前で途切れている行 |
-| **`STRETCH`** | ジャスティファイ字間開き過ぎ | 実描画幅が自然文字幅合計より `+0.16em/字` 以上間延びしている行 |
-| **`PAGE_COUNT`** | ページ溢れ・白紙ページ混入 | `--expected-pages` 指定値との不一致 |
-
-### 2. Python Pipeline Helpers (`scripts/`)
-
-```python
-import subprocess
-from scripts.word_segmenter import segment_html_for_typesetting
-from scripts.fitting_helpers import (
-    sanitize_pandoc_tables,
-    apply_optical_headings_html,
-    apply_micro_fitting,
-    apply_heading_budoux,
-    render_html_to_pdf,
-)
-
-raw_html = subprocess.run(
-    ["pandoc", "-f", "markdown", "-t", "html", "--wrap=none"],
-    input=markdown_src, text=True, capture_output=True, check=True
-).stdout
-
-html = sanitize_pandoc_tables(raw_html)
-html = apply_optical_headings_html(html, extra_protected=["地域ブランド名"])
-html = apply_micro_fitting(html, [
-    ("経済波及を広げる好循環の創出が期待されます。", "fit-tight-4"),  # -0.022em (追い込み)
-    ("広域観光動線への組込みを図ります。", "fit-loose-1"),            # +0.020em (突き出し)
-])
-html = segment_html_for_typesetting(html, extra_protected=["地域ブランド名"])
-html = apply_heading_budoux(html)
-```
-
----
-
-## Ecosystem & Scope
-
-| 用途・媒体 | 推奨ツール / スキル |
-| :--- | :--- |
-| **1〜3行のスライド単体・SNS図解カード** | `BudouX` + `word-break: keep-all` + `text-align: left` |
-| **日本語 Web サイト・LP・メディア・ブログ（`Next.js` / `Astro` / `React`）** | **`jp-editorial-engine`（`web/` 3段階組版 ＋ `calibrate_fonts.mjs` ＋ `audit_web.mjs` / `audit_spacing.mjs`）** |
-| **縦組みヒーロー見出し・縦書きセクション（Web / PDF 部分縦組み）** | **`jp-editorial-engine`（`vertical` prop ＋ `.ed-vertical` / `.ed-tcy`）** |
-| **A4/B5 横書き複数ページ白書・提案書・レポート（HTML → PDF）** | **`jp-editorial-engine`（`scripts/` パイプライン ＋ `audit_typesetting.py`）** |
-| **100ページ超の縦書き小説・総ルビ・学術書籍組版** | [`minitype`](https://typeset.jp/)（TypeScript ヘッドレス書籍組版エンジン） |
 
 ---
 
@@ -268,28 +210,30 @@ html = apply_heading_budoux(html)
 
 ```text
 jp-editorial-engine/
-├── SKILL.md                         # Agent instructions for Web & PDF workflows (v2.0)
-├── package.json                     # Zero-dependency ESM package (/react, /rehype, /optical, /wao, /css)
+├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.0)
+├── package.json                     # Zero-dependency ESM package (/react, /client, /rehype, /optical, /wao, /css)
 ├── requirements.txt                 # Python deps for PDF workflow (janome, pymupdf, budoux)
 ├── web/
-│   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + grammar/UAX#14/anti-widow + 3-tier HTML formatters
-│   ├── optical-kerning.mjs (.d.ts)  # 4-axis white-area 3-char solver + Canvas contour integrator
+│   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + compound/NBSP/UAX#14/anti-widow + HTML formatters
+│   ├── optical-kerning.mjs (.d.ts)  # 2D Canvas pixel-contour CJK+Latin solver + responsive Hakogumi micro-fitter
 │   ├── wao-calibrate.mjs (.d.ts)    # First-principles Wao-konshoku geometry & runtime auto-calibrator
-│   ├── react.mjs (.d.ts)            # Next.js RSC & React <EditorialHeading>, <EditorialLead>, <EditorialText>
+│   ├── react.mjs (.d.ts)            # Next.js RSC-safe <EditorialHeading>, <EditorialLead>, <EditorialText>
+│   ├── client.mjs (.d.ts)           # "use client" <EditorialOpticalHydrator /> (2D headings + prose micro-fit)
 │   └── rehype-editorial.mjs (.d.ts) # Astro / @next/mdx / Unified Rehype AST plugin
 ├── scripts/
+│   ├── prekern_html.mjs             # Build-time & PDF Headless Chrome <canvas> 2D optical pre-kerner CLI
 │   ├── calibrate_fonts.mjs          # Build-time zero-CLS (JP, Latin) font-pair calibrator CLI
-│   ├── audit_spacing.mjs            # Optical spacing / Wao auditor & --proof 4-stage PNG generator
-│   ├── audit_web.mjs                # Multi-viewport (375/768/1280px) Chrome CDP line-wrap auditor
-│   ├── build_pdf.py                 # 1-command Markdown -> Hakogumi PDF + coordinate audit CLI
-│   ├── word_segmenter.py            # Janome POS morphological <wbr> + UAX#14 \u2060 + Wao isolator
+│   ├── audit_spacing.mjs            # 5-invariant CJK+Latin 2D pixel auditor & --proof 4-stage PNG generator
+│   ├── audit_web.mjs                # Multi-viewport (360-1280px) Chrome CDP Hakogumi & line-wrap auditor
+│   ├── build_pdf.py                 # 1-command Markdown -> Pre-kerned Hakogumi PDF + coordinate audit CLI
+│   ├── word_segmenter.py            # Janome POS morphological <wbr> + compound lock + Wao isolator
 │   ├── audit_typesetting.py         # PyMuPDF 5-point coordinate bbox auditor CLI
 │   └── fitting_helpers.py           # Optical PDF headings, Pandoc sanitizer & Chromium PDF runner
 └── assets/
-    ├── editorial-web.css            # Full-spectrum Web stylesheet (Wao vars, dark irradiation, tone, tcy)
+    ├── editorial-web.css            # Full-spectrum Web stylesheet (>=300px Hakogumi, Wao vars, dark mode, tcy)
     ├── editorial-hakogumi.css       # Reference A4 print stylesheet (1L rhythm, Wao & 2x2 grid)
     ├── hero-banner.png              # Key visual header
-    ├── spacing-proof.png            # 4-stage optical letter-spacing & Wao proofing sheet
+    ├── spacing-proof.png            # 4-stage 2D pixel-contour optical letter-spacing & Wao proofing sheet
     ├── specimen-comparison.png      # 3-way line-wrap & Hakogumi comparison
     └── architecture-flow.png        # Closed-loop pipeline diagram
 ```

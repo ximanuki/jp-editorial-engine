@@ -18,6 +18,7 @@
   /* Chapter 3 Contextual offsets */
   --ed-tone-offset: 0em;
   --ed-irradiation-offset: 0em;
+  --ed-fit-offset: 0em;
 }
 
 /* Chapter 3-8: Dark-Mode / Inverted Text Irradiation Compensation
@@ -54,7 +55,8 @@
 
 /* 1. Tier 3 Prose Paragraphs, Lists & Table Cells (.ed-prose)
    Ch 5-10: Use CSS Text 4 `text-spacing-trim: trim-start` instead of global `"halt" 1` so mid-sentence
-   commas `、` and periods `。` keep natural half-em breathing space while line-head `「（【` and consecutive `。」` trim cleanly! */
+   commas `、` and periods `。` keep natural half-em breathing space while line-head `「（【` and consecutive `。」` trim cleanly!
+   Enable flush-right Japanese Hakogumi (`justify` + `inter-ideograph` + `text-wrap: wrap`) on all smartphone-and-up widths (`>= 300px`). */
 .ed-prose,
 .ed-container p,
 .ed-container li,
@@ -67,12 +69,11 @@
   font-kerning: normal;
   text-spacing-trim: trim-start;
   text-autospace: normal;
-  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
+  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   text-align: left;
-  text-wrap: pretty;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 300px) {
   .ed-prose,
   .ed-container p,
   .ed-container li,
@@ -80,10 +81,20 @@
   .ed-container blockquote {
     text-align: justify;
     text-justify: inter-ideograph;
-    /* CRITICAL: Disable Blink's `text-wrap: pretty` when `justify` is active — otherwise Blink
-       intentionally pulls 4–6em words off the penultimate line to balance line lengths, causing
-       severe inter-character STRETCH on the penultimate justified line! */
     text-wrap: wrap;
+  }
+}
+
+/* On narrow mobile columns (< 640px, ~18-24 chars/line), enable OpenType proportional kana (`palt`)
+   so 5-to-6 char indivisible compounds (`持続可能性`, `デスクトップ`) pack smoothly without justified STRETCH */
+@media (min-width: 300px) and (max-width: 639px) {
+  .ed-prose,
+  .ed-container p,
+  .ed-container li,
+  .ed-container dd,
+  .ed-container blockquote {
+    font-feature-settings: "palt" 1, "kern" 1;
+    letter-spacing: calc(0.006em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   }
 }
 
@@ -162,12 +173,20 @@
   font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
-/* Pair-kerned ALL CAPS inside `<EditorialHeading optical>` (uses per-pair `HI` vs `VA` kerning instead of uniform tracking) */
+/* Pair-kerned Latin & ALL CAPS inside `<EditorialHeading optical>` (per-unit `data-ed-u` pixel kerning + ligatures) */
+.ed-latin-optical {
+  font-size: calc(1em * var(--ed-latin-scale, 1));
+  vertical-align: var(--ed-latin-shift, 0em);
+  letter-spacing: 0em;
+  font-variant-ligatures: common-ligatures contextual;
+  font-feature-settings: "liga" 1, "calt" 1;
+}
+
 .ed-caps-optical {
   font-size: calc(1em * var(--ed-caps-scale, 0.96));
   vertical-align: var(--ed-latin-shift, 0em);
   letter-spacing: 0em;
-  font-feature-settings: "kern" 1, "cpsp" 1;
+  font-feature-settings: "cpsp" 1;
 }
 
 /* Fallback CJK<->Latin 1/8em cushion ONLY on browsers lacking CSS `text-autospace: normal` */

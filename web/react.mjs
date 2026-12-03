@@ -13,7 +13,7 @@ import {
   solveOpticalKerning,
   groupOpticalRuns,
   normalizeJapaneseKana,
-  splitGraphemes,
+  tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
 
 const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
@@ -88,8 +88,8 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     maxOpticalLength = 180,
   } = options;
 
-  const graphemes = splitGraphemes(text);
-  if (graphemes.length > maxOpticalLength) {
+  const units = tokenizeOpticalUnits(text, { fontFamily, direction });
+  if (units.length > maxOpticalLength) {
     return renderLeadNodes(text, options);
   }
 
@@ -106,29 +106,40 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
   const wbrIndices = new Set();
   let acc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
-    acc += splitGraphemes(wordSegs[w]).length;
+    acc += tokenizeOpticalUnits(wordSegs[w], { fontFamily, direction }).length;
     wbrIndices.add(acc);
   }
+
+  const renderUnitEl = (u, tr, key) =>
+    createElement(
+      "span",
+      {
+        key,
+        "data-ed-u": "1",
+        style: Math.abs(tr) >= 0.004 ? { letterSpacing: `${tr}em` } : undefined,
+      },
+      u
+    );
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
   return runs.map((r, idx) => {
     if (r.type === "wbr") return createElement("wbr", { key: `owbr-${idx}` });
     if (r.type === "tcy") return createElement("span", { key: `otcy-${idx}`, className: "ed-tcy" }, r.text);
-    if (r.type === "latin") return createElement("span", { key: `olat-${idx}`, className: "ed-latin" }, r.text);
+    if (r.type === "latin_optical") {
+      return createElement(
+        "span",
+        { key: `olat-${idx}`, className: "ed-latin-optical" },
+        r.chars.map((c, cIdx) => renderUnitEl(c.char, c.trackingEm, `ol-${idx}-${cIdx}`))
+      );
+    }
     if (r.type === "caps") {
       return createElement(
         "span",
         { key: `ocaps-${idx}`, className: "ed-caps-optical" },
-        r.chars.map((c, cIdx) =>
-          c.trackingEm !== 0
-            ? createElement("span", { key: `oc-${idx}-${cIdx}`, style: { letterSpacing: `${c.trackingEm}em` } }, c.char)
-            : c.char
-        )
+        r.chars.map((c, cIdx) => renderUnitEl(c.char, c.trackingEm, `oc-${idx}-${cIdx}`))
       );
     }
-    return r.trackingEm !== 0
-      ? createElement("span", { key: `och-${idx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
-      : r.char;
+    return renderUnitEl(r.char, r.trackingEm, `och-${idx}`);
   });
 }
 

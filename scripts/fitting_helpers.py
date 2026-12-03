@@ -102,43 +102,32 @@ def apply_heading_budoux(html_str: str, parser=None) -> str:
     return re.sub(r"<h[1-4][^>]*>.*?</h[1-4]>", _tr, html_str, flags=re.DOTALL)
 
 
-_SMALL_KANA_PY = set("ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ")
-_OPEN_BOTH_PY = set("いりこにへノハト")
-_OPEN_L_PY = set("くしつてとらるろわをんスフマムヤユヨラリルレロワヲン")
-_OPEN_R_PY = set("くしつてとへらりるれろイクトヒフヘホリルレ")
-
-
-def _py_glyph_profile(ch: str):
-    cp = ord(ch)
-    if ch in _SMALL_KANA_PY:
-        return ("small_kana", 0.25, 0.23, 0.35)
-    if ch in ("ー", "〜", "—"):
-        return ("chouon", 0.14, 0.14, 0.34)
-    if 0x3041 <= cp <= 0x3096:
-        l_edge = 0.21 if ch in _OPEN_BOTH_PY else (0.19 if ch in _OPEN_L_PY else 0.13)
-        r_edge = 0.21 if ch in _OPEN_BOTH_PY else (0.20 if ch in _OPEN_R_PY else 0.13)
-        if ch in "まもむめぬねあおうわ":
-            l_edge, r_edge = 0.11, 0.12
-        return ("hiragana", l_edge, r_edge, 0.54)
-    if 0x30A1 <= cp <= 0x30FA:
-        l_edge = 0.22 if ch in _OPEN_BOTH_PY else (0.20 if ch in _OPEN_L_PY else 0.15)
-        r_edge = 0.22 if ch in _OPEN_BOTH_PY else (0.21 if ch in _OPEN_R_PY else 0.15)
-        return ("katakana", l_edge, r_edge, 0.50)
-    if 0x4E00 <= cp <= 0x9FFF or ch == "々":
-        if ch in "一二三七十厂刀力":
-            return ("kanji", 0.12, 0.12, 0.45)
-        return ("kanji", 0.06, 0.06, 0.88)
-    if 0x41 <= cp <= 0x5A:
-        return ("latin_upper", 0.10, 0.10, 0.68)
-    if 0x61 <= cp <= 0x7A:
-        return ("latin_lower", 0.08, 0.08, 0.64)
-    return ("other", 0.09, 0.09, 0.65)
+def _tokenize_optical_units_py(text: str):
+    """Split text into indivisible optical units, preserving standard Latin ligatures (ffi, ffl, ff, fi, fl)."""
+    units = []
+    i = 0
+    n = len(text)
+    while i < n:
+        tri = text[i : i + 3]
+        if tri in ("ffi", "ffl"):
+            units.append(tri)
+            i += 3
+            continue
+        bi = text[i : i + 2]
+        if bi in ("fi", "fl", "ff"):
+            units.append(bi)
+            i += 2
+            continue
+        units.append(text[i])
+        i += 1
+    return units
 
 
 def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = ()) -> str:
     """
-    Apply 3-character sliding-window optical kerning + Wao `.ed-latin` / `.ed-caps` isolation
-    + semantic `<wbr>` boundaries to plain-text `<h1>` and `<h2>` headings for PDF parity (v2.0).
+    Prepare `<h1>`–`<h3>` display headings with semantic `<wbr>` boundaries, `.ed-sr-only` accessibility text,
+    and `data-ed-u="1"` unit spans (covering Japanese, Wao-konshoku, and pure English headings) so
+    `scripts/prekern_html.mjs` solves exact 2D `<canvas>` pixel-contour kerning before PDF rendering.
     """
     from html import escape as _esc, unescape as _unesc
     from scripts.word_segmenter import segment_japanese_words
@@ -148,95 +137,48 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
         if "<" in inner:
             return m.group(0)
         text = _unesc(inner).strip()
-        if not text or not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", text):
+        if not text:
             return m.group(0)
 
-        word_segs = segment_japanese_words(text, extra_protected=extra_protected)
+        has_jp = bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", text))
+        word_segs = segment_japanese_words(text, extra_protected=extra_protected) if has_jp else re.split(r"(\s+)", text)
+        word_segs = [w for w in word_segs if w]
+
         wbr_indices = set()
         acc = 0
         for w in word_segs[:-1]:
-            acc += len(w)
-            wbr_indices.add(acc)
+            acc += len(_tokenize_optical_units_py(w))
+            if not w.isspace():
+                wbr_indices.add(acc)
 
-        chars = list(text)
-        profs = [_py_glyph_profile(c) for c in chars]
-        n_pairs = len(chars) - 1
-        raw_k = [0.0] * max(0, n_pairs)
-        palt_overtrimmed = set("としらりくてへちこにょゅゃっ")
-
-        for i in range(n_pairs):
-            k1 = profs[i][0]
-            k2 = profs[i + 1][0]
-            c1 = chars[i]
-            if k1 == "latin_lower" and k2 == "latin_lower":
-                raw_k[i] = 0.0
-                continue
-            if k1 == "latin_upper" and k2 == "latin_upper":
-                raw_k[i] = 0.042
-                continue
-            if (k1 in ("kanji", "hiragana", "katakana", "small_kana", "chouon")) != (
-                k2 in ("kanji", "hiragana", "katakana", "small_kana", "chouon")
-            ):
-                raw_k[i] = 0.0
-                continue
-            # Display headings in editorial-hakogumi.css use Mincho (`A1 Mincho` / `Hiragino Mincho`) with `"palt" 1, "kern" 1`,
-            # which ALREADY shaves -20%..-32% off narrow kana (`と`, `し`, `ら`)! Restore calm personal space especially at `kana <-> kanji` (`と和`, `行と`)!
-            if k1 == "kanji" and k2 == "kanji":
-                raw_k[i] = 0.024
-            elif (k1 == "kanji") != (k2 == "kanji") and k2 not in ("chouon",) and k1 not in ("chouon",):
-                raw_k[i] = 0.048 if c1 == "と" else (0.042 if c1 in palt_overtrimmed else 0.028)
-            elif k1 == "chouon" or k2 == "chouon":
-                raw_k[i] = -0.008
-            elif k1 == "small_kana" or k2 == "small_kana":
-                raw_k[i] = 0.010
-            elif k1 == "hiragana" and k2 == "hiragana":
-                raw_k[i] = 0.044 if c1 == "と" else (0.036 if c1 in palt_overtrimmed else 0.022)
-            else:
-                raw_k[i] = 0.014
-
-        # 3-char sliding-window smoothing across CJK triads
-        bal = list(raw_k)
-        for _ in range(2):
-            nxt = list(bal)
-            for i in range(1, n_pairs):
-                if all(
-                    profs[j][0] in ("kanji", "hiragana", "katakana", "small_kana", "chouon")
-                    for j in (i - 1, i, i + 1)
-                ):
-                    diff = bal[i] - bal[i - 1]
-                    nxt[i - 1] = round(max(-0.045, min(0.085, nxt[i - 1] + diff * 0.18)), 4)
-                    nxt[i] = round(max(-0.045, min(0.085, nxt[i] - diff * 0.18)), 4)
-            bal = nxt
-
+        units = _tokenize_optical_units_py(text)
         pieces = []
         idx = 0
-        while idx < len(chars):
+        while idx < len(units):
             if idx in wbr_indices:
                 pieces.append("<wbr>")
-            if re.match(r"[A-Za-z]", chars[idx]):
+            if re.match(r"^[A-Za-z0-9]+$", units[idx]):
                 j = idx + 1
-                while j < len(chars) and j not in wbr_indices and re.match(r"[A-Za-z0-9.+#\-_']", chars[j]):
+                while j < len(units) and j not in wbr_indices and re.match(r"^[A-Za-z0-9.+#\-_']+$", units[j]):
                     j += 1
-                run_txt = "".join(chars[idx:j])
-                if re.search(r"[a-z]", run_txt):
-                    pieces.append(f'<span class="ed-latin">{_esc(run_txt)}</span>')
-                    idx = j
-                    continue
-                if len(re.findall(r"[A-Z]", run_txt)) >= 2:
-                    pieces.append(f'<span class="ed-caps">{_esc(run_txt)}</span>')
-                    idx = j
-                    continue
-            tr = bal[idx] if idx < n_pairs else 0.0
-            esc_c = _esc(chars[idx])
-            if abs(tr) >= 0.008:
-                pieces.append(f'<span style="letter-spacing:{tr}em">{esc_c}</span>')
-            else:
-                pieces.append(esc_c)
+                grp = units[idx:j]
+                joined = "".join(grp)
+                cls = "ed-caps-optical" if (not re.search(r"[a-z]", joined) and len(re.findall(r"[A-Z]", joined)) >= 2) else "ed-latin-optical"
+                inner_spans = "".join(f'<span data-ed-u="1">{_esc(u)}</span>' for u in grp)
+                pieces.append(f'<span class="{cls}">{inner_spans}</span>')
+                idx = j
+                continue
+            pieces.append(f'<span data-ed-u="1">{_esc(units[idx])}</span>')
             idx += 1
 
-        return f'<{tag}{attrs}><span class="ed-optical">{"".join(pieces)}</span></{tag}>'
+        return (
+            f'<{tag}{attrs}><span class="ed-optical">'
+            f'<span class="ed-sr-only">{_esc(text)}</span>'
+            f'<span aria-hidden="true">{"".join(pieces)}</span>'
+            f"</span></{tag}>"
+        )
 
-    return re.sub(r"<(h[12])(\s[^>]*)?>(.*?)</\1>", _transform_heading, html_str, flags=re.DOTALL | re.IGNORECASE)
+    return re.sub(r"<(h[1-3])(\s[^>]*)?>(.*?)</\1>", _transform_heading, html_str, flags=re.DOTALL | re.IGNORECASE)
 
 
 def apply_micro_fitting(html_str: str, rules: Iterable[Tuple[str, str]]) -> str:

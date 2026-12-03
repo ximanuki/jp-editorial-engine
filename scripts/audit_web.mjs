@@ -122,6 +122,7 @@ async function launchHeadlessCDP(chromeBin) {
   const args = [
     "--headless=new",
     "--disable-gpu",
+    "--allow-file-access-from-files",
     "--no-first-run",
     "--no-default-browser-check",
     "--remote-debugging-port=0",
