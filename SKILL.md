@@ -1,0 +1,124 @@
+---
+name: jp-editorial-fitting
+description: >-
+  Japanese long-form editorial typesetting (組版・箱組み) and line-by-line paragraph/cell micro-fitting
+  (追い込み・突き出し) for HTML-to-PDF reports, whitepapers, proposals, and books. Eliminates right-edge
+  rag, 1-to-5-char widow lines (短行落ち・末尾1文字落ち), over-stretched justification gaps, broken
+  number+unit tokens, and Pandoc/BudouX layout traps using PyMuPDF coordinate auditing and CSS micro-tracking.
+  Use when generating or polishing multi-page Japanese PDFs, whitepapers, policy proposals, or print layouts.
+---
+
+# Japanese Editorial Hakogumi & Micro-Fitting (`jp-editorial-fitting`)
+
+A discipline and automated audit workflow that reproduces how human Japanese editorial designers (*版面設計・文字組版デザイナー*) fit multi-page documents line by line: achieving **crisp rectangular right edges (*箱組み / ベタ組みジャスティファイ*)** AND **unbroken semantic flow (*追い込み・突き出しによる短行落ち解消*)** simultaneously on a locked baseline grid.
+
+---
+
+## 1. When to Use (vs. Slide/Card Skills)
+
+| Medium | Wrapping Strategy | Right Edge | Why |
+|---|---|---|---|
+| **Slides / X Cards / Hero Copy** (1–3 short lines) | `BudouX <wbr>` + `word-break: keep-all` + `text-align: left` | Intentional phrase rag | Large display type looks best broken at semantic clauses (`文節改行`). |
+| **Long-Form PDF / Whitepaper / Book / Prose Tables** (Multi-page A4/B5) | **`word-break: normal` + `line-break: strict` + `text-align: justify` + Pinpoint `.nowrap`** | **Flush rectangular edge (*箱組み*)** | Applying `BudouX + keep-all` to long-form prose either leaves 4–8 char holes on the right edge (if `left`) or blows up inter-character spacing (if `justify`). |
+
+> **Rule #1 — Never apply `BudouX` + `word-break: keep-all` to long-form body paragraphs or table cells.**  
+> Restrict `BudouX` + `keep-all` strictly to display headings (`h1`–`h4`) and cover copy.
+
+---
+
+## 2. Five Structural Rules of Japanese HTML-to-PDF Typesetting
+
+### 2.1 Locked Single-Unit Baseline Grid (`pt`, Never Per-Page Font Scaling)
+- Define **one** fixed body `font-size` and `line-height` in `pt` across the entire book (e.g., `8.5pt / 13.5pt` or `8.35pt / 13.0pt`).
+- **Never** shrink body `font-size` or `line-height` on dense pages (`.page-dense`, `.page-medium`). Readers immediately sense vertical rhythm drift when adjacent pages have different leading. Instead, scale figure containers (`max-height`), table cell padding, or edit copy concisely.
+- Set `em { font-style: normal; }`: Japanese fonts lack true italics; browser oblique synthesis (`font-style: italic`) shears kanji/kana ugly. Differentiate notes/citations via weight, size, or muted ink (`#52525B`).
+
+### 2.2 Hakogumi Justification + JIS Strict Kinsoku (`箱組み × 厳格禁則`)
+```css
+body {
+  font-size: 8.5pt;
+  line-height: 13.5pt;
+  letter-spacing: 0.010em;
+  font-feature-settings: "halt" 1; /* Half-width CJK brackets/punctuation */
+  font-kerning: normal;
+  text-autospace: normal;          /* Subtle 1/8em CJK-Latin spacing (Chrome 120+) */
+  line-break: strict;              /* JIS X 4051 strict kinsoku (no small kana/iteration marks at line head) */
+  word-break: normal;              /* Allow standard CJK beta-gumi wrapping */
+  overflow-wrap: break-word;
+}
+
+p, li, blockquote p {
+  text-align: justify;             /* Flush right edge; final line stays left-aligned automatically */
+}
+```
+- Keep single-line metadata lists, TOC entries, and narrow table label/metric columns `text-align: left;`. Apply `text-align: justify;` only to wide prose columns (`> 150pt`).
+
+### 2.3 Pinpoint Compound Token Protection (`.nowrap`)
+Instead of `word-break: keep-all` on everything, wrap **only inseparable tokens** in `<span class="nowrap">` (`white-space: nowrap`) outside HTML tags and `<svg>` blocks:
+1. **Numbers + Units / Counters**: `12,688,500円`, `約1,420万円`, `58.9％`, `26.6km`, `n=380`, `3カ年`, `1車線`
+2. **Japanese Eras & Dates**: `令和8年度`, `令和9年2月6日`, `2026年10月`
+3. **Postal / Phone / Section Refs**: `〒100-0001`, `03-1234-5678`, `p.4`
+4. **Polite Sentence Closings (Preventing 1-char widows)**: `お願い申し上げます。`, `まいりたいと存じます。`
+
+Use `scripts/fitting_helpers.py` (`apply_editorial_nowrap` and `apply_heading_budoux`) to automate this cleanly.
+
+### 2.4 Defeating Pandoc HTML Traps
+When converting Markdown to HTML via Pandoc (`pandoc -f markdown -t html`), three defaults break editorial layouts:
+1. **Loose-List `<p>` Double Margin**: Nested lists output `<li><p>...</p><ul>...</ul></li>`, injecting paragraph bottom margins inside list items and breaking line-leading uniformity. Always add:
+   ```css
+   li > p { margin: 0 !important; padding: 0 !important; font-size: inherit !important; line-height: inherit !important; }
+   li:last-child { margin-bottom: 0; }
+   ```
+2. **Auto `<colgroup>` & Inline `style="text-align: left;"`**: Markdown pipe tables (`| :--- |`) emit `<colgroup><col style="width: ...">` and inline `style="text-align: left;"` on every `<td>`, overriding CSS column grids and blocking `text-align: justify` in prose columns. Strip both after Pandoc conversion and use `table { width: 100%; table-layout: fixed; }` with explicit percentage column widths per table archetype.
+3. **Named `@page` Margin Reset & Double Page-Break Blank Pages**: In Chromium CSS Paged Media, every named `@page chapter { ... }` block must redeclare `size: A4; margin: ...;` explicitly, and never combine an empty `<div class="page-break"></div>` with a container that already has `break-before: page;`.
+
+---
+
+## 3. Iterative Line-by-Line Fitting Workflow (*追い込み・突き出し*)
+
+Human editorial designers never ship the first raw pass of text flow. Follow this closed-loop workflow until `audit_typesetting.py` reports **0 issues** AND visual PNG inspection passes every page:
+
+### Step 1: Render PDF & Run Coordinate Audit
+```bash
+python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --min-last 6
+```
+`audit_typesetting.py` inspects actual glyph bounding boxes via PyMuPDF (`fitz`), automatically merging horizontal sub-fragments caused by OpenType `"halt"` punctuation kerning, and flags four defects:
+- **`WIDOW` (短行落ち・末尾1〜5文字落ち)**: Paragraph or cell last line has `<= N` core characters (e.g., `...提言いたしま / す。` or `...定着を / 実証`).
+- **`RAG` (行末欠け)**: Non-final line in a wide column (`> 140pt`) stops `> 6.5pt` short of the column's right edge.
+- **`STRETCH` (字間開き過ぎ)**: Justified line expands inter-character spacing beyond `+1.35pt/char` (usually caused by an overly long `.nowrap` span or URL).
+- **`SPLIT_NUM` / `SPLIT_PREFIX` (数値単位割れ・接頭割れ)**: Number separated from its unit (`1,200 / 円`) or era separated from digits (`令和 / 8年`).
+
+### Step 2: Apply Micro-Tracking (*Oikomi* 追い込み / *Tsukidashi* 突き出し)
+Fix each flagged paragraph, list item, or table cell individually while keeping `font-size` and `line-height` **100% unchanged**:
+
+```css
+/* Imperceptible DTP tracking range: -0.022em to +0.030em (±20–30/1000 em) */
+.fit-tight-1 { letter-spacing: 0.002em !important; }  /* Pulls ~1.5 chars over 3 lines */
+.fit-tight-2 { letter-spacing: -0.006em !important; } /* Pulls ~3.0 chars over 3 lines */
+.fit-tight-3 { letter-spacing: -0.014em !important; } /* Pulls ~4.5 chars over 3 lines */
+.fit-tight-4 { letter-spacing: -0.022em !important; } /* Pulls ~1.8 chars on a single 55-char line */
+.fit-loose-1 { letter-spacing: 0.020em !important; }  /* Pushes ~2.0 chars to next line */
+.fit-loose-2 { letter-spacing: 0.030em !important; }  /* Pushes ~3.5 chars to next line */
+```
+
+**Decision Matrix for Widows (`WIDOW`)**:
+1. **1–2 char widow (`す。`, `ます。`, `置）`)**: Always **pull up (*追い込み / Oikomi*)** using `.fit-tight-1`..`4`. Saving an entire line also improves vertical breathing room.
+2. **4–6 char widow (`ております。`, `し上げます。`, `果をもたらします。`)**:
+   - On a 4+ line paragraph where pulling saves space cleanly → try `.fit-tight-2`..`3`.
+   - On a 2–3 line paragraph where pulling would exceed `-0.024em` → **push out (*突き出し / Tsukidashi*)** using `.fit-loose-1`..`2` + `.nowrap` on the closing phrase so the final line carries a natural 10–14 character semantic unit (`お願い申し上げます。`, `挑戦を続けております。`).
+3. **Multi-column table cell widows**: Tune `table-layout: fixed` column width percentages by `0.5%–2.0%` first! Often shifting `1.5%` from a spacious metric column to a prose column eliminates 3-line cell wraps across the entire table without touching tracking.
+4. **Copy micro-editing (Last resort, only when permitted)**: If a 1-line bullet overflows by 3–4 chars (`25pt+`) and cannot be pulled within `-0.022em`, tighten redundant functional particles without altering meaning (e.g., `施策を共同で推進することを提言いたします` → `施策の共同推進を提言いたします`), never touching quotes, proper nouns, numbers, or locked statements.
+
+### Step 3: Mandatory Visual Inspection (Render Every Page to PNG)
+Automated bbox auditing catches geometric defects, but **never ship without inspecting rendered page PNGs (`140–150 DPI`)**:
+- Check optical balance around SVG figures, callout left rules, running headers, and page folios.
+- Check that no narrow table column wraps mid-parenthesis (e.g., `(25.3％)`).
+- Confirm total page count matches the target specification with zero trailing blank pages.
+
+---
+
+## 4. Bundled Resources
+
+- [`scripts/audit_typesetting.py`](scripts/audit_typesetting.py): Standalone CLI PDF auditor (`--min-last`, `--rag-tol`, `--stretch-tol`, `--expected-pages`, `--json`). Returns exit code `0` when clean, `1` when fitting candidates or page-count mismatches remain.
+- [`scripts/fitting_helpers.py`](scripts/fitting_helpers.py): Reusable Python post-processors for Pandoc/HTML pipelines (`sanitize_pandoc_tables`, `apply_micro_fitting`, `apply_editorial_nowrap`, `apply_heading_budoux`).
+- [`assets/editorial-hakogumi.css`](assets/editorial-hakogumi.css): Reference A4 print CSS stylesheet implementing locked `pt` baseline rhythm, Hakogumi justification, unboxed editorial tables, Pandoc loose-list resets, and `.fit-tight-*` / `.fit-loose-*` utilities.

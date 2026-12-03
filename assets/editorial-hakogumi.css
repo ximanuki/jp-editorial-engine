@@ -1,0 +1,159 @@
+/* ==========================================================================
+   editorial-hakogumi.css
+   Reference Print Stylesheet for A4 Japanese Editorial Hakogumi & Micro-Fitting
+   ========================================================================== */
+
+@page {
+    size: A4;
+    margin: 15mm 18mm 15mm 18mm;
+}
+
+@page :first {
+    margin: 18mm 20mm 18mm 20mm;
+    @top-left { content: none; }
+    @top-right { content: none; }
+    @bottom-center { content: none; }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+/* 1. Unified Book Baseline Grid & JIS Strict Kinsoku */
+body {
+    font-family: "AxisStd-Regular", "AXIS Std", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-weight: 400;
+    font-size: 8.5pt;
+    line-height: 13.5pt;
+    letter-spacing: 0.010em;
+    color: #18181B;
+    background: #FFFFFF;
+    margin: 0;
+    padding: 0;
+    text-align: left;
+    font-feature-settings: "halt" 1;
+    font-kerning: normal;
+    text-autospace: normal;
+    line-break: strict;
+    word-break: normal;
+    overflow-wrap: break-word;
+}
+
+/* Prevent browser synthetic oblique shearing on Japanese glyphs */
+em {
+    font-style: normal;
+    color: #52525B;
+}
+
+strong {
+    font-weight: 500;
+    color: #18181B;
+}
+
+/* 2. Display Headings: Serif + Proportional Kerning + Phrase Wrapping */
+h1, h2, h3, h4 {
+    font-family: "A P-OTF A1 Mincho StdN", "Hiragino Mincho ProN", "Noto Serif JP", serif;
+    color: #18181B;
+    font-weight: 600;
+    letter-spacing: 0.018em;
+    text-align: left;
+    font-feature-settings: "palt" 1, "kern" 1;
+    font-kerning: normal;
+    text-autospace: normal;
+    font-variant-numeric: lining-nums;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+/* 3. Hakogumi (Flush Right Edge) on Prose Paragraphs, Lists & Callouts */
+p {
+    margin: 0 0 4pt 0;
+    text-align: justify;
+}
+
+ul, ol {
+    margin: 1.5pt 0 4.5pt 0;
+    padding-left: 13pt;
+}
+
+li {
+    margin: 0 0 2.2pt 0;
+    text-align: justify;
+}
+
+/* Reset Pandoc loose-list inner <p> double margins */
+li > p {
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: inherit !important;
+    line-height: inherit !important;
+}
+
+li:last-child {
+    margin-bottom: 0;
+}
+
+blockquote {
+    border: none;
+    border-left: 1.5pt solid #16325C;
+    margin: 6.5pt 0 5.5pt 1.5pt;
+    padding: 1pt 0 1pt 9pt;
+    color: #3F3F46;
+}
+
+blockquote p {
+    text-align: justify;
+}
+
+/* 4. Unboxed Open Horizontal-Rule Editorial Tables */
+table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 5pt 0;
+    font-size: 7.75pt;
+    line-height: 11.5pt;
+    letter-spacing: 0.010em;
+    font-variant-numeric: lining-nums tabular-nums;
+    border-top: 1.1pt solid #16325C;
+    border-bottom: 0.9pt solid #18181B;
+}
+
+th, td {
+    border: none;
+    padding: 3.2pt 5pt;
+    vertical-align: top;
+    text-align: left;
+}
+
+th {
+    font-weight: 500;
+    border-bottom: 0.7pt solid #18181B;
+}
+
+tbody tr {
+    border-bottom: 0.5pt solid #E4E4E7;
+}
+
+tbody tr:last-child {
+    border-bottom: none;
+}
+
+/* Apply .col-prose or nth-child selector to wide narrative table columns (> 150pt) */
+td.col-prose {
+    text-align: justify;
+}
+
+/* 5. Pinpoint Compound Token Protection */
+.nowrap {
+    white-space: nowrap;
+}
+
+/* 6. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)
+      Imperceptible DTP range (-22/1000 em to +30/1000 em) */
+.fit-tight-1 { letter-spacing: 0.002em !important; }
+.fit-tight-2 { letter-spacing: -0.006em !important; }
+.fit-tight-3 { letter-spacing: -0.014em !important; }
+.fit-tight-4 { letter-spacing: -0.022em !important; }
+.fit-loose-1 { letter-spacing: 0.020em !important; }
+.fit-loose-2 { letter-spacing: 0.030em !important; }

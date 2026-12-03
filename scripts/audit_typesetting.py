@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+audit_typesetting.py — Precision Japanese Editorial Hakogumi, Widow, Rag & Stretch Auditor
+
+Inspects glyph/line bounding boxes in a rendered PDF via PyMuPDF (fitz) and detects:
+  1. WIDOW (短行落ち・末尾1〜N文字落ち): Paragraph or table-cell final lines with <= N core characters.
+  2. RAG (行末欠け): Non-final lines in wide columns stopping short of the right column edge.
+  3. STRETCH (字間開き過ぎ): Justified lines with excessive inter-character expansion.
+  4. SPLIT_NUM / SPLIT_PREFIX (数値単位割れ・接頭割れ): Numbers split from units or eras across lines.
+  5. PAGE_COUNT: Optional exact page-count assertion.
+
+Usage:
+  python3 scripts/audit_typesetting.py output.pdf --expected-pages 10 --min-last 6
+  python3 scripts/audit_typesetting.py output.pdf --json
+"""
+import sys
+import re
+import json
+import argparse
+import fitz  # PyMuPDF
+
+PUNCT_STRIP = re.compile(
+    r"^[\s\u200b「『（【〔〈《［｛(\[]+|[\s\u200b。、．，・：；）」』】〕〉》］｝)\].,:;!?]+$"
+)
+
+
+def clean_visible(s: str) -> str:
+    return re.sub(r"[\s\u200b]+", "", s)
+
+
+def estimate_natural_width(vis_str: str, font_size: float) -> float:
+    w = 0.0
+    for ch in vis_str:
+        cp = ord(ch)
+        if cp < 128:
+            w += font_size * 0.52
+        elif ch in "「」（）【】『』〔〕〈〉《》、。．，・：；":
+            w += font_size * 0.65
+        else:
+            w += font_size * 1.00
+    return w
+
+
+def audit_pdf(
+    pdf_path: str,
+    min_last_chars: int = 5,
+    rag_tol_pt: float = 6.5,
+    stretch_tol_pt: float = 1.35,
+    expected_pages: int = 0,
+    skip_pages: tuple = (1,),
+    min_font_pt: float = 7.4,
+    max_font_pt: float = 9.8,
+    header_y_pt: float = 45.0,
+    footer_y_pt: float = 795.0,
+    as_json: bool = False,
+) -> int:
+    doc = fitz.open(pdf_path)
+    report = {
+        "pdf": pdf_path,
+        "pages": len(doc),
+        "expected_pages": expected_pages or None,
+        "page_count_ok": (len(doc) == expected_pages) if expected_pages else True,
+        "issues_by_page": {},
+        "total_issues": 0,
+    }
+
+    if not as_json:
+        print(f"=== Editorial Typesetting Audit: {pdf_path} ({len(doc)} pages) ===")
+        if expected_pages and len(doc) != expected_pages:
+            print(
+                f"  [CRITICAL/PAGE_COUNT] Expected {expected_pages} pages, got {len(doc)} pages!"
+            )
+
+    for pno in range(len(doc)):
+        page_no = pno + 1
+        if page_no in skip_pages:
+            if not as_json:
+                print(f"\nPage {page_no}: SKIPPED (cover/display page)")
+            continue
+
+        page = doc[pno]
+        pdict = page.get_text("dict")
+        page_issues = []
+
+        bullet_ys = []
+        all_lines = []
+        for b in pdict.get("blocks", []):
+            if b.get("type") != 0:
+                continue
+            for ln in b.get("lines", []):
+                bbox = ln["bbox"]
+                if bbox[1] < header_y_pt or bbox[1] > footer_y_pt:
+                    continue
+                spans = ln.get("spans", [])
+                txt = "".join(sp["text"] for sp in spans)
+                vis = clean_visible(txt)
+                if not vis:
+                    continue
+                if vis in ("•", "◦", "▪", "・", "-"):
+                    bullet_ys.append((bbox[0], bbox[1]))
+                    continue
+                max_size = max((sp["size"] for sp in spans), default=0.0)
+                if max_size < min_font_pt or max_size > max_font_pt:
+                    continue
+                # Skip single-line TOC entries ending with page reference like (p.4)
+                if re.search(r"[（(]p\.\d+[）)]$", vis):
+                    continue
+                all_lines.append(
+                    {
+                        "x0": bbox[0],
+                        "y0": bbox[1],
+                        "x1": bbox[2],
+                        "y1": bbox[3],
+                        "width": bbox[2] - bbox[0],
+                        "text": txt.strip(),
+                        "vis": vis,
+                        "size": max_size,
+                    }
+                )
+
+        def has_bullet_marker(ln_obj) -> bool:
+            for bx, by in bullet_ys:
+                if abs(by - ln_obj["y0"]) < 3.5 and -22.0 <= (bx - ln_obj["x0"]) <= 2.0:
+                    return True
+            return False
+
+        # Pre-pass: Merge horizontal line fragments split by OpenType "halt" negative kerning
+        all_lines.sort(key=lambda d: (round(d["y0"] / 2.5), d["x0"]))
+        merged_lines = []
+        for ln in all_lines:
+            if merged_lines:
+                prev = merged_lines[-1]
+                same_row = abs(ln["y0"] - prev["y0"]) < 2.2
+                adjacent_x = -16.0 <= (ln["x0"] - prev["x1"]) <= 4.0
+                same_sz = abs(ln["size"] - prev["size"]) < 1.0
+                if same_row and adjacent_x and same_sz:
+                    prev["x1"] = max(prev["x1"], ln["x1"])
+                    prev["y0"] = min(prev["y0"], ln["y0"])
+                    prev["y1"] = max(prev["y1"], ln["y1"])
+                    prev["width"] = prev["x1"] - prev["x0"]
+                    prev["text"] = prev["text"] + ln["text"]
+                    prev["vis"] = prev["vis"] + ln["vis"]
+                    prev["size"] = max(prev["size"], ln["size"])
+                    continue
+            merged_lines.append(ln)
+        all_lines = merged_lines
+
+        # Group lines into visual paragraphs / multi-line cells
+        used = [False] * len(all_lines)
+        groups = []
+        all_lines.sort(key=lambda d: (round(d["x0"] / 10.0), d["y0"]))
+
+        for i, ln in enumerate(all_lines):
+            if used[i]:
+                continue
+            grp = [ln]
+            used[i] = True
+            last = ln
+            ref_dy = None
+            for j in range(i + 1, len(all_lines)):
+                if used[j]:
+                    continue
+                cand = all_lines[j]
+                same_col = abs(cand["x0"] - last["x0"]) < 8.0
+                same_sz = abs(cand["size"] - last["size"]) < 0.45
+                dy = cand["y0"] - last["y0"]
+                max_ratio = 1.90 if last["size"] >= 8.8 else 1.66
+                is_next_line = (last["size"] * 1.15) <= dy <= (last["size"] * max_ratio)
+                if ref_dy is not None and abs(dy - ref_dy) > 1.3:
+                    is_next_line = False
+                starts_new_item = (
+                    cand["vis"].startswith(("・", "◦", "※", "①", "②", "③", "④", "【", "（1）", "（2）"))
+                    or has_bullet_marker(cand)
+                    or (cand["vis"].startswith("(") and cand["vis"].endswith(")"))
+                    or (
+                        cand["vis"].startswith("（")
+                        and cand["vis"].endswith("）")
+                        and len(grp) == 1
+                        and cand["size"] < last["size"] - 0.15
+                    )
+                )
+                if same_col and same_sz and is_next_line and not starts_new_item:
+                    if ref_dy is None:
+                        ref_dy = dy
+                    grp.append(cand)
+                    used[j] = True
+                    last = cand
+            if len(grp) >= 2:
+                groups.append(grp)
+
+        groups.sort(key=lambda g: g[0]["y0"])
+
+        for g in groups:
+            col_right = max(x["x1"] for x in g)
+            col_width = col_right - g[0]["x0"]
+            last = g[-1]
+            last_core = PUNCT_STRIP.sub("", last["vis"])
+
+            if col_width < 125:
+                continue
+
+            # 1. Widow / Stub last line
+            if 0 < len(last_core) <= min_last_chars:
+                page_issues.append(
+                    {
+                        "type": "WIDOW",
+                        "chars": len(last_core),
+                        "y": round(last["y0"], 1),
+                        "context": f"...{g[-2]['vis'][-14:]} / '{last['vis']}'",
+                    }
+                )
+
+            # 2. Right-edge rag on non-final lines
+            if col_width > 140:
+                for idx, ln in enumerate(g[:-1]):
+                    if ln["vis"].startswith("【") and "】" in ln["vis"] and idx == 0:
+                        continue
+                    gap = col_right - ln["x1"]
+                    if gap > rag_tol_pt:
+                        page_issues.append(
+                            {
+                                "type": "RAG",
+                                "gap_pt": round(gap, 1),
+                                "line": f"L{idx+1}/{len(g)}",
+                                "y": round(ln["y0"], 1),
+                                "context": f"...{ln['vis'][-18:]}",
+                            }
+                        )
+
+            # 3. Over-stretched justified line
+            for idx, ln in enumerate(g[:-1]):
+                if len(ln["vis"]) >= 12:
+                    nat = estimate_natural_width(ln["vis"], ln["size"])
+                    extra_per_char = (ln["width"] - nat) / max(1, len(ln["vis"]) - 1)
+                    if extra_per_char > stretch_tol_pt:
+                        page_issues.append(
+                            {
+                                "type": "STRETCH",
+                                "extra_pt": round(extra_per_char, 2),
+                                "line": f"L{idx+1}/{len(g)}",
+                                "y": round(ln["y0"], 1),
+                                "context": f"{ln['vis'][:22]}...",
+                            }
+                        )
+
+            # 4. Broken number+unit or prefix across lines
+            for idx in range(len(g) - 1):
+                end_txt = g[idx]["vis"]
+                next_txt = g[idx + 1]["vis"]
+                if re.search(r"[0-9,.\uFF10-\uFF19]$", end_txt) and re.match(
+                    r"^(万|億|兆|円|％|%|人|名|件|店|社|回|年|月|日|km|m|kg|g|カ年|車線|歳|倍|割)",
+                    next_txt,
+                ):
+                    page_issues.append(
+                        {
+                            "type": "SPLIT_NUM",
+                            "y": round(g[idx]["y0"], 1),
+                            "context": f"'{end_txt[-8:]}' / '{next_txt[:8]}'",
+                        }
+                    )
+                if re.search(r"(令和|昭和|平成|第|約|n=|〒)$", end_txt):
+                    page_issues.append(
+                        {
+                            "type": "SPLIT_PREFIX",
+                            "y": round(g[idx]["y0"], 1),
+                            "context": f"'{end_txt[-8:]}' / '{next_txt[:8]}'",
+                        }
+                    )
+
+        report["issues_by_page"][str(page_no)] = page_issues
+        report["total_issues"] += len(page_issues)
+
+        if not as_json:
+            if page_issues:
+                print(f"\nPage {page_no} ({len(page_issues)} items):")
+                for iss in page_issues:
+                    if iss["type"] == "WIDOW":
+                        print(f"  [WIDOW/{iss['chars']}文字落ち] y={iss['y']}: {iss['context']}")
+                    elif iss["type"] == "RAG":
+                        print(
+                            f"  [RAG/行末欠け {iss['gap_pt']}pt] {iss['line']} y={iss['y']}: {iss['context']}"
+                        )
+                    elif iss["type"] == "STRETCH":
+                        print(
+                            f"  [STRETCH/字間開き +{iss['extra_pt']}pt/字] {iss['line']} y={iss['y']}: {iss['context']}"
+                        )
+                    else:
+                        print(f"  [{iss['type']}] y={iss['y']}: {iss['context']}")
+            else:
+                print(f"\nPage {page_no}: CLEAN (0 issues)")
+
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(f"\n=== Total detected fitting candidates: {report['total_issues']} ===")
+
+    return report["total_issues"] + (0 if report["page_count_ok"] else 100)
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description="Audit Japanese editorial PDF for widows, right-edge rag, over-stretched lines, and split tokens."
+    )
+    ap.add_argument("pdf", help="Path to rendered PDF file")
+    ap.add_argument(
+        "--min-last",
+        type=int,
+        default=5,
+        help="Flag last lines with <= N non-punctuation characters (default: 5)",
+    )
+    ap.add_argument(
+        "--rag-tol",
+        type=float,
+        default=6.5,
+        help="Max allowed right-edge gap in pt on non-final lines (default: 6.5)",
+    )
+    ap.add_argument(
+        "--stretch-tol",
+        type=float,
+        default=1.35,
+        help="Max allowed extra inter-char spacing in pt (default: 1.35)",
+    )
+    ap.add_argument(
+        "--expected-pages",
+        type=int,
+        default=0,
+        help="Assert exact total page count if > 0",
+    )
+    ap.add_argument(
+        "--skip-pages",
+        type=str,
+        default="1",
+        help="Comma-separated 1-based page numbers to skip (e.g. '1' for cover, '' for none)",
+    )
+    ap.add_argument("--json", action="store_true", help="Output structured JSON report")
+    args = ap.parse_args()
+
+    skip = tuple(int(x) for x in args.skip_pages.split(",") if x.strip().isdigit())
+    rc = audit_pdf(
+        pdf_path=args.pdf,
+        min_last_chars=args.min_last,
+        rag_tol_pt=args.rag_tol,
+        stretch_tol_pt=args.stretch_tol,
+        expected_pages=args.expected_pages,
+        skip_pages=skip,
+        as_json=args.json,
+    )
+    sys.exit(1 if rc > 0 else 0)
+
+
+if __name__ == "__main__":
+    main()
