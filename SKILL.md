@@ -30,28 +30,30 @@ A discipline and automated audit workflow that reproduces how human Japanese edi
 
 ## 2. Five Structural Rules of Japanese HTML-to-PDF Typesetting
 
-### 2.1 Locked Single-Unit Baseline Grid & Modular Vertical Rhythm (`版面設計・上下余白の近接原則`)
+### 2.1 Locked Single-Unit Baseline Grid & Uniform Typographic Color (`版面設計・1L固定比率スケールと紙面密度の均一化`)
 - **Page Margins (`版面マージン`)**: Give A4 pages balanced editorial margins (e.g. `margin: 18.5mm 18.5mm 17.5mm 18.5mm`) so running headers breathe and content sits gracefully inside the sheet rather than hugging the top edge.
-- **Generous Reading Leading (`行送り`)**: Define **one** fixed body `font-size` and `line-height` in `pt` across the entire book — **`8.55pt / 14.8pt` (`1.73x`, 約四分三アキ相当)** is ideal for Japanese editorial sans-serif (`AXIS Std`, `Hiragino Sans`).
-- **2.1 : 1 Heading Proximity Rule (`見出しの上広く・下狭く`)**: Never use equal or cramped margins around headings. Enforce a >2:1 top-to-bottom ratio so each heading visually groups with the section below it:
-  - `h1`: `padding: 8pt 0 7.5pt; margin: 0 0 12.5pt;`
-  - `h2`: `margin: 15.5pt 0 7.5pt; padding-bottom: 4pt;`
-  - `h3`: `margin: 13pt 0 5.5pt; padding: 1pt 0 1pt 7.5pt;`
-  - `p`: `margin: 0 0 6pt;` / `li`: `margin: 0 0 4pt;` (clearly wider than intra-item line wrap)
-- **Full-Frame Bottom-Anchored Swiss Grid (`下端基準ライン統一・充填率 98%`)**: In page-per-section whitepapers, never leave 30%–50% blank space at the bottom of pages. Wrap semantic section units (`H2/H3 + prose/table`) into `.unit-group` containers inside a fixed-height page container (`height: 258mm; display: flex; flex-direction: column; justify-content: space-between;`), keeping headings tightly bound to their own content inside each `.unit-group` while distributing inter-section breathing space down to a **consistent bottom baseline (`y ≈ 780pt–784pt`, `98%–99%` fill)** across every page! For showcase 4-row synthesis matrices, give `.unit-matrix` `flex: 1; display: flex; flex-direction: column;` and `table { flex: 1; height: 100%; }` with `td { vertical-align: middle; }` so rows distribute evenly without artificial empty holes.
+- **Generous Reading Leading (`行送り`)**: Define **one** fixed body `font-size` and `line-height` in `pt` across the entire book — **`8.65pt / 15.6pt` (`1.80x`, `1L = 15.6pt`)** is ideal for Japanese editorial sans-serif (`AXIS Std`, `Hiragino Sans`).
+- **Fixed Proportional Margin Scale (`全階層固定比率・space-between 禁止`)**: **Never** use `justify-content: space-between` across body sections on multi-page text documents — variable elastic stretching leaves dense clusters tight while creating awkward empty holes ("floating islands") between sections on sparser pages. Instead, lock every element's vertical spacing to a fixed multiple of `1L` (`15.6pt`) with a **>2.1 : 1 top-to-bottom proximity ratio** on headings:
+  - `h1`: `padding: 8.5pt 0 8pt; margin: 0 0 14pt;`
+  - `h2`: `margin: 18.5pt 0 8.5pt; padding-bottom: 4.5pt;` (`h2 + h3`: `margin-top: 9.5pt;` to prevent double-stacking)
+  - `h3`: `margin: 15pt 0 6.8pt; padding: 1.2pt 0 1.2pt 8pt;`
+  - `p`: `margin: 0 0 7.2pt;` (`~0.46L`) / `li`: `margin: 0 0 5.0pt;` (`~0.32L`, clearly wider than intra-item wrap)
+- **Structural Density Harmonization (`構造によるグレーバリュー均一化`)**: When page fill ratios vary across chapters under a fixed scale, harmonize density structurally rather than distorting vertical spacing:
+  - **On bottleneck dense pages (`> 95%`)**: Style table footnotes/annotations as compact `.table-note` (`7.45pt / 12.0pt`) to free global baseline breathing room without shrinking body copy.
+  - **On sparse 4-item synthesis pages (`< 68%`)**: Convert flat 4-row tables into an unboxed **2×2 Four-Quadrant Editorial Grid (`.effect-grid-2x2`)** with `01–04` serif display indices, `18pt` inner column gutters, and identical `8.65pt / 15.6pt` body copy so every page lands naturally in a calm `75%–93%` gallery band.
 - **Never** shrink body `font-size` or `line-height` on dense pages (`.page-dense`). Set `em { font-style: normal; }` to avoid synthetic CJK oblique shearing.
 
-### 2.2 Hakogumi Justification + JIS Strict Kinsoku (`箱組み × 厳格禁則`)
+### 2.2 Morphological Hakogumi Justification + JIS Strict Kinsoku (`形態素改行 × 箱組み × 厳格禁則`)
 ```css
 body {
-  font-size: 8.5pt;
-  line-height: 13.5pt;
+  font-size: 8.65pt;
+  line-height: 15.6pt;
   letter-spacing: 0.010em;
   font-feature-settings: "halt" 1; /* Half-width CJK brackets/punctuation */
   font-kerning: normal;
   text-autospace: normal;          /* Subtle 1/8em CJK-Latin spacing (Chrome 120+) */
   line-break: strict;              /* JIS X 4051 strict kinsoku (no small kana/iteration marks at line head) */
-  word-break: normal;              /* Allow standard CJK beta-gumi wrapping */
+  word-break: keep-all;            /* Pair with scripts/word_segmenter.py morphological <wbr> */
   overflow-wrap: break-word;
 }
 

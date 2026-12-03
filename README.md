@@ -30,19 +30,20 @@ HTML / CSS や Markdown（Pandoc + Headless Chrome）で複数ページの日本
 ```
 Markdown / HTML
    │
-   ├─ 1. 固定 pt ベースライングリッド（全ページ同一 font-size / line-height）
-   ├─ 2. 本文は word-break: normal + line-break: strict + text-align: justify（箱組み）
+   ├─ 1. 1L 基準の固定比率ベースライングリッド（space-between による不自然な引き伸ばし禁止）
+   ├─ 2. 本文は scripts/word_segmenter.py（形態素 <wbr> ＋ \u2060）＋ word-break: keep-all ＋ text-align: justify
    │     ※ BudouX + keep-all は見出し（h1〜h4）のみに限定
-   ├─ 3. 数値＋単位・年号・電話番号・文末敬語のみピンポイント .nowrap 保護
-   ├─ 4. Pandoc の <colgroup> / inline text-align 除去 ＋ table-layout: fixed 列幅設計
+   ├─ 3. 疎密差は構造で均一化（密ページの表注スリム化 .table-note ／ 4項目総括ページの 2×2 4象限グリッド化）
+   ├─ 4. Pandoc (--wrap=none) の <colgroup> / inline text-align 除去 ＋ table-layout: fixed 列幅設計
    ▼
 PDF 出力 ──► scripts/audit_typesetting.py（PyMuPDF グリフ座標監査）
+   │            ・MID_WORD（最小単語内部の語中分割）
    │            ・WIDOW（末尾短行落ち）
    │            ・RAG（非最終行の右端欠け）
    │            ・STRETCH（ジャスティファイ字間開き過ぎ）
-   │            ・SPLIT_NUM / SPLIT_PREFIX（数値単位割れ・元号割れ）
+   │            ・PAGE_COUNT（厳格ページ数一致）
    ▼
-検出箇所へ ±0.006em〜0.022em の微細トラッキング（追い込み / 突き出し）適用 ──► 全ページ CLEAN ＆ PNG 目視確認
+検出箇所へ ±0.006em〜0.028em の微細トラッキング（追い込み / 突き出し）適用 ──► 全ページ CLEAN ＆ PNG 目視確認
 ```
 
 ---

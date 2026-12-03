@@ -168,7 +168,7 @@ def protect_internal_breaks(token: str) -> str:
     """Insert WORD JOINER (\u2060) inside indivisible tokens to block UAX #14 bracket/hyphen leaks."""
     if len(token) <= 1:
         return token
-    token = re.sub(r"([」』）】〕〉》)])(?=[^\s])", r"\1" + WORD_JOINER, token)
+    token = re.sub(r"([」』）】〕〉》］｝)％%])(?=[^\s])", r"\1" + WORD_JOINER, token)
     token = re.sub(r"([「『（【〔〈《(])", r"\1" + WORD_JOINER, token)
     core, trail = token[:-1], token[-1]
     core = core.replace("-", "-" + WORD_JOINER).replace("〜", "〜" + WORD_JOINER)

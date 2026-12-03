@@ -19,12 +19,12 @@
     box-sizing: border-box;
 }
 
-/* 1. Unified Book Baseline Grid & JIS Strict Kinsoku */
+/* 1. Unified Book Baseline Grid (1L = 15.6pt) & JIS Strict Kinsoku */
 body {
     font-family: "AxisStd-Regular", "AXIS Std", "Hiragino Sans", "Noto Sans JP", sans-serif;
     font-weight: 400;
-    font-size: 8.5pt;
-    line-height: 13.5pt;
+    font-size: 8.65pt;
+    line-height: 15.6pt;
     letter-spacing: 0.010em;
     color: #18181B;
     background: #FFFFFF;
@@ -65,19 +65,44 @@ h1, h2, h3, h4 {
     overflow-wrap: anywhere;
 }
 
-/* 3. Hakogumi (Flush Right Edge) on Prose Paragraphs, Lists & Callouts */
+/* 3. Fixed 1L Proportional Scale & Hakogumi (Flush Right Edge) */
+h1 {
+    font-size: 13.4pt;
+    line-height: 19pt;
+    padding: 8.5pt 0 8pt 0;
+    margin: 0 0 14pt 0;
+}
+
+h2 {
+    font-size: 11.3pt;
+    line-height: 16.2pt;
+    padding: 0 0 4.5pt 0;
+    margin: 18.5pt 0 8.5pt 0;
+}
+
+h2 + h3 {
+    margin-top: 9.5pt;
+}
+
+h3 {
+    font-size: 9.65pt;
+    line-height: 14.8pt;
+    padding: 1.2pt 0 1.2pt 8pt;
+    margin: 15pt 0 6.8pt 0;
+}
+
 p {
-    margin: 0 0 4pt 0;
+    margin: 0 0 7.2pt 0;
     text-align: justify;
 }
 
 ul, ol {
-    margin: 1.5pt 0 4.5pt 0;
-    padding-left: 13pt;
+    margin: 4pt 0 8.5pt 0;
+    padding-left: 14pt;
 }
 
 li {
-    margin: 0 0 2.2pt 0;
+    margin: 0 0 5.0pt 0;
     text-align: justify;
 }
 
@@ -144,16 +169,37 @@ td.col-prose {
     text-align: justify;
 }
 
-/* 5. Pinpoint Compound Token Protection */
+/* 5. Unboxed 2x2 Four-Quadrant Synthesis Grid (for sparser 4-pillar pages) */
+.effect-grid-2x2 {
+    border-top: 1.1pt solid #16325C;
+    border-bottom: 0.9pt solid #18181B;
+    margin: 12pt 0 20pt 0;
+}
+.effect-row { display: flex; align-items: stretch; }
+.effect-row + .effect-row { border-top: 0.5pt solid #D4D4D8; }
+.effect-cell { flex: 1; width: 50%; padding: 19.5pt 0; }
+.effect-cell:first-child { padding-right: 18pt; border-right: 0.5pt solid #E4E4E7; }
+.effect-cell:last-child { padding-left: 18pt; }
+
+.table-note {
+    font-size: 7.45pt !important;
+    line-height: 12.0pt !important;
+    color: #52525B;
+    margin: 0 0 7pt 0 !important;
+}
+
+/* 6. Pinpoint Compound Token Protection */
 .nowrap {
     white-space: nowrap;
 }
 
-/* 6. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)
-      Imperceptible DTP range (-22/1000 em to +30/1000 em) */
+/* 7. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)
+      Imperceptible DTP range (-28/1000 em to +44/1000 em) */
 .fit-tight-1 { letter-spacing: 0.002em !important; }
 .fit-tight-2 { letter-spacing: -0.006em !important; }
 .fit-tight-3 { letter-spacing: -0.014em !important; }
 .fit-tight-4 { letter-spacing: -0.022em !important; }
+.fit-tight-5 { letter-spacing: -0.028em !important; }
 .fit-loose-1 { letter-spacing: 0.020em !important; }
 .fit-loose-2 { letter-spacing: 0.030em !important; }
+.fit-loose-3 { letter-spacing: 0.044em !important; }
