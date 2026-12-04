@@ -1,27 +1,26 @@
 /* ==========================================================================
-   editorial-web.css (v2.0)
-   Full-Spectrum Japanese Editorial Stylesheet for Next.js / Astro / React
-   - Chapters 1–5: Optical kerning, kana/kanji balance, vertical-rl + tcy
-   - Chapter 3:    Size curve, weight protection, dark-mode irradiation, tone
-   - Chapter 4 & 6: Wao-konshoku scale/baseline/word-space & lowercase lock
+   editorial-web.css (v3.0)
+   Full-Spectrum Japanese & Latin Editorial Stylesheet for Next.js / Astro / React
+   - Native Latin Metrics + GPOS `kern` / `liga` / `font-optical-sizing: auto`
+   - ALL CAPS 5.5% tracking (`--ed-caps-tracking: 0.055em`) + GPOS `kern` preservation
+   - Smartphone-and-up Hakogumi (`>= 300px` justify + `palt` + `--ed-fit-offset`)
+   - Dark-mode irradiation compensation, mood tones, vertical-rl + `.ed-tcy`
    ========================================================================== */
 
 :root {
-  /* Auto-calibratable Wao-konshoku variables (set via `calibrate_fonts.mjs` or `autoCalibrateWao()`) */
   --ed-latin-scale: 1;
   --ed-latin-shift: 0em;
   --ed-latin-word-space: 0em;
   --ed-latin-tracking: 0em;
+  --ed-wao-right: 0em;
   --ed-caps-scale: 0.96;
   --ed-caps-tracking: 0.045em;
 
-  /* Chapter 3 Contextual offsets */
   --ed-tone-offset: 0em;
   --ed-irradiation-offset: 0em;
+  --ed-fit-offset: 0em;
 }
 
-/* Chapter 3-8: Dark-Mode / Inverted Text Irradiation Compensation
-   White glyphs on dark backgrounds bloom optically on human retinas -> open slightly */
 @media (prefers-color-scheme: dark) {
   :root {
     --ed-irradiation-offset: 0.016em;
@@ -41,20 +40,17 @@
   --ed-irradiation-offset: 0em;
 }
 
-/* Chapter 3-10: Mood / Tone Control (`data-ed-tone="tight" | "neutral" | "airy"`) */
 [data-ed-tone="tight"] {
-  --ed-tone-offset: -0.016em;
+  --ed-tone-offset: -0.015em;
 }
 [data-ed-tone="neutral"] {
   --ed-tone-offset: 0em;
 }
 [data-ed-tone="airy"] {
-  --ed-tone-offset: 0.032em;
+  --ed-tone-offset: 0.028em;
 }
 
-/* 1. Tier 3 Prose Paragraphs, Lists & Table Cells (.ed-prose)
-   Ch 5-10: Use CSS Text 4 `text-spacing-trim: trim-start` instead of global `"halt" 1` so mid-sentence
-   commas `、` and periods `。` keep natural half-em breathing space while line-head `「（【` and consecutive `。」` trim cleanly! */
+/* 1. Tier 3 Prose Paragraphs, Lists & Table Cells (.ed-prose) */
 .ed-prose,
 .ed-container p,
 .ed-container li,
@@ -65,14 +61,14 @@
   overflow-wrap: break-word;
   line-break: strict;
   font-kerning: normal;
+  font-optical-sizing: auto;
   text-spacing-trim: trim-start;
   text-autospace: normal;
-  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
+  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   text-align: left;
-  text-wrap: pretty;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 300px) {
   .ed-prose,
   .ed-container p,
   .ed-container li,
@@ -80,10 +76,18 @@
   .ed-container blockquote {
     text-align: justify;
     text-justify: inter-ideograph;
-    /* CRITICAL: Disable Blink's `text-wrap: pretty` when `justify` is active — otherwise Blink
-       intentionally pulls 4–6em words off the penultimate line to balance line lengths, causing
-       severe inter-character STRETCH on the penultimate justified line! */
     text-wrap: wrap;
+  }
+}
+
+@media (min-width: 300px) and (max-width: 639px) {
+  .ed-prose,
+  .ed-container p,
+  .ed-container li,
+  .ed-container dd,
+  .ed-container blockquote {
+    font-feature-settings: "palt" 1, "kern" 1;
+    letter-spacing: calc(0.006em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   }
 }
 
@@ -93,6 +97,7 @@
   overflow-wrap: break-word;
   line-break: strict;
   font-kerning: normal;
+  font-optical-sizing: auto;
   font-feature-settings: "palt" 1, "kern" 1;
   text-autospace: normal;
   letter-spacing: calc(0.015em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
@@ -112,16 +117,17 @@
   overflow-wrap: anywhere;
   line-break: strict;
   font-kerning: normal;
-  font-feature-settings: "palt" 1, "kern" 1;
+  font-optical-sizing: auto;
+  font-feature-settings: "palt" 1, "kern" 1, "liga" 1, "calt" 1;
   text-autospace: normal;
   letter-spacing: calc(var(--ed-tone-offset) + var(--ed-irradiation-offset));
   text-align: left;
   text-wrap: balance;
 }
 
-/* Reset container tracking inside 1-char optical heading spans & provide WAI-ARIA 1.2 / Copy-Paste safe `.ed-sr-only` */
 .ed-optical {
   letter-spacing: 0em;
+  text-autospace: no-autospace;
 }
 
 .ed-sr-only {
@@ -139,38 +145,65 @@
   -webkit-user-select: none;
 }
 
-/* 4. Chapter 4 & Chapter 6: Wao-Konshoku Inline Isolation
-   CRITICAL (Ch 6-5): Lock `.ed-latin` lowercase to `0em` + `common-ligatures` so Japanese
-   tracking (`--ed-tone-offset` / prose letter-spacing) NEVER decomposes English words! */
+/* 4. Native Latin Metrics & GPOS `kern` / `liga` Protection (W3C JLReq §3.2.6 & Butterick) */
 .ed-latin,
 .ed-latin-ch {
   font-size: calc(1em * var(--ed-latin-scale, 1));
   vertical-align: var(--ed-latin-shift, 0em);
   letter-spacing: var(--ed-latin-tracking, 0em) !important;
   word-spacing: var(--ed-latin-word-space, 0em);
+  margin-inline-end: var(--ed-wao-right, 0em);
+  font-kerning: normal;
+  font-optical-sizing: auto;
   font-variant-ligatures: common-ligatures contextual;
   font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
-/* Chapter 4-1: ALL CAPS optical breathing room & slight cap-height moderation.
-   Cancel trailing letter-spacing on the last cap via negative margin-right so `生成AIの時代` stays symmetrically centered! */
+/* Pure-Latin headings (zero CJK on the line): keep exact 100% font size & native word-spacing */
+.ed-latin-pure {
+  font-size: 1em !important;
+  vertical-align: 0em !important;
+  letter-spacing: 0em !important;
+  word-spacing: normal !important;
+  margin-inline-end: 0em !important;
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  font-variant-ligatures: common-ligatures contextual;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+/* Standalone ALL-CAPS phrases/eyebrows: Ch 1-3 proportional `word-spacing` (+0.09em) paired with +0.045em tracking
+   so inter-word spaces stay >= 2x wider than tracked inter-letter stems while preserving GPOS (`AV`, `LT`)! */
+.ed-caps-phrase {
+  font-size: 1em;
+  letter-spacing: calc(0.045em + var(--ed-irradiation-offset)) !important;
+  word-spacing: 0.09em !important;
+  margin-inline-end: var(--ed-wao-right, 0em);
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "cpsp" 1;
+}
+
+/* Embedded CJK ALL-CAPS acronyms (`生成AIの時代`, `UIデザイン`): slight 96% cap moderation + symmetric right cancel */
 .ed-caps {
   font-size: calc(1em * var(--ed-caps-scale, 0.96));
   vertical-align: var(--ed-latin-shift, 0em);
   letter-spacing: calc(var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)) !important;
-  margin-right: calc(-1 * (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)));
+  margin-inline-end: calc(var(--ed-wao-right, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)));
+  font-kerning: normal;
+  font-optical-sizing: auto;
   font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
-/* Pair-kerned ALL CAPS inside `<EditorialHeading optical>` (uses per-pair `HI` vs `VA` kerning instead of uniform tracking) */
 .ed-caps-optical {
   font-size: calc(1em * var(--ed-caps-scale, 0.96));
   vertical-align: var(--ed-latin-shift, 0em);
   letter-spacing: 0em;
+  margin-inline-end: var(--ed-wao-right, 0em);
+  font-kerning: normal;
   font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
-/* Fallback CJK<->Latin 1/8em cushion ONLY on browsers lacking CSS `text-autospace: normal` */
 @supports not (text-autospace: normal) {
   .ed-latin,
   .ed-caps {
@@ -178,18 +211,68 @@
   }
 }
 
-/* 5. Chapter 5-2 & 5-11: Vertical Writing (`vertical-rl`) & Tatechuyoko (`縦中横`) */
+/* 5. Vertical Writing (`vertical-rl`), Vertical Hakogumi (`天地揃え`) & Tatechuyoko (`縦中横`)
+   Note: `text-autospace: no-autospace` works around Chromium's vertical `<span>Latin</span>かな<wbr>` X/Y offset bug;
+   symmetric vertical Wao spacing is provided explicitly via `margin-inline` / optical `--ed-wao-right`. */
 .ed-vertical {
   writing-mode: vertical-rl;
   text-orientation: mixed;
   font-feature-settings: "vert" 1, "vkna" 1;
-  text-align: left !important;
+  text-spacing-trim: trim-start;
+  text-autospace: no-autospace;
+}
+
+/* Vertical Display Headings & Lead Copy: symmetric `vert` + `vkna` grid solved by 2D Vertical HTLS (avoids asymmetric `vpal` YPlacement on `一`) */
+.ed-vertical.ed-heading,
+.ed-vertical.ed-lead,
+.ed-vertical h1,
+.ed-vertical h2,
+.ed-vertical h3,
+.ed-vertical h4,
+.ed-vertical h5,
+.ed-vertical h6 {
+  font-feature-settings: "vert" 1, "vkna" 1, "kern" 1, "liga" 1;
+  text-align: start;
+  text-autospace: no-autospace;
+}
+
+/* Vertical Prose Paragraphs: true Square-Em Bunkobon Grid (`vert` + `vkna`) + Top/Bottom Flush Hakogumi */
+.ed-vertical.ed-prose,
+.ed-vertical p,
+.ed-vertical li,
+.ed-vertical blockquote {
+  font-feature-settings: "vert" 1, "vkna" 1;
+  text-align: justify;
+  text-justify: inter-ideograph;
+  text-wrap: wrap;
+  text-autospace: no-autospace;
+}
+
+/* Keep sideways Latin runs centered on the CJK vertical central axis */
+.ed-vertical .ed-latin,
+.ed-vertical .ed-caps,
+.ed-vertical .ed-caps-phrase,
+.ed-vertical .ed-caps-optical {
+  vertical-align: baseline;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+/* Symmetric top/bottom Wao cushion around sideways Latin/Caps words inside justified vertical prose */
+.ed-vertical.ed-prose .ed-latin,
+.ed-vertical p .ed-latin,
+.ed-vertical li .ed-latin,
+.ed-vertical.ed-prose .ed-caps,
+.ed-vertical p .ed-caps,
+.ed-vertical li .ed-caps {
+  margin-inline: 0.12em;
 }
 
 .ed-tcy {
   text-combine-upright: all;
   -webkit-text-combine: horizontal;
   letter-spacing: 0em !important;
+  margin-inline-end: var(--ed-wao-right, 0em);
+  font-feature-settings: "tnum" 1, "hwid" 0;
 }
 
 /* 6. Utilities */

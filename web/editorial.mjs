@@ -17,12 +17,19 @@ export {
   classifyChar,
   getGlyphOpticalProfile,
   computeContextualTrackingOffset,
+  hasNativeLatinGposKern,
   solveOpticalKerning,
+  solveCanvasOpticalKerning,
+  solveVerticalCanvasOpticalKerning,
   measureCanvasOpticalKerning,
+  hydrateOpticalElements,
+  fitProseParagraphs,
+  observeProseHakogumi,
   isCursiveFontFamily,
   groupOpticalRuns,
   normalizeJapaneseKana,
   splitGraphemes,
+  tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
 
 export {
@@ -77,6 +84,7 @@ const SUFFIX_KANJI_SET = new Set([
   "業", "界", "部", "課", "室", "局", "庁", "省", "県", "市", "区", "町", "村", "駅", "線", "道", "港",
   "書", "表", "図", "案", "策", "法", "制", "度", "権", "力", "感", "観", "論", "説", "集", "録", "誌",
   "者", "員", "家", "生", "長", "団", "会", "社", "店", "所", "院", "校", "園", "館", "網", "源", "枠",
+  "可能", "可能性", "不能", "不可欠",
 ]);
 
 const DEFAULT_PROTECTED = [
@@ -121,7 +129,10 @@ export function protectInternalBreaks(token) {
  * @returns {string[]}
  */
 export function segmentJapaneseWords(rawText, options = {}) {
-  const text = normalizeJapaneseKana(rawText);
+  const text = normalizeJapaneseKana(rawText).replace(
+    /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
+    "$1\u00a0$2"
+  );
   if (!text) return [];
   const { protect = [], minTailChars = 4 } = options;
 
@@ -251,11 +262,17 @@ export function segmentJapaneseWords(rawText, options = {}) {
 
       if (CLOSE_BR_RE.test(surf)) {
         attachBack = true;
+      } else if (
+        coreLength(ps) >= 3 &&
+        /[にをでと]$/.test(ps) &&
+        /^(?:おい|おける|おいて|つい|ついて|よっ|よって|対し|対して|関し|関して|めぐり|めぐる|通じ|通じて)$/.test(surf)
+      ) {
+        attachBack = false;
       } else if (BACKWARD_GRAMMAR_SET.has(surf)) {
-        // Prevent 9-to-15 char monster tokens that cause justified STRETCH: if the preceding noun is already >= 6 chars
-        // (e.g. "デスクトップ", "パートナーシップ") and `surf` is a 2+ char compound/postpositional phrase ("まで", "における", "によって"),
-        // allow a clean wrap boundary before `surf` while always gluing 1-char particles ("は","が","を","に","で","の")!
-        attachBack = !(coreLength(ps) >= 6 && surf.length >= 2);
+        attachBack = !(
+          (coreLength(ps) >= 6 && surf.length >= 2) ||
+          (coreLength(ps) >= 4 && /^(?:ながら|ばかり|くらい|ぐらい|として|とともに|によって|における|について|に関して|に対して)$/.test(surf))
+        );
       } else if (SUFFIX_KANJI_SET.has(surf) && KANJI_ONLY_RE.test(ps.slice(-1))) {
         attachBack = true;
       } else if (surf.length === 1 && KANJI_ONLY_RE.test(surf) && KANJI_ONLY_RE.test(ps.slice(-1)) && ps.length <= 2) {
@@ -409,7 +426,8 @@ function escapeHtml(s) {
 
 // Wrap inline ALL CAPS (2+ uppercase letters, no lowercase) and mixed/lowercase Latin words + trailing version numbers
 // (`Next.js 15`, `GPT-4o`, `UTF-8`, `v2.0.0`, preserving internal `\u2060` Word Joiners intact!).
-const WAO_TOKEN_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_TOKEN_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
+const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
 export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal" } = {}) {
   // Split out HTML entities (&amp;, &#123;, etc.) first so entity names are never wrapped!
@@ -419,14 +437,20 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
       if (chunk.startsWith("&") && chunk.endsWith(";")) return chunk;
       return chunk.replace(WAO_TOKEN_RE, (m) => {
         const clean = m.replace(/\u2060/g, "");
-        if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
+        if (direction === "vertical" && VERTICAL_TCY_RE.test(clean)) {
           return `<span class="ed-tcy">${m}</span>`;
+        }
+        if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
+          return m;
         }
         if (/[a-z]/.test(clean)) {
           return `<span class="ed-latin">${m}</span>`;
         }
         if ((clean.match(/[A-Z]/g) || []).length >= 2) {
           return `<span class="ed-caps">${m}</span>`;
+        }
+        if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
+          return `<span class="ed-latin">${m}</span>`;
         }
         return m;
       });
@@ -470,31 +494,56 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     fontFamily,
   });
 
-  // Compute grapheme index boundaries where `<wbr>` is permitted
-  const wbrIndices = new Set();
+  // Compute unit indices where `<wbr>` is permitted (aligned to optical units, never splitting Latin tokens!)
+  const wbrGraphemeOffsets = new Set();
   let charAcc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
     charAcc += splitGraphemes(wordSegs[w]).length;
-    wbrIndices.add(charAcc);
+    wbrGraphemeOffsets.add(charAcc);
+  }
+  const wbrIndices = new Set();
+  let unitGAcc = 0;
+  for (let u = 0; u < nodes.length; u++) {
+    if (u > 0 && wbrGraphemeOffsets.has(unitGAcc)) {
+      wbrIndices.add(u);
+    }
+    unitGAcc += splitGraphemes(nodes[u].char).length;
   }
 
   const runs = groupOpticalRuns(nodes, wbrIndices, { direction });
   const pieces = runs.map((r) => {
     if (r.type === "wbr") return "<wbr>";
-    if (r.type === "tcy") return `<span class="ed-tcy">${escapeHtml(r.text)}</span>`;
-    if (r.type === "latin") return `<span class="ed-latin">${escapeHtml(r.text)}</span>`;
+    if (r.type === "tcy") {
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      return `<span class="ed-tcy" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
+    }
+    if (r.type === "latin") {
+      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : "ed-latin";
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      return `<span class="${cls}" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
+    }
+    if (r.type === "caps_phrase") {
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      return `<span class="ed-caps-phrase" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
+    }
     if (r.type === "caps") {
-      const inner = r.chars
-        .map((c) =>
-          c.trackingEm !== 0
-            ? `<span style="letter-spacing:${c.trackingEm}em">${escapeHtml(c.char)}</span>`
-            : escapeHtml(c.char)
-        )
-        .join("");
-      return `<span class="ed-caps-optical">${inner}</span>`;
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      if (r.fallbackCaps) {
+        const inner = r.fallbackCaps
+          .map((c) =>
+            c.trackingEm !== 0
+              ? `<span style="letter-spacing:${c.trackingEm}em">${escapeHtml(c.char)}</span>`
+              : escapeHtml(c.char)
+          )
+          .join("");
+        return `<span class="ed-caps-optical" data-ed-u${st}>${inner}</span>`;
+      }
+      return `<span class="ed-caps" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
     }
     const esc = escapeHtml(r.char);
-    return r.trackingEm !== 0 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
+    return r.trackingEm !== 0
+      ? `<span data-ed-u style="letter-spacing:${r.trackingEm}em">${esc}</span>`
+      : `<span data-ed-u>${esc}</span>`;
   });
 
   if (!includeSrOnly) {

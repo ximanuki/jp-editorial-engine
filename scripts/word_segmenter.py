@@ -141,7 +141,7 @@ def segment_japanese_words(text: str, extra_protected: Iterable[str] = ()) -> Li
             attach_back = False
             if all(c in CLOSE_BR for c in surf):
                 attach_back = True
-            elif p1 == "接尾":
+            elif p1 == "接尾" or (surf in ("可能", "可能性", "不能", "不可欠") and pp0 == "名詞"):
                 attach_back = True
             elif p0 in ("助詞", "助動詞"):
                 attach_back = True

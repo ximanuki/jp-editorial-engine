@@ -21,7 +21,7 @@ import {
 const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math"]);
 const TARGET_CONTAINERS = new Set(["p", "li", "td", "th", "blockquote", "dd", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const OPTICAL_HEADING_SIZES = { h1: 36, h2: 28, h3: 22 };
-const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\s+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
 
 function hasSkipClass(node) {
   const cls = node?.properties?.className;
@@ -64,7 +64,7 @@ function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true }
   for (const p of parts) {
     if (!p) continue;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
+    if (direction === "vertical" && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2})$/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: p }] });
     } else if (/[a-z]/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
@@ -97,11 +97,19 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     tone,
   });
 
-  const wbrIndices = new Set();
+  const wbrGraphemeOffsets = new Set();
   let acc = 0;
   for (let w = 0; w < wordSegs.length - 1; w++) {
     acc += splitGraphemes(wordSegs[w]).length;
-    wbrIndices.add(acc);
+    wbrGraphemeOffsets.add(acc);
+  }
+  const wbrIndices = new Set();
+  let uAcc = 0;
+  for (let u = 0; u < kerned.length; u++) {
+    if (u > 0 && wbrGraphemeOffsets.has(uAcc)) {
+      wbrIndices.add(u);
+    }
+    uAcc += splitGraphemes(kerned[u].char).length;
   }
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
@@ -110,36 +118,58 @@ function buildOpticalFragmentHast(rawText, tag, options) {
       return { type: "element", tagName: "wbr", properties: {}, children: [] };
     }
     if (r.type === "tcy") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: r.text }] };
+      const props = { className: ["ed-tcy"], "data-ed-u": "" };
+      if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
     }
     if (r.type === "latin") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: r.text }] };
+      const cls = r.pureLatin ? ["ed-latin", "ed-latin-pure"] : ["ed-latin"];
+      const props = { className: cls, "data-ed-u": "" };
+      if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
+    }
+    if (r.type === "caps_phrase") {
+      const props = { className: ["ed-caps-phrase"], "data-ed-u": "" };
+      if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
     }
     if (r.type === "caps") {
-      return {
-        type: "element",
-        tagName: "span",
-        properties: { className: ["ed-caps-optical"] },
-        children: r.chars.map((c) =>
-          c.trackingEm !== 0
-            ? {
-                type: "element",
-                tagName: "span",
-                properties: { style: `letter-spacing:${c.trackingEm}em` },
-                children: [{ type: "text", value: c.char }],
-              }
-            : { type: "text", value: c.char }
-        ),
-      };
+      const propsOpt = { className: ["ed-caps-optical"], "data-ed-u": "" };
+      if (r.trackingEm) propsOpt.style = `--ed-wao-right:${r.trackingEm}em`;
+      if (r.fallbackCaps) {
+        return {
+          type: "element",
+          tagName: "span",
+          properties: propsOpt,
+          children: r.fallbackCaps.map((c) =>
+            c.trackingEm !== 0
+              ? {
+                  type: "element",
+                  tagName: "span",
+                  properties: { style: `letter-spacing:${c.trackingEm}em` },
+                  children: [{ type: "text", value: c.char }],
+                }
+              : { type: "text", value: c.char }
+          ),
+        };
+      }
+      const propsCaps = { className: ["ed-caps"], "data-ed-u": "" };
+      if (r.trackingEm) propsCaps.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: propsCaps, children: [{ type: "text", value: r.text }] };
     }
     return r.trackingEm !== 0
       ? {
           type: "element",
           tagName: "span",
-          properties: { style: `letter-spacing:${r.trackingEm}em` },
+          properties: { "data-ed-u": "", style: `letter-spacing:${r.trackingEm}em` },
           children: [{ type: "text", value: r.char }],
         }
-      : { type: "text", value: r.char };
+      : {
+          type: "element",
+          tagName: "span",
+          properties: { "data-ed-u": "" },
+          children: [{ type: "text", value: r.char }],
+        };
   });
 }
 
@@ -205,7 +235,7 @@ export default function rehypeEditorial(options = {}) {
       // h1–h3 (plain OR containing inline `<code>`/`<strong>`/`<a>`) -> unified `.ed-sr-only` + optical visual layer!
       if (isOpticalTarget && Array.isArray(node.children) && node.children.length > 0) {
         const plain = normalizeJapaneseKana(extractHastPlainText(node).trim());
-        if (plain && /[\u3040-\u30ff\u4e00-\u9fff]/.test(plain) && splitGraphemes(plain).length <= 180) {
+        if (plain && /[\u3040-\u30ff\u4e00-\u9fffA-Za-z]/.test(plain) && splitGraphemes(plain).length <= 180) {
           const visualChildren = transformOpticalHeadingChildren(node.children, tag, {
             direction,
             darkMode,

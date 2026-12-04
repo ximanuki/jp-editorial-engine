@@ -1,7 +1,7 @@
 {
   "name": "jp-editorial-engine",
-  "version": "2.0.2",
-  "description": "Full-spectrum Japanese editorial typesetting & optical letter-spacing engine for Web (Next.js / Astro / React) and PDF (Pandoc + Chromium + PyMuPDF)",
+  "version": "3.0.0",
+  "description": "HT Letterspacer 2D polygon CJK optical spacing, native Latin GPOS Metrics protection, Wao auto-calibration, and mobile-to-PDF Hakogumi engine",
   "license": "MIT",
   "author": "ximanuki",
   "repository": {
@@ -12,7 +12,8 @@
   "bin": {
     "jp-editorial-audit-web": "./scripts/audit_web.mjs",
     "jp-editorial-calibrate": "./scripts/calibrate_fonts.mjs",
-    "jp-editorial-proof": "./scripts/audit_spacing.mjs"
+    "jp-editorial-proof": "./scripts/audit_spacing.mjs",
+    "jp-editorial-prekern": "./scripts/prekern_html.mjs"
   },
   "sideEffects": [
     "**/*.css"
@@ -37,6 +38,10 @@
     "./react": {
       "types": "./web/react.d.ts",
       "default": "./web/react.mjs"
+    },
+    "./client": {
+      "types": "./web/client.d.ts",
+      "default": "./web/client.mjs"
     },
     "./rehype": {
       "types": "./web/rehype-editorial.d.ts",

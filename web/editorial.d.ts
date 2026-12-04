@@ -19,12 +19,19 @@ export {
   classifyChar,
   getGlyphOpticalProfile,
   computeContextualTrackingOffset,
+  hasNativeLatinGposKern,
   solveOpticalKerning,
+  solveCanvasOpticalKerning,
+  solveVerticalCanvasOpticalKerning,
   measureCanvasOpticalKerning,
+  hydrateOpticalElements,
+  fitProseParagraphs,
+  observeProseHakogumi,
   isCursiveFontFamily,
   groupOpticalRuns,
   normalizeJapaneseKana,
   splitGraphemes,
+  tokenizeOpticalUnits,
 } from "./optical-kerning.js";
 
 export {
