@@ -52,6 +52,8 @@ export interface EditorialOptions extends OpticalKerningOptions {
   minTailChars?: number;
   /** Automatically isolate `.ed-latin` / `.ed-caps` / `.ed-tcy` tokens (default: `true`). */
   waoIsolate?: boolean;
+  /** Wrap 1–2 digit numbers / 2-letter acronyms in `.ed-tcy` under `direction: "vertical"` (default: `true`). */
+  tcy?: boolean;
 }
 
 export declare const WORD_JOINER: string;
@@ -61,7 +63,7 @@ export declare function segmentJapaneseWords(text: string, options?: EditorialOp
 export declare function toEditorialSegments(text: string, options?: EditorialOptions): string[];
 export declare function isolateWaoTokensHtml(
   htmlSafeSegment: string,
-  options?: { direction?: WritingDirection }
+  options?: { direction?: WritingDirection; tcy?: boolean }
 ): string;
 export declare function formatEditorialHtml(htmlStr: string, options?: EditorialOptions): string;
 export declare function formatOpticalHeadingHtml(text: string, options?: EditorialOptions): string;

@@ -1,85 +1,137 @@
 <!doctype html>
-<html lang="ja" data-theme="light">
+<html lang="ja" data-polarity="cinematic">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>jp-editorial-engine v3.0 — The Geometry of Ma &amp; Contour</title>
-  <meta name="description" content="静寂のなかに、美しい日本語と欧文の秩序を。2D光学カーニング・和欧自動較正・箱組み・縦組み天地揃えを体感する jp-editorial-engine v3.0 ライブ標本。" />
-
+  <title>jp-editorial-engine v3.0 — Darkroom &amp; Silver Gelatin Specimen</title>
+  <meta name="description" content="文字の呼吸を整えれば、言葉はもっと静かに届く。実ピクセルの2D光学カーニング・和欧自動較正・箱組み・縦組み天地揃えを暗室と印画紙の対比で体感する jp-editorial-engine v3.0 ライブ標本。" />
+  <link rel="canonical" href="https://jp-editorial-engine.vercel.app/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://jp-editorial-engine.vercel.app/" />
+  <meta property="og:title" content="jp-editorial-engine v3.0 — Darkroom &amp; Silver Gelatin Specimen" />
+  <meta property="og:description" content="文字の呼吸を整えれば、言葉はもっと静かに届く。実ピクセルの2D光学カーニング・和欧自動較正・箱組み・縦組み天地揃えを暗室と印画紙の対比で体感する jp-editorial-engine v3.0 ライブ標本。" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="jp-editorial-engine v3.0 — Darkroom &amp; Silver Gelatin Specimen" />
+  <meta name="twitter:description" content="実ピクセルの2D光学カーニング・和欧自動較正・箱組み・縦組み天地揃えを暗室と印画紙の対比で体感する jp-editorial-engine v3.0 ライブ標本。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0c0b'/%3E%3Crect x='10' y='10' width='12' height='12' fill='%2336a58d'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp@5.3.2/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp@5.3.2/700.css" />
   <link
-    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Shippori+Mincho:wght@400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Shippori+Mincho:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="./assets/editorial-web.css" />
-
   <style>
-    /* ==========================================================================
-       jp-editorial-engine v3.0 — Live Specimen Exhibition
-       Design System: Quiet Luxury × Architecture of Ma & Motion
-       - Warm Archival Silence (#F7F5F0) & Sumi Night (#0C0C0D)
-       - Single Accent: Vermilion Proof Ink (#C8372D / #E04F44)
-       ========================================================================== */
     :root {
-      --bg-primary: #f7f5f0;
-      --bg-secondary: #efece5;
-      --bg-stage: #fbf9f5;
-      --text-primary: #151514;
-      --text-secondary: #57554f;
-      --text-muted: #8a867e;
-      --border: rgba(21, 21, 20, 0.11);
-      --border-strong: rgba(21, 21, 20, 0.24);
-      --grid-line: rgba(21, 21, 20, 0.042);
-      --accent: #c8372d;
-      --accent-soft: rgba(200, 55, 45, 0.11);
-      --accent-ghost: rgba(200, 55, 45, 0.28);
+      /* 10-Step Achromatic Film Ladder */
+      --tone-950: #0a0a0a;
+      --tone-900: #111110;
+      --tone-850: #171716;
+      --tone-800: #20201e;
+      --tone-700: #2e2e2b;
+      --tone-500: #6e6e68;
+      --tone-400: #9c9c95;
+      --tone-200: #deded9;
+      --tone-100: #eeeeea;
+      --tone-050: #f7f7f4;
 
-      --font-ui: "Inter", "Zen Kaku Gothic New", -apple-system, BlinkMacSystemFont, sans-serif;
+      /* Darkroom Default Semantics */
+      --paper: #0c0c0b;
+      --paper-subtle: #131312;
+      --stage: #171716;
+      --well: #1f1f1d;
+      --ink: #f3f3ef;
+      --ink-secondary: #b0b0a8;
+      --ink-muted: #91918a;
+      --hairline: #262624;
+      --hairline-strong: #3d3d39;
+
+      /* Mineral Jade (<= 2% pixel budget) & Muted Proof Fault */
+      --jade: #36a58d;
+      --jade-text: #45c2a6;
+      --jade-muted: #246b5c;
+      --jade-soft: rgba(54, 165, 141, 0.14);
+      --fault: #e0765e;
+      --fault-soft: rgba(224, 118, 94, 0.14);
+
+      --font-serif: "Newsreader", "Shippori Mincho", serif;
+      --font-sans: "LINE Seed JP", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-
-      --specimen-jp: "A P-OTF A1 Mincho StdN", "Shippori Mincho", serif;
-      --specimen-latin: "Adobe Garamond Pro", "Cormorant Garamond", serif;
-      --specimen-stack: var(--specimen-latin), var(--specimen-jp);
-      --specimen-prose: "Zen Kaku Gothic New", "Inter", sans-serif;
-
-      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-      --space-section: clamp(5.5rem, 13vh, 10rem);
+      --ease-seep: cubic-bezier(0.37, 0, 0.16, 1);
+      --ease-dissolve: cubic-bezier(0.42, 0, 0.14, 1);
+      --ease-dissolve-out: cubic-bezier(0.35, 0, 0.25, 1);
+      --ease-dissolve-in: cubic-bezier(0.28, 0.14, 0.14, 1);
+      --dur-control: 720ms;
+      --dur-toggle: 860ms;
+      --dur-polarity: 1150ms;
+      --dur-dissolve-out: 660ms;
+      --dur-dissolve-in: 1020ms;
+      --dur-height: 960ms;
     }
 
-    html[data-theme="dark"] {
-      --bg-primary: #0c0c0d;
-      --bg-secondary: #141416;
-      --bg-stage: #101012;
-      --text-primary: #efece6;
-      --text-secondary: #9a968e;
-      --text-muted: #66625b;
-      --border: rgba(239, 236, 230, 0.09);
-      --border-strong: rgba(239, 236, 230, 0.22);
-      --grid-line: rgba(239, 236, 230, 0.036);
-      --accent: #e04f44;
-      --accent-soft: rgba(224, 79, 68, 0.14);
-      --accent-ghost: rgba(224, 79, 68, 0.34);
+    /* Silver Paper polarity (used on Reading/Vertical cuts or All Silver Paper mode) */
+    .paper-cut,
+    html[data-polarity="paper"] {
+      --paper: #f4f4f0;
+      --paper-subtle: #eaeae4;
+      --stage: #fafaf7;
+      --well: #e2e2dc;
+      --ink: #121211;
+      --ink-secondary: #464641;
+      --ink-muted: #565650;
+      --hairline: #d8d8d1;
+      --hairline-strong: #222220;
+
+      --jade: #155c4d;
+      --jade-text: #145749;
+      --jade-muted: #2a8571;
+      --jade-soft: rgba(21, 92, 77, 0.10);
+      --fault: #9e351e;
+      --fault-soft: rgba(158, 53, 30, 0.11);
     }
 
-    body[data-font-pair="gothic"] {
-      --specimen-jp: "AxisStd-Regular", "Zen Kaku Gothic New", sans-serif;
-      --specimen-latin: "Inter", sans-serif;
-      --specimen-stack: var(--specimen-latin), var(--specimen-jp);
+    /* All Darkroom override */
+    html[data-polarity="darkroom"] .paper-cut {
+      --paper: #0c0c0b;
+      --paper-subtle: #131312;
+      --stage: #171716;
+      --well: #1f1f1d;
+      --ink: #f3f3ef;
+      --ink-secondary: #b0b0a8;
+      --ink-muted: #91918a;
+      --hairline: #262624;
+      --hairline-strong: #3d3d39;
+      --jade: #36a58d;
+      --jade-text: #45c2a6;
+      --jade-muted: #246b5c;
+      --jade-soft: rgba(54, 165, 141, 0.14);
+      --fault: #e0765e;
+      --fault-soft: rgba(224, 118, 94, 0.14);
     }
 
     *, *::before, *::after {
       box-sizing: border-box;
     }
 
+    :is(button, a, input, [tabindex]):focus-visible {
+      outline: 2px solid var(--jade);
+      outline-offset: 2px;
+    }
+
+    .specimen-input-row:has(input:focus-visible) {
+      border-bottom-color: var(--jade);
+    }
+
     html {
-      background: var(--bg-primary);
-      color: var(--text-primary);
-      font-family: var(--font-ui);
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
       -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      text-rendering: optimizeLegibility;
-      transition: background-color 420ms var(--ease-out-expo), color 420ms var(--ease-out-expo);
+      scroll-behavior: smooth;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
     body {
@@ -87,893 +139,883 @@
       padding: 0;
       line-height: 1.7;
       overflow-x: hidden;
-      position: relative;
+      background: var(--paper);
+      color: var(--ink);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    /* Subtle Cotton-Rag / Sumi Paper Grain */
-    .paper-grain {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 900;
-      opacity: 0.028;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-
-    /* Architectural Background Grid Lines */
-    .arch-grid {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      max-width: 1280px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      padding: 0 clamp(1.25rem, 4vw, 3.5rem);
-    }
-
-    .arch-grid span {
-      border-left: 1px solid var(--grid-line);
-      height: 100%;
-    }
-
-    .arch-grid span:last-child {
-      border-right: 1px solid var(--grid-line);
-    }
-
-    /* Custom Difference Ring Cursor (Desktop fine pointer only) */
-    .ed-cursor {
-      position: fixed;
-      top: -10px;
-      left: -10px;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      border: 1px solid #efece6;
-      pointer-events: none;
-      z-index: 9999;
-      mix-blend-mode: difference;
-      opacity: 0;
-      transition: width 280ms var(--ease-out-expo), height 280ms var(--ease-out-expo), top 280ms var(--ease-out-expo), left 280ms var(--ease-out-expo), opacity 300ms ease;
-    }
-
-    .ed-cursor.is-visible {
-      opacity: 0.85;
-    }
-
-    .ed-cursor.is-hover {
-      width: 46px;
-      height: 46px;
-      top: -23px;
-      left: -23px;
-    }
-
-    @media (hover: none), (pointer: coarse) {
-      .ed-cursor {
-        display: none;
-      }
-    }
-
-    a {
-      color: inherit;
-      text-decoration: none;
-    }
-
-    /* Fixed Minimal Top Bar */
-    .topbar {
-      position: fixed;
+    /* =========================================================================
+       1. STOIC 60PX ACHROMATIC FILM HEADER
+       ========================================================================= */
+    .film-nav {
+      position: sticky;
       top: 0;
-      left: 0;
-      right: 0;
-      z-index: 200;
-      background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--border);
-      transition: background-color 420ms var(--ease-out-expo), border-color 420ms var(--ease-out-expo);
+      z-index: 100;
+      display: grid;
+      grid-template-columns: 1.9fr 1fr 1fr 1fr 1fr 1.9fr;
+      height: 60px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--hairline);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .topbar-inner {
-      max-width: 1280px;
-      margin: 0 auto;
-      padding: 0.85rem clamp(1.25rem, 4vw, 3.5rem);
+    .nav-brand {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
+      gap: 10px;
+      padding: 0 28px;
+      border-right: 1px solid var(--hairline);
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      white-space: nowrap;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .brand-mark {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.65rem;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--text-primary);
-    }
-
-    .brand-seal {
-      width: 7px;
-      height: 7px;
-      background: var(--accent);
+    .jade-sq {
       display: inline-block;
-    }
-
-    .topbar-nav {
-      display: flex;
-      align-items: center;
-      gap: 1.5rem;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.08em;
-      color: var(--text-secondary);
-    }
-
-    .topbar-nav a {
-      position: relative;
-      padding-bottom: 2px;
-      transition: color 220ms ease;
-    }
-
-    .topbar-nav a::after {
-      content: "";
-      position: absolute;
-      left: 0;
-      bottom: 0;
-      width: 100%;
-      height: 1px;
-      background: var(--accent);
-      transform: scaleX(0);
-      transform-origin: right;
-      transition: transform 320ms var(--ease-out-expo);
-    }
-
-    .topbar-nav a:hover {
-      color: var(--text-primary);
-    }
-
-    .topbar-nav a:hover::after {
-      transform: scaleX(1);
-      transform-origin: left;
-    }
-
-    .topbar-controls {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    .pill-switch {
-      appearance: none;
-      border: 1px solid var(--border-strong);
-      background: transparent;
-      color: var(--text-secondary);
-      padding: 0.35rem 0.75rem;
-      border-radius: 9999px;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.06em;
-      cursor: pointer;
-      transition: all 240ms var(--ease-out-expo);
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-    }
-
-    .pill-switch:hover {
-      border-color: var(--text-primary);
-      color: var(--text-primary);
-    }
-
-    .pill-switch.is-active {
-      background: var(--text-primary);
-      border-color: var(--text-primary);
-      color: var(--bg-primary);
-    }
-
-    .pill-switch .dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--accent);
-    }
-
-    /* Main Container */
-    .container {
-      position: relative;
-      z-index: 1;
-      max-width: 1280px;
-      margin: 0 auto;
-      padding: 0 clamp(1.25rem, 4vw, 3.5rem);
-    }
-
-    /* ==========================================================================
-       PROLOGUE — FULL-VIEWPORT HERO STAGE
-       ========================================================================== */
-    .hero {
-      min-height: 94vh;
-      padding-top: 7.5rem;
-      padding-bottom: 4.5rem;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      position: relative;
-      border-bottom: 1px solid var(--border-strong);
-    }
-
-    .folio-bar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
-
-    .folio-bar .accent-code {
-      color: var(--accent);
-    }
-
-    .hero-center {
-      margin: auto 0;
-      padding: 3.5rem 0 2.5rem;
-    }
-
-    .hero-kicker {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--text-secondary);
-      margin: 0 0 1.6rem;
-      display: flex;
-      align-items: center;
-      gap: 0.85rem;
-    }
-
-    .hero-kicker::before {
-      content: "";
-      width: 28px;
-      height: 1px;
-      background: var(--accent);
-    }
-
-    .hero-specimen {
-      margin: 0;
-      font-family: var(--specimen-stack);
-      font-size: clamp(2.35rem, 5.9vw, 5.5rem);
-      font-weight: 600;
-      line-height: 1.24;
-      color: var(--text-primary);
-    }
-
-    .hero-line {
-      display: block;
-    }
-
-    .hero-line + .hero-line {
-      margin-top: 0.12em;
-    }
-
-    .hero-subgrid {
-      margin-top: clamp(2.5rem, 5vh, 4rem);
-      display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-      gap: 2rem 4rem;
-      align-items: end;
-      padding-top: 2rem;
-      border-top: 1px solid var(--border);
-    }
-
-    .hero-lead {
-      margin: 0;
-      font-size: clamp(0.95rem, 1.15vw, 1.06rem);
-      color: var(--text-secondary);
-      line-height: 1.9;
-      max-width: 44ch;
-    }
-
-    .hero-controls {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 1rem;
-    }
-
-    .hero-btn-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 0.65rem;
-    }
-
-    .btn-editorial {
-      appearance: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.55rem;
-      padding: 0.68rem 1.35rem;
-      border-radius: 9999px;
-      border: 1px solid var(--text-primary);
-      background: var(--text-primary);
-      color: var(--bg-primary);
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      letter-spacing: 0.06em;
-      cursor: pointer;
-      transition: opacity 240ms ease, transform 240ms var(--ease-out-expo);
-    }
-
-    .btn-editorial:hover {
-      opacity: 0.84;
-    }
-
-    .btn-editorial.is-ghost {
-      background: transparent;
-      color: var(--text-primary);
-      border-color: var(--border-strong);
-    }
-
-    .btn-editorial.is-ghost:hover {
-      border-color: var(--text-primary);
-      opacity: 1;
-    }
-
-    .hero-telemetry {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 1rem 2rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid var(--border);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
-    }
-
-    .telemetry-metrics {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem 1.75rem;
-    }
-
-    .telemetry-metrics strong {
-      color: var(--text-primary);
-      font-weight: 500;
-    }
-
-    .telemetry-metrics .is-accent strong {
-      color: var(--accent);
-    }
-
-    .scroll-cue {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.65rem;
-      color: var(--text-secondary);
-    }
-
-    .scroll-hairline {
-      width: 34px;
-      height: 1px;
-      background: var(--accent);
-      transform-origin: left;
-      animation: pulse-line 2.4s var(--ease-out-expo) infinite;
-    }
-
-    @keyframes pulse-line {
-      0%, 100% { transform: scaleX(1); opacity: 0.95; }
-      50% { transform: scaleX(0.35); opacity: 0.35; }
-    }
-
-    /* ==========================================================================
-       CHAPTER SCAFFOLDING
-       ========================================================================== */
-    .chapter {
-      padding: var(--space-section) 0;
-      border-bottom: 1px solid var(--border-strong);
-    }
-
-    .chapter-head {
-      display: grid;
-      grid-template-columns: minmax(0, 180px) minmax(0, 1fr);
-      gap: 1.25rem 3rem;
-      align-items: baseline;
-      margin-bottom: clamp(2.5rem, 5vh, 4rem);
-    }
-
-    .chapter-num {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--accent);
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-    }
-
-    .chapter-title {
-      margin: 0 0 0.75rem;
-      font-family: var(--specimen-stack);
-      font-size: clamp(1.75rem, 3.2vw, 2.75rem);
-      font-weight: 600;
-      line-height: 1.25;
-      color: var(--text-primary);
-    }
-
-    .chapter-desc {
-      margin: 0;
-      font-size: 0.96rem;
-      color: var(--text-secondary);
-      max-width: 60ch;
-      line-height: 1.85;
-    }
-
-    /* ==========================================================================
-       CHAPTER I — FOUNDRY OPTICAL LOUPE & GEOMETRY STAGE
-       ========================================================================== */
-    .loupe-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem 1.5rem;
-      padding: 1rem 0;
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 1.5rem;
-    }
-
-    .lens-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.45rem;
-    }
-
-    .tool-label {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      margin-right: 0.35rem;
-    }
-
-    .lens-btn {
-      appearance: none;
-      border: 1px solid var(--border-strong);
-      background: transparent;
-      color: var(--text-secondary);
-      padding: 0.42rem 0.85rem;
-      border-radius: 9999px;
-      font-family: var(--font-ui);
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 240ms var(--ease-out-expo);
-    }
-
-    .lens-btn:hover {
-      border-color: var(--text-primary);
-      color: var(--text-primary);
-    }
-
-    .lens-btn.is-active {
-      background: var(--text-primary);
-      border-color: var(--text-primary);
-      color: var(--bg-primary);
-    }
-
-    .lens-btn.is-accent-active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #ffffff;
-    }
-
-    .morph-control {
-      display: flex;
-      align-items: center;
-      gap: 0.85rem;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-    }
-
-    .morph-control input[type="range"],
-    .caliper-slider input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      height: 1px;
-      background: var(--border-strong);
-      outline: none;
-      cursor: pointer;
-    }
-
-    .morph-control input[type="range"] {
-      width: 140px;
-    }
-
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 13px;
-      height: 13px;
-      border-radius: 50%;
-      background: var(--accent);
-      border: 2px solid var(--bg-primary);
-      box-shadow: 0 0 0 1px var(--accent);
-      cursor: ew-resize;
-      transition: transform 200ms var(--ease-out-expo);
-    }
-
-    input[type="range"]::-webkit-slider-thumb:hover {
-      transform: scale(1.2);
-    }
-
-    input[type="range"]::-moz-range-thumb {
-      width: 13px;
-      height: 13px;
-      border-radius: 50%;
-      background: var(--accent);
-      border: 2px solid var(--bg-primary);
-      cursor: ew-resize;
-    }
-
-    .morph-pct {
-      min-width: 40px;
-      text-align: right;
-      color: var(--accent);
-      font-weight: 500;
-    }
-
-    .editor-strip {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 1rem 2rem;
-      margin-bottom: 1.25rem;
-    }
-
-    .specimen-input {
-      flex: 1 1 340px;
-      min-width: 0;
-      border: none;
-      border-bottom: 1px solid var(--border-strong);
-      background: transparent;
-      padding: 0.65rem 0;
-      color: var(--text-primary);
-      font-family: var(--font-ui);
-      font-size: 15px;
-      outline: none;
-      transition: border-color 240ms ease;
-    }
-
-    .specimen-input:focus {
-      border-bottom-color: var(--accent);
-    }
-
-    .preset-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.45rem;
-      margin-bottom: 1.75rem;
-    }
-
-    .preset-pill {
-      appearance: none;
-      border: 1px solid var(--border);
-      background: var(--bg-stage);
-      color: var(--text-secondary);
-      padding: 0.36rem 0.8rem;
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 220ms var(--ease-out-expo);
-    }
-
-    .preset-pill:hover {
-      border-color: var(--border-strong);
-      color: var(--text-primary);
-    }
-
-    .preset-pill.is-active {
-      border-color: var(--accent);
-      color: var(--accent);
-      background: var(--accent-soft);
-    }
-
-    /* The Monumental Optical Stage */
-    .optical-stage {
-      position: relative;
-      background: var(--bg-stage);
-      border: 1px solid var(--border);
-      padding: clamp(2.5rem, 6vw, 4.75rem) clamp(1.5rem, 4vw, 3.5rem) clamp(2.25rem, 5vw, 3.5rem);
-      overflow-x: auto;
-      transition: background-color 420ms var(--ease-out-expo);
-    }
-
-    .stage-meta {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.5rem 1.5rem;
-      margin-bottom: clamp(1.75rem, 3.5vw, 2.75rem);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
-
-    .stage-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      color: var(--text-primary);
-    }
-
-    .stage-status-dot {
       width: 6px;
       height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
+      background: var(--jade);
+      flex-shrink: 0;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .stage-canvas-wrap {
+    .nav-ver {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--ink-muted);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .nav-cell {
       position: relative;
-      display: inline-block;
-      min-width: 100%;
+      appearance: none;
+      border: 0;
+      border-right: 1px solid var(--hairline);
+      background: transparent;
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: background-color var(--dur-control) var(--ease-seep), color var(--dur-control) var(--ease-seep), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .geometry-canvas {
+    .nav-cell::before {
+      content: "";
       position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
+      inset-inline: 0;
+      top: 0;
+      height: 2px;
+      background: var(--jade);
       opacity: 0;
-      transition: opacity 280ms var(--ease-out-expo);
-      z-index: 2;
+      transform: scaleX(0.3);
+      transform-origin: center;
+      transition: opacity 780ms var(--ease-seep), transform 860ms var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve);
+      pointer-events: none;
     }
 
-    .optical-stage[data-xray="on"] .geometry-canvas {
+    .nav-cell:hover {
+      background: var(--paper-subtle);
+      color: var(--ink);
+    }
+
+    .nav-cell.is-active {
+      background: var(--stage);
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .nav-cell.is-active::before {
       opacity: 1;
+      transform: scaleX(1);
     }
 
-    /* Ghost Onion-Skin Raw Layer (Exact same font & line-height directly behind!) */
-    .stage-ghost-raw {
-      position: absolute;
-      inset: 0;
-      margin: 0;
-      font-family: var(--specimen-stack);
-      font-size: clamp(1.65rem, 3.55vw, 3.45rem);
-      font-weight: 600;
-      line-height: 1.42;
+    .nav-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 22px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-secondary);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .polarity-group {
+      display: inline-flex;
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .polarity-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      min-height: 28px;
+      padding: 4px 8px;
+      cursor: pointer;
+      transition: background-color var(--dur-control) var(--ease-seep), color var(--dur-control) var(--ease-seep);
+    }
+
+    .polarity-btn.is-active {
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--ink);
       white-space: nowrap;
-      font-feature-settings: "palt" 1, "kern" 1;
-      letter-spacing: 0;
-      color: var(--accent-ghost);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    /* =========================================================================
+       2. SECTION CONTAINERS & CHAPTER SLATES
+       ========================================================================= */
+    .scene-band {
+      background: var(--paper);
+      color: var(--ink);
+      border-bottom: 1px solid var(--hairline);
+      padding: 64px 48px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .scene-band.is-subtle {
+      background: var(--paper-subtle);
+    }
+
+    .scene-inner {
+      max-width: 1344px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      min-width: 0;
+    }
+
+    .scene-inner > *, .loupe-bay, .wao-box, .wao-half, .v-card, .title-frame, .hako-card, .arch-cell {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .folio-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px 40px;
+    }
+
+    .folio-left {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .scene-slate {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--ink-muted);
+      text-transform: uppercase;
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .jade-tick {
+      display: inline-block;
+      width: 16px;
+      height: 1px;
+      background: var(--jade);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .folio-title {
+      margin: 0;
+      font-size: clamp(22px, 2.3vw, 31px);
+      line-height: 1.32;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .folio-title.is-serif {
+      font-family: var(--font-serif);
+      font-weight: 600;
+    }
+
+    .folio-title.is-sans {
+      font-family: var(--font-sans);
+      font-weight: 700;
+    }
+
+    .folio-desc {
+      margin: 0;
+      max-width: 480px;
+      font-size: 13.5px;
+      line-height: 1.8;
+      color: var(--ink-secondary);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    /* =========================================================================
+       3. PROLOGUE — GUS VAN SANT 35MM FILM TITLE FRAME
+       ========================================================================= */
+    .title-frame {
+      position: relative;
+      border: 1px solid var(--hairline);
+      background: var(--paper);
+      padding: 52px 56px;
+      min-height: 410px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 44px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .crop-mark {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      pointer-events: none;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+    .crop-tl { top: 14px; left: 14px; border-top: 1px solid var(--hairline-strong); border-left: 1px solid var(--hairline-strong); }
+    .crop-tr { top: 14px; right: 14px; border-top: 1px solid var(--hairline-strong); border-right: 1px solid var(--hairline-strong); }
+    .crop-bl { bottom: 14px; left: 14px; border-bottom: 1px solid var(--hairline-strong); border-left: 1px solid var(--hairline-strong); }
+    .crop-br { bottom: 14px; right: 14px; border-bottom: 1px solid var(--hairline-strong); border-right: 1px solid var(--hairline-strong); }
+
+    .prologue-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .replay-btn {
+      appearance: none;
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      color: var(--ink-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: border-color var(--dur-control) var(--ease-seep), color var(--dur-control) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .replay-btn:hover {
+      border-color: var(--jade);
+      color: var(--ink);
+    }
+
+    .prologue-center {
+      position: relative;
+      padding: 18px 0 22px;
+    }
+
+    .prologue-center::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      bottom: 8px;
+      height: 1px;
+      background: var(--jade);
+      opacity: 0.45;
+      pointer-events: none;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .prologue-headline {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(28px, 4.1vw, 56px);
+      font-weight: 600;
+      line-height: 1.28;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .prologue-headline [data-ed-u] {
+      transition: letter-spacing 1250ms var(--ease-seep), margin-inline-end 1250ms var(--ease-seep);
+    }
+
+    .prologue-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      border-top: 1px solid var(--hairline);
+      padding-top: 22px;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .prologue-sub {
+      margin: 0;
+      max-width: 580px;
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      line-height: 1.8;
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .prologue-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .ed-btn {
+      appearance: none;
+      border-radius: 0;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 10px 20px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: opacity var(--dur-control) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .ed-btn:hover { opacity: 0.86; }
+    .ed-btn.is-primary { background: var(--ink); color: var(--paper); border: 1px solid var(--ink); }
+    .ed-btn.is-secondary { background: transparent; color: var(--ink); border: 1px solid var(--hairline-strong); }
+
+    .metrics-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .metrics-strip strong { color: var(--ink); font-weight: 500; margin-left: 6px; transition: color var(--dur-polarity) var(--ease-dissolve); }
+    .metrics-strip strong.is-jade { color: var(--jade-text); }
+
+    /* =========================================================================
+       4. COLOCATED SECTION CONTROL RAIL
+       ========================================================================= */
+    .control-rail {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px 24px;
+      border: 1px solid var(--hairline);
+      background: var(--well);
+      padding: 12px 20px;
+      font-size: 12px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .rail-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+    }
+
+    .rail-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-right: 4px;
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .rail-btn {
+      appearance: none;
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      padding: 5px 11px;
+      cursor: pointer;
+      transition: border-color var(--dur-control) var(--ease-seep), color var(--dur-control) var(--ease-seep), background-color var(--dur-control) var(--ease-seep);
+    }
+
+    .rail-btn:hover {
+      color: var(--ink);
+      border-color: var(--hairline-strong);
+    }
+
+    .rail-btn.is-active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--paper);
+      font-weight: 700;
+    }
+
+    .rail-btn.is-jade {
+      background: var(--jade-soft);
+      border-color: var(--jade);
+      color: var(--jade-text);
+      font-weight: 500;
+    }
+
+    .rail-slider {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .rail-slider input[type="range"] {
+      width: 120px;
+      accent-color: #36a58d;
+      cursor: pointer;
+    }
+
+    .rail-slider strong {
+      color: var(--ink);
+      font-weight: 500;
+      min-width: 44px;
+      text-align: right;
+    }
+
+    .specimen-input-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--hairline-strong);
+      padding-bottom: 10px;
+      transition: border-color var(--dur-control) var(--ease-seep);
+    }
+
+    .specimen-input-row:focus-within {
+      border-bottom-color: var(--jade);
+    }
+
+    .specimen-input-row span {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .specimen-input-row input {
+      width: 100%;
+      min-height: 36px;
+      padding: 6px 2px;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    /* =========================================================================
+       5. OPTICAL LOUPE STAGE (WITH GONDRY IN-CAMERA JADE SPACER SLICES)
+       ========================================================================= */
+    .bay-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .loupe-bay {
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      padding: 28px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .bay-head, .bay-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 20px;
+      font-size: 12px;
+      color: var(--ink-muted);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .bay-head-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bay-scene-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--jade-text);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .bay-font-label {
+      color: var(--ink-secondary);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .bay-metrics {
+      display: flex;
+      gap: 18px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+
+    .loupe-stage {
+      position: relative;
+      padding: 22px 0;
+      overflow-x: hidden;
+    }
+
+    .loupe-stage::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 20px;
+      border-top: 1px dashed var(--hairline-strong);
+      pointer-events: none;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .loupe-stage::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      bottom: 20px;
+      border-bottom: 1px solid var(--jade);
+      opacity: 0.4;
+      pointer-events: none;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .loupe-ghost {
+      position: absolute;
+      top: 22px;
+      left: 0;
+      right: 0;
+      padding: 0;
+      margin: 0;
+      line-height: 1.32;
+      white-space: nowrap;
+      overflow: hidden;
+      color: var(--ink-muted);
+      opacity: 0.22;
       pointer-events: none;
       user-select: none;
-      opacity: 0;
-      transition: opacity 280ms var(--ease-out-expo), filter 240ms ease, transform 280ms var(--ease-out-expo);
-      transform-origin: center center;
-      z-index: 1;
+      font-feature-settings: "palt" 1, "kern" 1;
+      transition: opacity var(--dur-toggle) var(--ease-seep), filter var(--dur-toggle) var(--ease-seep), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .optical-stage[data-ghost="on"] .stage-ghost-raw {
-      opacity: 1;
-    }
-
-    .stage-live-heading {
-      position: relative;
-      z-index: 3;
-      margin: 0;
-      font-family: var(--specimen-stack);
-      font-size: clamp(1.65rem, 3.55vw, 3.45rem);
-      font-weight: 600;
-      line-height: 1.42;
+    .loupe-ghost-line {
+      display: block;
       white-space: nowrap;
-      text-wrap: nowrap;
-      color: var(--text-primary);
-      transition: filter 240ms ease, transform 280ms var(--ease-out-expo);
-      transform-origin: center center;
     }
 
-    .optical-stage[data-proof="blur"] .stage-live-heading,
-    .optical-stage[data-proof="blur"] .stage-ghost-raw {
-      filter: blur(2.8px) contrast(1.12);
+    .loupe-stage[data-ghost="off"] .loupe-ghost {
+      opacity: 0;
+      filter: blur(2px);
     }
 
-    .optical-stage[data-proof="flip"] .stage-live-heading,
-    .optical-stage[data-proof="flip"] .stage-ghost-raw {
-      transform: rotate(180deg);
+    .loupe-live {
+      position: relative;
+      margin: 0;
+      line-height: 1.32;
+      white-space: normal;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      text-wrap: balance;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    /* Hover unit inspector inside X-Ray */
-    .stage-live-heading [data-ed-u] {
-      transition: color 180ms ease;
+    .loupe-live wbr {
+      display: inline;
     }
 
-    .optical-stage[data-xray="on"] .stage-live-heading [data-ed-u]:hover {
-      color: var(--accent);
+    #bay1-live, #bay1-ghost {
+      font-size: var(--bay-size, 54px);
     }
 
-    .stage-footer {
-      margin-top: clamp(1.75rem, 3.5vw, 2.75rem);
-      padding-top: 1.15rem;
-      border-top: 1px solid var(--border);
+    #bay2-live, #bay2-ghost {
+      font-size: var(--bay-size, 50px);
+    }
+
+    .loupe-live.is-gothic, .loupe-ghost.is-gothic {
+      font-family: var(--font-sans);
+      font-weight: 700;
+    }
+
+    .loupe-live.is-mincho, .loupe-ghost.is-mincho {
+      font-family: var(--font-serif);
+      font-weight: 600;
+    }
+
+    /* Michel Gondry In-Camera Physical Spacer Slugs on solved optical units */
+    .loupe-live [data-ed-u][data-slug="on"] {
+      position: relative;
+    }
+
+    .loupe-live [data-ed-u][data-slug="on"]::after {
+      content: "";
+      position: absolute;
+      top: 14%;
+      bottom: 14%;
+      right: -1px;
+      width: var(--slug-w, 5px);
+      background: var(--jade-soft);
+      border-top: 1px solid var(--jade);
+      border-bottom: 1px solid var(--jade);
+      pointer-events: none;
+      opacity: 1;
+      transform: scaleY(1);
+      transform-origin: center;
+      transition: opacity var(--dur-toggle) var(--ease-seep), transform var(--dur-toggle) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .loupe-stage[data-spacers="off"] .loupe-live [data-ed-u][data-slug="on"]::after {
+      opacity: 0;
+      transform: scaleY(0.35);
+    }
+
+    .delta-list {
       display: flex;
       flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem 1.5rem;
-    }
-
-    .delta-ribbon {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
+      gap: 8px;
       font-family: var(--font-mono);
       font-size: 11px;
     }
 
-    .delta-pill {
+    .delta-chip {
       display: inline-flex;
       align-items: center;
-      gap: 0.35rem;
-      padding: 0.18rem 0.55rem;
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
-      background: var(--bg-primary);
+      gap: 7px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--well);
+      padding: 3px 9px;
+      color: var(--ink);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .delta-pill .ch {
-      font-family: var(--specimen-stack);
-      color: var(--text-primary);
-      font-size: 12px;
+    .delta-chip.is-open {
+      border-color: var(--jade);
+      background: var(--jade-soft);
+      color: var(--jade-text);
     }
 
-    .delta-pill.is-open {
-      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-      color: var(--accent);
+    .delta-chip .g {
+      font-family: var(--font-sans);
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .kbd-hint {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--text-muted);
+    /* =========================================================================
+       6. WAO CALIBRATION STAGE
+       ========================================================================= */
+    .wao-box {
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      display: flex;
+      flex-direction: column;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .kbd-hint kbd {
-      border: 1px solid var(--border-strong);
-      padding: 0.1rem 0.38rem;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--text-primary);
+    .wao-half {
+      padding: 30px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    /* ==========================================================================
-       CHAPTER II — LIVE CALIPER HAKOGUMI & FRACTURE DETECTOR
-       ========================================================================== */
-    .caliper-bar {
+    .wao-half.is-before {
+      background: var(--paper-subtle);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .wao-meta {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
       justify-content: space-between;
-      gap: 1rem 2rem;
-      padding: 1.15rem 1.4rem;
-      border: 1px solid var(--border);
-      background: var(--bg-stage);
-      margin-bottom: 2.25rem;
-    }
-
-    .caliper-slider {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      flex: 1 1 300px;
-    }
-
-    .caliper-slider input[type="range"] {
-      flex: 1;
-    }
-
-    .caliper-readout {
+      gap: 8px 16px;
       font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--text-primary);
-      display: flex;
-      align-items: center;
-      gap: 0.9rem;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+
+    .wao-meta .is-fault { color: var(--fault); }
+    .wao-meta .is-jade { color: var(--jade-text); }
+
+    .wao-line-wrap {
+      position: relative;
+      padding: 16px 0;
+      overflow-x: auto;
+    }
+
+    .wao-line-wrap::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 18px;
+      border-top: 1px dashed var(--hairline-strong);
+      pointer-events: none;
+    }
+
+    .wao-line-wrap::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      bottom: 18px;
+      border-bottom: 1px dashed var(--hairline-strong);
+      pointer-events: none;
+    }
+
+    .wao-half.is-after .wao-line-wrap::before,
+    .wao-half.is-after .wao-line-wrap::after {
+      border-style: solid;
+      border-color: var(--jade);
+      opacity: 0.45;
+    }
+
+    .wao-sample {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-weight: 600;
+      font-size: clamp(24px, 3.2vw, 46px);
+      line-height: 1.3;
       white-space: nowrap;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .caliper-readout .px {
-      color: var(--accent);
-      font-weight: 500;
-      min-width: 52px;
-      text-align: right;
+    .wao-half.is-before .wao-sample {
+      color: var(--ink-secondary);
     }
 
-    .caliper-readout .chars {
-      color: var(--text-muted);
+    .wao-latin-cal {
+      display: inline-block;
+      font-size: var(--wao-scale, 1.085em);
+      vertical-align: var(--wao-shift, 0.012em);
+      margin-inline: 0.09em;
+      font-kerning: normal;
+      transition: font-size 220ms var(--ease-seep), vertical-align 220ms var(--ease-seep);
     }
 
-    .hakogumi-stage {
+    .wao-box.is-auto-settling .wao-latin-cal {
+      transition: font-size 920ms var(--ease-seep), vertical-align 920ms var(--ease-seep);
+    }
+
+    /* =========================================================================
+       7. HAKOGUMI 3-COLUMN COMPARISON (SILVER PAPER CUT)
+       ========================================================================= */
+    .hakogumi-grid {
       display: flex;
       flex-wrap: wrap;
-      gap: 2.25rem 2rem;
+      gap: 20px;
       align-items: flex-start;
     }
 
-    .hako-column {
-      width: min(var(--demo-col-w, 350px), 100%);
+    .hako-card {
+      position: relative;
+      width: min(var(--col-w, 420px), 100%);
       max-width: 100%;
-      border-top: 2px solid var(--border-strong);
-      padding-top: 1rem;
-      transition: width 90ms linear;
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: width 880ms var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .hako-column.is-engine {
-      border-top-color: var(--text-primary);
+    .hakogumi-grid.is-dragging .hako-card {
+      transition: width 110ms linear, background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .hako-column.is-alert {
-      border-top-color: var(--accent);
+    .hako-card.is-engine {
+      border-top: 2px solid var(--jade);
     }
 
-    .hako-meta {
+    .hako-top {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      gap: 0.75rem;
-      margin-bottom: 0.85rem;
+      gap: 10px;
     }
 
     .hako-name {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-primary);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
     .hako-diag {
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
+      font-size: 11px;
+      color: var(--fault);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .hako-column.is-alert .hako-diag {
-      color: var(--accent);
+    .hako-card.is-engine .hako-diag {
+      color: var(--jade-text);
     }
 
-    .hako-column.is-engine .hako-diag {
-      color: var(--text-primary);
+    .hako-body {
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+      padding: 18px 0;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.9;
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .hako-sheet {
-      border: 1px solid var(--border);
-      background: var(--bg-stage);
-      padding: 1.5rem 1.45rem;
-      font-family: var(--specimen-prose);
-      font-size: 14.5px;
-      line-height: 1.92;
-      color: var(--text-primary);
-    }
-
-    .hako-sheet p {
+    .hako-body p {
       margin: 0;
     }
 
@@ -984,11 +1026,10 @@
     }
 
     .prose-raw .is-fractured {
+      background: var(--fault-soft);
       text-decoration: underline;
-      text-decoration-color: var(--accent);
-      text-decoration-thickness: 1.5px;
+      text-decoration-color: var(--fault);
       text-underline-offset: 4px;
-      background: var(--accent-soft);
     }
 
     .prose-bunsetsu {
@@ -998,1350 +1039,1959 @@
       text-justify: inter-ideograph;
     }
 
-    .prose-bunsetsu .bunsetsu {
+    .prose-bunsetsu .b-chunk {
       white-space: nowrap;
     }
 
     .hako-note {
-      margin: 0.85rem 0 0;
+      margin: 0;
       font-size: 12px;
-      color: var(--text-secondary);
+      color: var(--ink-secondary);
       line-height: 1.65;
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    /* ==========================================================================
-       CHAPTER III — OPEN BUNKOBON SPREAD (VERTICAL-RL)
-       ========================================================================== */
-    .spread-grid {
+    /* =========================================================================
+       8. AUTHENTIC 17-COLUMN VERTICAL SPREAD
+       ========================================================================= */
+    .vertical-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      border: 1px solid var(--border);
-      background: var(--bg-stage);
+      gap: 20px;
     }
 
-    .spread-page {
-      padding: clamp(1.5rem, 3vw, 2.5rem);
+    .v-card {
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      padding: 28px;
       display: flex;
       flex-direction: column;
+      gap: 18px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .spread-page + .spread-page {
-      border-left: 1px solid var(--border);
+    .v-card.is-raw {
+      background: var(--paper-subtle);
     }
 
-    .spread-page.is-before {
-      background: var(--bg-secondary);
+    .v-card.is-engine {
+      border-top: 2px solid var(--jade);
     }
 
-    .spread-header {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 0.5rem 1rem;
-      margin-bottom: 1.5rem;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
-
-    .spread-label-bad {
-      color: var(--accent);
-    }
-
-    .spread-label-good {
-      color: var(--text-primary);
-    }
-
-    .spread-note {
-      font-family: var(--font-ui);
-      font-size: 12px;
-      letter-spacing: 0;
-      text-transform: none;
-      color: var(--text-muted);
-    }
-
-    .bunko-frame {
+    .v-stage-frame {
       position: relative;
-      height: 410px;
-      padding: 22px 18px;
-      display: flex;
-      justify-content: center;
-      overflow-x: auto;
     }
 
-    /* Top (天) & Bottom (地) Architectural Registration Hairlines */
-    .bunko-frame::before,
-    .bunko-frame::after {
+    .v-stage-frame::before, .v-stage-frame::after {
       content: "";
       position: absolute;
-      left: 0;
-      right: 0;
+      inset-inline: 0;
       height: 1px;
-      background: color-mix(in srgb, var(--accent) 32%, var(--border));
+      background: var(--jade);
+      opacity: 0.42;
       pointer-events: none;
+      z-index: 3;
+      transition: opacity var(--dur-toggle) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .bunko-frame::before {
-      top: 22px;
+    .v-stage-frame::before { top: 22px; }
+    .v-stage-frame::after { bottom: 22px; }
+
+    .v-stage-frame[data-reg="off"]::before,
+    .v-stage-frame[data-reg="off"]::after,
+    .v-stage-frame[data-reg="off"] .v-reg {
+      opacity: 0;
     }
 
-    .bunko-frame::after {
-      bottom: 22px;
+    .v-stage {
+      position: relative;
+      height: var(--v-height, 440px);
+      padding: 22px 12px;
+      display: flex;
+      justify-content: safe center;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+      transition: height 760ms var(--ease-seep);
     }
 
-    .reg-tag {
+    .v-reg {
       position: absolute;
       left: 0;
       font-family: var(--font-mono);
-      font-size: 9.5px;
-      letter-spacing: 0.1em;
-      color: var(--accent);
+      font-size: 11px;
+      color: var(--jade-text);
       pointer-events: none;
+      z-index: 3;
+      transition: opacity var(--dur-toggle) var(--ease-seep), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .reg-tag.is-top {
-      top: 4px;
+    .v-reg.is-top { top: 2px; }
+    .v-reg.is-bot { bottom: 2px; }
+
+    .v-scroll-cue {
+      display: none;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
     }
 
-    .reg-tag.is-bottom {
-      bottom: 4px;
+    .v-card[data-v-overflow="on"] .v-scroll-cue {
+      display: flex;
     }
 
-    .bunko-inner {
+    .v-inner {
       writing-mode: vertical-rl;
       text-orientation: mixed;
       height: 100%;
-      font-family: var(--specimen-stack);
-      color: var(--text-primary);
+      font-family: var(--font-serif);
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .v-title {
-      margin: 0 0 0 22px;
-      font-size: 24px;
-      font-weight: 600;
-      line-height: 1.5;
-    }
+    .v-h { margin: 0 0 0 24px; font-size: 22px; font-weight: 600; line-height: 1.4; }
+    .v-sub { margin: 0 0 0 24px; font-size: 13.5px; font-weight: 500; color: var(--ink-secondary); line-height: 1.45; transition: color var(--dur-polarity) var(--ease-dissolve); }
+    .v-p { margin: 0 0 0 12px; font-size: 13.5px; line-height: 1.9; text-align: justify; text-justify: inter-ideograph; }
+    .v-p:last-child { margin-left: 0; }
 
-    .v-subtitle {
-      margin: 0 0 0 22px;
-      font-size: 17px;
-      font-weight: 600;
-      line-height: 1.5;
-      color: var(--text-secondary);
-    }
-
-    .v-essay {
-      margin: 0;
-      font-size: 14.5px;
-      line-height: 1.95;
-      text-align: justify;
-      text-justify: inter-ideograph;
-    }
-
-    /* ==========================================================================
-       CHAPTER IV — ARCHITECTURE & COLOPHON
-       ========================================================================== */
-    .matrix-grid {
+    /* =========================================================================
+       9. COMPACT ARCHITECTURE & FOOTER
+       ========================================================================= */
+    .arch-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      border-top: 1px solid var(--border-strong);
-      border-bottom: 1px solid var(--border-strong);
+      border: 1px solid var(--hairline);
+      background: var(--stage);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .matrix-cell {
-      padding: 2rem 1.75rem 2.25rem;
+    .arch-cell {
+      padding: 26px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 1.5rem;
+      gap: 18px;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .matrix-cell + .matrix-cell {
-      border-left: 1px solid var(--border);
+    .arch-cell + .arch-cell {
+      border-left: 1px solid var(--hairline);
     }
 
-    .matrix-index {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.12em;
-      color: var(--accent);
-      margin-bottom: 0.75rem;
+    .arch-cell h3 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .matrix-title {
-      margin: 0 0 0.75rem;
-      font-size: 1.12rem;
-      font-weight: 600;
-      color: var(--text-primary);
-    }
-
-    .matrix-body {
+    .arch-cell p {
       margin: 0;
-      font-size: 0.88rem;
-      color: var(--text-secondary);
-      line-height: 1.8;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      line-height: 1.75;
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .matrix-stat {
-      padding-top: 1rem;
-      border-top: 1px solid var(--border);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-muted);
+    .arch-meta {
+      border-top: 1px solid var(--hairline);
+      padding-top: 14px;
       display: flex;
       flex-direction: column;
-      gap: 0.35rem;
-    }
-
-    .matrix-stat strong {
-      color: var(--text-primary);
-      font-weight: 500;
-    }
-
-    .colophon {
-      padding: 3.5rem 0 5rem;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 1.5rem 2.5rem;
+      gap: 4px;
       font-family: var(--font-mono);
       font-size: 11.5px;
-      color: var(--text-muted);
+      color: var(--ink-muted);
+      transition: border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .colophon-links {
+    .arch-meta strong { color: var(--ink); font-weight: 500; transition: color var(--dur-polarity) var(--ease-dissolve); }
+    .arch-meta strong.is-jade { color: var(--jade-text); }
+
+    #scene-05 {
+      border-bottom: 0;
+      padding-bottom: 40px;
+    }
+
+    .site-footer-band {
+      background: var(--paper);
+      color: var(--ink);
+      padding: 0 48px 48px;
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--hairline);
+      padding-top: 24px;
       display: flex;
       flex-wrap: wrap;
-      gap: 1.5rem;
-      color: var(--text-secondary);
+      justify-content: space-between;
+      gap: 12px 24px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      transition: border-color var(--dur-polarity) var(--ease-dissolve), color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .colophon-links a:hover {
-      color: var(--accent);
+    .site-footer a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+      transition: color var(--dur-control) var(--ease-seep);
     }
 
-    /* Reveal baseline (progressive: visible without JS, gently animated when GSAP runs) */
-    .reveal-block {
-      will-change: transform, opacity;
+    .site-footer a:hover { color: var(--ink); }
+
+    @media (max-width: 1024px) {
+      .film-nav { grid-template-columns: 1.5fr 1fr 1fr auto; }
+      .nav-cell.hide-md { display: none; }
+      .scene-band { padding: 44px 24px; }
+      .site-footer-band { padding: 0 24px 36px; }
+      #bay1-live, #bay1-ghost { font-size: min(var(--bay-size, 54px), clamp(32px, 4.6vw, 44px)); }
+      #bay2-live, #bay2-ghost { font-size: min(var(--bay-size, 50px), clamp(30px, 4.2vw, 40px)); }
+      .wao-sample { font-size: clamp(20px, 3.1vw, 34px); }
+      .vertical-grid, .arch-grid { grid-template-columns: 1fr; }
+      .arch-cell + .arch-cell { border-left: 0; border-top: 1px solid var(--hairline); }
     }
 
-    /* Responsive */
-    @media (max-width: 920px) {
-      .topbar-nav {
-        display: none;
-      }
-      .hero-subgrid {
-        grid-template-columns: 1fr;
-      }
-      .hero-controls {
-        align-items: flex-start;
-      }
-      .hero-btn-row {
-        justify-content: flex-start;
-      }
-      .chapter-head {
-        grid-template-columns: 1fr;
-        gap: 0.65rem;
-      }
-      .spread-grid {
-        grid-template-columns: 1fr;
-      }
-      .spread-page + .spread-page {
-        border-left: none;
-        border-top: 1px solid var(--border);
-      }
-      .matrix-grid {
-        grid-template-columns: 1fr;
-      }
-      .matrix-cell + .matrix-cell {
-        border-left: none;
-        border-top: 1px solid var(--border);
-      }
+    @media (max-width: 600px) {
+      .film-nav { grid-template-columns: minmax(0, 1fr) auto; height: 52px; }
+      .nav-brand { padding: 0 12px; gap: 7px; font-size: 12.5px; border-right: 0; min-width: 0; }
+      .nav-ver { font-size: 10.5px; }
+      .nav-cell, .live-pill { display: none; }
+      .nav-right { padding: 0 10px 0 6px; }
+      .polarity-btn { min-height: 30px; padding: 5px 8px; font-size: 10.5px; }
+      .scene-band { padding: 32px 16px; }
+      .site-footer-band { padding: 0 16px 32px; }
+      .title-frame { padding: 28px 20px; min-height: 300px; gap: 26px; }
+      .loupe-bay, .wao-half, .v-card { padding: 20px 16px; }
+      #bay1-live, #bay1-ghost, #bay2-live, #bay2-ghost { font-size: min(var(--bay-size, 54px), 28px); }
+      .wao-sample { font-size: clamp(13px, 3.55vw, 18px); }
+      .ed-btn { max-width: 100%; padding: 10px 14px; font-size: 11px; }
+      .control-rail { padding: 12px 14px; }
     }
 
-    @media (max-width: 560px) {
-      .topbar-inner {
-        padding: 0.7rem 1rem;
-      }
-      .brand-mark {
-        font-size: 10px;
-        letter-spacing: 0.06em;
-        white-space: nowrap;
-      }
-      .pill-switch {
-        padding: 0.28rem 0.58rem;
-        font-size: 9.5px;
-        white-space: nowrap;
-      }
-      .stage-ghost-raw,
-      .stage-live-heading {
-        white-space: normal;
-        text-wrap: wrap;
-        font-size: clamp(1.45rem, 6vw, 2.1rem);
-      }
-      .hero {
-        min-height: 86vh;
-        padding-top: 6rem;
-        padding-bottom: 3rem;
-      }
-      .bunko-frame {
-        height: 320px;
-        padding: 20px 10px;
-      }
-      .v-title {
-        font-size: 20px;
-      }
-      .caliper-bar {
-        padding: 1rem;
-      }
+    @media (max-width: 400px) {
+      .nav-brand { padding: 0 10px; gap: 6px; font-size: 11.5px; }
+      .nav-ver { font-size: 10px; }
+      .nav-right { padding: 0 8px 0 4px; }
+      .polarity-btn { min-height: 30px; padding: 5px 7px; font-size: 10px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
+        transition-delay: 0ms !important;
       }
     }
   </style>
 </head>
-<body data-font-pair="mincho">
-  <div class="paper-grain" aria-hidden="true"></div>
-  <div class="arch-grid" aria-hidden="true">
-    <span></span><span></span><span></span><span></span><span></span><span></span>
-  </div>
-  <div class="ed-cursor" id="ed-cursor" aria-hidden="true"></div>
-
-  <!-- Fixed Minimal Top Bar -->
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a href="#top" class="brand-mark">
-        <span class="brand-seal" aria-hidden="true"></span>
-        <span>jp-editorial-engine</span>
-      </a>
-      <nav class="topbar-nav" aria-label="Chapter Navigation">
-        <a href="#chapter-1">I. 輪郭</a>
-        <a href="#chapter-2">II. 箱組</a>
-        <a href="#chapter-3">III. 縦組</a>
-        <a href="#chapter-4">IV. 指針</a>
-      </nav>
-      <div class="topbar-controls">
-        <button type="button" class="pill-switch is-active" id="font-toggle-btn" title="書体ペア切替">
-          <span id="font-toggle-label">明朝 × Garamond</span>
-        </button>
-        <button type="button" class="pill-switch" id="theme-toggle-btn" title="和紙 Light / 墨夜 Dark 切替（暗所ハレーション補正を連動）">
-          <span class="dot" aria-hidden="true"></span>
-          <span id="theme-toggle-label">墨夜 Dark</span>
-        </button>
+<body>
+  <!-- 1. Stoic 60px Achromatic Film Header -->
+  <header class="film-nav ed-on-dark" data-theme="dark" data-testid="film-nav">
+    <div class="nav-brand">
+      <span class="jade-sq" aria-hidden="true"></span>
+      <span>jp-editorial-engine</span>
+      <span class="nav-ver">v3.0</span>
+    </div>
+    <button type="button" class="nav-cell is-active" data-nav="scene-01" aria-current="location">
+      <span class="nav-num">01</span><span>見出し光学</span>
+    </button>
+    <button type="button" class="nav-cell" data-nav="scene-02">
+      <span class="nav-num">02</span><span>和欧較正</span>
+    </button>
+    <button type="button" class="nav-cell hide-md" data-nav="scene-03">
+      <span class="nav-num">03</span><span>箱組み</span>
+    </button>
+    <button type="button" class="nav-cell hide-md" data-nav="scene-04">
+      <span class="nav-num">04</span><span>縦組み</span>
+    </button>
+    <div class="nav-right">
+      <div class="polarity-group" role="group" aria-label="トーン切替">
+        <button type="button" class="polarity-btn is-active" data-set-polarity="cinematic" aria-pressed="true">Cut</button>
+        <button type="button" class="polarity-btn" data-set-polarity="darkroom" aria-pressed="false">Dark</button>
+        <button type="button" class="polarity-btn" data-set-polarity="paper" aria-pressed="false">Paper</button>
       </div>
+      <span class="live-pill"><span class="jade-sq" aria-hidden="true"></span><span id="nav-htls-status">HTLS 2D</span></span>
     </div>
   </header>
 
-  <main class="container" id="top">
-    <!-- ====================================================================
-         PROLOGUE — FULL-VIEWPORT ARCHITECTURAL HERO
-         ==================================================================== -->
-    <section class="hero">
-      <div class="folio-bar">
-        <span>FOLIO 00 — THE GEOMETRY OF MA &amp; CONTOUR</span>
-        <span>ZERO LOOKUP TABLES · <span class="accent-code">v3.0 LIVE SPECIMEN</span></span>
+  <main>
+  <!-- 2. Prologue — Quiet 35mm Film Title Frame (Zero detached sliders!) -->
+  <section class="scene-band ed-on-dark" data-theme="dark" data-testid="prologue-stage">
+    <div class="scene-inner">
+      <div class="title-frame">
+        <span class="crop-mark crop-tl" aria-hidden="true"></span>
+        <span class="crop-mark crop-tr" aria-hidden="true"></span>
+        <span class="crop-mark crop-bl" aria-hidden="true"></span>
+        <span class="crop-mark crop-br" aria-hidden="true"></span>
+
+        <div class="prologue-top">
+          <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>PROLOGUE · JAPANESE &amp; LATIN OPTICAL TYPESETTING</span></span>
+          <button type="button" class="replay-btn" id="btn-replay-settle" data-testid="btn-replay-settle">
+            再生: ベタ組み → 2D光学解決
+          </button>
+        </div>
+
+        <div class="prologue-center">
+          <h1 class="prologue-headline ed-heading" id="prologue-headline">文字の呼吸を整えれば、言葉はもっと静かに届く。</h1>
+        </div>
+
+        <div class="prologue-foot">
+          <p class="prologue-sub ed-prose">
+            Web（Next.js / Astro / React）から印刷PDFまで。実ピクセルの白い面積から見出しの光学カーニング、和欧較正、箱組み、縦組み天地揃えを自動で整える組版エンジン。
+          </p>
+          <span class="scene-slate"><span>ZERO LOOKUP TABLE</span><span style="color: var(--jade);">SCROLL ↓</span></span>
+        </div>
       </div>
 
-      <div class="hero-center">
-        <p class="hero-kicker">Japanese &amp; Latin Editorial Typesetting Engine</p>
-        <h1 class="hero-specimen ed-heading" id="hero-specimen">
-          <span class="hero-line" id="hero-line-1">静寂のなかに、</span>
-          <span class="hero-line" id="hero-line-2">美しいTypographyの秩序を。</span>
-        </h1>
+      <div class="prologue-actions">
+        <div class="btn-row">
+          <button type="button" class="ed-btn is-primary" id="btn-copy-npx" data-testid="btn-copy-npx">
+            npx skills add ximanuki/jp-editorial-engine
+          </button>
+          <a class="ed-btn is-secondary" href="https://github.com/ximanuki/jp-editorial-engine" target="_blank" rel="noopener">
+            GitHub Repository
+          </a>
+        </div>
+        <div class="metrics-strip">
+          <span>OPTICAL SOLVE <strong class="is-jade" id="metric-prologue-ms">— ms</strong></span>
+          <span>WAO SCALE <strong id="metric-wao-auto">108.5%</strong></span>
+          <span>PROSE CANVAS <strong>0 calls</strong></span>
+        </div>
+      </div>
+    </div>
+  </section>
 
-        <div class="hero-subgrid">
-          <p class="hero-lead">
-            固定の文字リストを一切持たず、ブラウザが描画した実ピクセルの白い面積から2D光学カーニング・和欧サイズ較正・箱組み・縦組み天地揃えまでを一気通貫で整える組版エンジン。
-          </p>
-          <div class="hero-controls">
-            <div class="hero-btn-row">
-              <button type="button" class="btn-editorial" id="copy-skill-btn">
-                <span id="copy-skill-text">npx skills add ximanuki/jp-editorial-engine</span>
-              </button>
-              <button type="button" class="btn-editorial is-ghost" id="replay-hero-btn">
-                Replay Settle
-              </button>
+  <!-- 3. SCENE 01 — Heading 2D Optical Kerning (Colocated Control Rail!) -->
+  <section class="scene-band is-subtle ed-on-dark" id="scene-01" data-theme="dark" data-testid="scene-01-heading">
+    <div class="scene-inner">
+      <div class="folio-head">
+        <div class="folio-left">
+          <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>SCENE 01</span></span>
+          <h2 class="folio-title is-sans">見出しの「空きすぎ・詰まりすぎ」を実ピクセルから均す</h2>
+        </div>
+        <p class="folio-desc ed-prose">
+          固定の文字リストは使いません。描画された文字輪郭のあいだの白い面積を計測し、かな・促音・長音・約物のムラを数ミリ秒で解消します。
+        </p>
+      </div>
+
+      <!-- Colocated Rail for Scene 01 -->
+      <div class="control-rail" data-testid="rail-heading">
+        <div class="rail-group">
+          <span class="rail-tag">ANTHOLOGY</span>
+          <button type="button" class="rail-btn is-active" data-h-preset="lp" aria-pressed="true">プロダクトLP</button>
+          <button type="button" class="rail-btn" data-h-preset="brand" aria-pressed="false">ブランド・採用</button>
+          <button type="button" class="rail-btn" data-h-preset="conf" aria-pressed="false">カンファレンス</button>
+          <button type="button" class="rail-btn" data-h-preset="life" aria-pressed="false">ライフスタイル</button>
+        </div>
+        <div class="rail-group">
+          <button type="button" class="rail-btn" id="btn-font-pillar" aria-pressed="false">書体: LINE Seed JP</button>
+          <button type="button" class="rail-btn is-jade" id="btn-spacers" aria-pressed="true">込物スライス: ON</button>
+          <button type="button" class="rail-btn is-jade" id="btn-ghost" aria-pressed="true">素のゴースト: ON</button>
+          <label class="rail-slider">
+            <span>光学強度</span>
+            <input type="range" id="slider-optical" min="0" max="100" value="100" />
+            <strong id="val-optical">100%</strong>
+          </label>
+          <label class="rail-slider">
+            <span>級数</span>
+            <input type="range" id="slider-fontsize" min="36" max="80" value="54" />
+            <strong id="val-fontsize">54px</strong>
+          </label>
+        </div>
+      </div>
+
+      <div class="specimen-input-row">
+        <span>INPUT</span>
+        <input type="text" id="input-heading" aria-label="光学カーニング検証用の見出しテキスト" value="思考を止めない、新しいワークスペース。" maxlength="64" />
+      </div>
+
+      <div class="bay-stack">
+        <article class="loupe-bay" data-testid="bay-primary">
+          <div class="bay-head">
+            <div class="bay-head-left">
+              <span class="bay-scene-tag" id="bay1-scene">PRODUCT LP</span>
+              <span class="bay-font-label" id="bay1-font">LINE Seed JP Bold · 2D Optical Kerning</span>
+            </div>
+            <div class="bay-metrics">
+              <span id="bay1-ms">HTLS 2D: — ms</span>
+              <span>GPOS Intact</span>
             </div>
           </div>
+          <div class="loupe-stage" id="bay1-stage" data-spacers="on" data-ghost="on">
+            <p class="loupe-ghost is-gothic" id="bay1-ghost" aria-hidden="true" style="--bay-size: 54px;"></p>
+            <p class="loupe-live ed-heading is-gothic" id="bay1-live" style="--bay-size: 54px;"></p>
+          </div>
+          <div class="bay-foot">
+            <div class="delta-list" id="bay1-deltas"></div>
+            <span style="font-family: var(--font-mono); font-size: 11px;">JADE = PHYSICAL OPTICAL SLICE</span>
+          </div>
+        </article>
+
+        <article class="loupe-bay" data-testid="bay-counterpoint">
+          <div class="bay-head">
+            <div class="bay-head-left">
+              <span class="bay-scene-tag" id="bay2-scene">PRODUCT LP · COUNTERPOINT</span>
+              <span class="bay-font-label" id="bay2-font">Shippori Mincho × Newsreader · Optical Rhythm</span>
+            </div>
+            <div class="bay-metrics">
+              <span id="bay2-ms">HTLS 2D: — ms</span>
+              <span>GPOS Intact</span>
+            </div>
+          </div>
+          <div class="loupe-stage" id="bay2-stage" data-spacers="on" data-ghost="on">
+            <p class="loupe-ghost is-mincho" id="bay2-ghost" aria-hidden="true" style="--bay-size: 50px;"></p>
+            <p class="loupe-live ed-heading is-mincho" id="bay2-live" style="--bay-size: 50px;"></p>
+          </div>
+          <div class="bay-foot">
+            <div class="delta-list" id="bay2-deltas"></div>
+            <span id="bay2-pillar-foot" style="font-family: var(--font-mono); font-size: 11px;">SHIPPORI MINCHO × NEWSREADER</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. SCENE 02 — Wao Calibration (Colocated Control Rail!) -->
+  <section class="scene-band ed-on-dark" id="scene-02" data-theme="dark" data-testid="scene-02-wao">
+    <div class="scene-inner">
+      <div class="folio-head">
+        <div class="folio-left">
+          <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>SCENE 02</span></span>
+          <h2 class="folio-title is-serif">和文と欧文のフォントを、ひとつの骨格に揃える</h2>
+        </div>
+        <p class="folio-desc ed-prose">
+          和文に対して小さく沈んで見えがちな欧文フォントのサイズ比・ベースライン・和欧間アキを自動算出。欧文内部の GPOS カーニングや合字は100%保持します。
+        </p>
+      </div>
+
+      <!-- Colocated Rail for Scene 02 -->
+      <div class="control-rail" data-testid="rail-wao">
+        <div class="rail-group">
+          <span class="rail-tag">WAO PRESET</span>
+          <button type="button" class="rail-btn is-active" data-wao-preset="0" aria-pressed="true">Editorial Design</button>
+          <button type="button" class="rail-btn" data-wao-preset="1" aria-pressed="false">Design System</button>
+          <button type="button" class="rail-btn" data-wao-preset="2" aria-pressed="false">Acoustic Craft</button>
+        </div>
+        <div class="rail-group">
+          <label class="rail-slider">
+            <span>欧文スケール</span>
+            <input type="range" id="slider-wao-scale" min="95" max="120" step="0.5" value="108.5" />
+            <strong id="val-wao-scale">108.5%</strong>
+          </label>
+          <label class="rail-slider">
+            <span>ベースライン</span>
+            <input type="range" id="slider-wao-shift" min="-0.04" max="0.06" step="0.002" value="0.012" />
+            <strong id="val-wao-shift">+0.012em</strong>
+          </label>
+          <button type="button" class="rail-btn is-jade" id="btn-wao-auto" aria-pressed="true">Auto較正に戻す</button>
         </div>
       </div>
 
-      <div class="hero-telemetry" aria-live="polite">
-        <div class="telemetry-metrics">
-          <span class="is-accent">OPTICAL SOLVE: <strong id="stat-ms">— ms</strong></span>
-          <span>WAO SCALE: <strong id="stat-scale">—</strong></span>
-          <span>SHIFT: <strong id="stat-shift">—</strong></span>
-          <span>IRRADIATION: <strong id="stat-irrad">0.000em</strong></span>
-          <span>PROSE &lt;CANVAS&gt;: <strong>0 calls</strong></span>
-        </div>
-        <a href="#chapter-1" class="scroll-cue">
-          <span>SPECIMEN</span>
-          <span class="scroll-hairline" aria-hidden="true"></span>
-        </a>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         CHAPTER I — 輪郭と呼吸 (FOUNDRY OPTICAL LOUPE & GEOMETRY STAGE)
-         ==================================================================== -->
-    <section class="chapter reveal-block" id="chapter-1">
-      <div class="chapter-head">
-        <div class="chapter-num">CHAPTER I</div>
-        <div>
-          <h2 class="chapter-title">輪郭と呼吸 — 2D光学カーニング ＆ 和欧較正</h2>
-          <p class="chapter-desc">
-            スライダーを <code>0%</code>（ブラウザ素組み）から <code>100%</code>（<code>v3.0</code>）へ動かすか、「重ね透視」をオンにすると、同じ視線位置のまま文字が光学的均衡へ収束する過程を確認できます。欧文単語（<code>Typography</code> / <code>Official</code>）は1文字分割せず GPOS カーニングと合字を100%保持します。
-          </p>
-        </div>
-      </div>
-
-      <div class="loupe-toolbar">
-        <div class="lens-group" role="group" aria-label="校正レンズ切替">
-          <span class="tool-label">Lens</span>
-          <button type="button" class="lens-btn is-accent-active" id="btn-ghost" aria-pressed="true">重ね透視 (Ghost)</button>
-          <button type="button" class="lens-btn is-active" id="btn-xray" aria-pressed="true">幾何学ガイド (X-Ray)</button>
-          <button type="button" class="lens-btn" data-proof-mode="blur">黒みブラー</button>
-          <button type="button" class="lens-btn" data-proof-mode="flip">180°反転</button>
-          <button type="button" class="lens-btn" id="btn-hold-raw" title="押している間（またはSpaceキー長押し）だけ素組みを表示">長押しで素組み比較</button>
-        </div>
-
-        <div class="morph-control">
-          <span>RAW</span>
-          <input type="range" id="morph-slider" min="0" max="100" value="100" aria-label="光学補正強度" />
-          <span class="morph-pct" id="morph-pct">100%</span>
-        </div>
-      </div>
-
-      <div class="editor-strip">
-        <input
-          type="text"
-          id="heading-input"
-          class="specimen-input"
-          value="美しいTypographyとOfficialな組版"
-          maxlength="80"
-          aria-label="任意の見出しテキストを入力"
-        />
-      </div>
-
-      <div class="preset-strip" role="group" aria-label="見出しプリセット">
-        <button type="button" class="preset-pill is-active" data-preset="美しいTypographyとOfficialな組版">美しいTypographyとOfficialな組版</button>
-        <button type="button" class="preset-pill" data-preset="ちょっと待って、その文字組み大丈夫？">ちょっと待って、その文字組み大丈夫？</button>
-        <button type="button" class="preset-pill" data-preset="伝統工芸・地域産業の新たな可能性">伝統工芸・地域産業の新たな可能性</button>
-        <button type="button" class="preset-pill" data-preset="静謐な建築とひらがなの呼吸">静謐な建築とひらがなの呼吸</button>
-        <button type="button" class="preset-pill" data-preset="AVANT-GARDE ARCHITECTURE">AVANT-GARDE ARCHITECTURE</button>
-      </div>
-
-      <div class="optical-stage" id="optical-stage" data-ghost="on" data-xray="on" data-proof="normal">
-        <div class="stage-meta">
-          <span class="stage-status">
-            <span class="stage-status-dot" aria-hidden="true"></span>
-            <span id="stage-status-text">2D HTLS + WAO EQUILIBRIUM (100%) — VERMILION GHOST = RAW PALT</span>
-          </span>
-          <span id="stage-hover-readout">HOVER GLYPH TO INSPECT</span>
-        </div>
-
-        <div class="stage-canvas-wrap" id="stage-canvas-wrap">
-          <canvas class="geometry-canvas" id="geometry-canvas" aria-hidden="true"></canvas>
-          <p class="stage-ghost-raw" id="stage-ghost-raw" aria-hidden="true"></p>
-          <p class="stage-live-heading ed-heading" id="stage-live-heading"></p>
-        </div>
-
-        <div class="stage-footer">
-          <div class="delta-ribbon" id="delta-ribbon" aria-label="文字ごとの光学補正値"></div>
-          <span class="kbd-hint">Hold <kbd>Space</kbd> to compare Raw</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         CHAPTER II — 箱の律動 (LIVE CALIPER HAKOGUMI & FRACTURE DETECTOR)
-         ==================================================================== -->
-    <section class="chapter reveal-block" id="chapter-2">
-      <div class="chapter-head">
-        <div class="chapter-num">CHAPTER II</div>
-        <div>
-          <h2 class="chapter-title">箱の律動 — スマホ狭幅〜PC幅の箱組み比較</h2>
-          <p class="chapter-desc">
-            カラム幅を <code>300px</code> から <code>720px</code> まで自在に伸縮させて比較できます。左列の素のベタ組みで発生する複合語の語中分断をリアルタイムに検出・朱線表示し、右列の <code>jp-editorial-engine v3.0</code> が <code>&lt;canvas&gt;</code> 呼び出しゼロのまま端正な箱組みを保つ様子を確認できます。
-          </p>
-        </div>
-      </div>
-
-      <div class="caliper-bar">
-        <div class="caliper-slider">
-          <span class="tool-label">Caliper</span>
-          <input type="range" id="width-slider" min="300" max="720" step="4" value="352" aria-label="カラム幅スライダー" />
-          <div class="caliper-readout">
-            <span class="px" id="width-readout">352px</span>
-            <span class="chars" id="chars-readout">約 21 字/行</span>
+      <div class="wao-box" id="wao-box">
+        <div class="wao-half is-before">
+          <div class="wao-meta">
+            <span>BEFORE · 未較正（ブラウザ既定 100% / 0.000em）</span>
+            <span class="is-fault">欧文が小さくベースラインが沈む</span>
+          </div>
+          <div class="wao-line-wrap">
+            <p class="wao-sample" id="wao-before"></p>
           </div>
         </div>
-        <div class="lens-group" role="group" aria-label="幅プリセット">
-          <button type="button" class="lens-btn" data-width="320">320px</button>
-          <button type="button" class="lens-btn is-active" data-width="352">352px</button>
-          <button type="button" class="lens-btn" data-width="520">520px</button>
-          <button type="button" class="lens-btn" data-width="680">680px</button>
+
+        <div class="wao-half is-after">
+          <div class="wao-meta">
+            <span id="wao-after-meta">AFTER · 自動和欧較正（Newsreader 108.5% / +0.012em）</span>
+            <span class="is-jade">視覚重心・キャップハイト一致</span>
+          </div>
+          <div class="wao-line-wrap">
+            <p class="wao-sample" id="wao-after"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. SCENE 03 — Hakogumi Comparison (FILMIC CUT TO SILVER PAPER!) -->
+  <section class="scene-band paper-cut light" id="scene-03" data-theme="light" data-testid="scene-03-hakogumi">
+    <div class="scene-inner">
+      <div class="folio-head">
+        <div class="folio-left">
+          <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>SCENE 03 · SILVER PAPER CUT</span></span>
+          <h2 class="folio-title is-sans">スマホ狭幅からPC幅まで、複合語を切らずに右端を揃える</h2>
+        </div>
+        <p class="folio-desc ed-prose">
+          本文では canvas 計測を一切呼び出しません（0回）。最小語境界の折り返しと微細追い込みだけで、14行前後の長文も端正な箱に収めます。
+        </p>
+      </div>
+
+      <!-- Colocated Rail for Scene 03 -->
+      <div class="control-rail" data-testid="rail-hakogumi">
+        <div class="rail-group">
+          <span class="rail-tag">COLUMN WIDTH</span>
+          <button type="button" class="rail-btn" data-col-px="340" aria-pressed="false">Mobile 340</button>
+          <button type="button" class="rail-btn is-jade" data-col-px="420" aria-pressed="true">Default 420</button>
+          <button type="button" class="rail-btn" data-col-px="540" aria-pressed="false">Wide 540</button>
+          <label class="rail-slider" style="margin-left: 8px;">
+            <input type="range" id="slider-col-w" aria-label="本文の段幅（px）" min="300" max="660" step="4" value="420" style="width: 150px;" />
+            <strong id="val-col-w">420px</strong>
+          </label>
+        </div>
+        <div class="rail-group">
+          <span class="rail-tag">ARTICLE</span>
+          <button type="button" class="rail-btn is-active" data-prose-preset="0" aria-pressed="true">技術ブログ・設計記事</button>
+          <button type="button" class="rail-btn" data-prose-preset="1" aria-pressed="false">プロダクト導入事例</button>
         </div>
       </div>
 
-      <div class="hakogumi-stage" id="hakogumi-stage" style="--demo-col-w: 352px;">
-        <article class="hako-column is-alert">
-          <div class="hako-meta">
-            <span class="hako-name">A. 素のベタ組み</span>
+      <div class="hakogumi-grid" id="hakogumi-grid" style="--col-w: 420px;">
+        <article class="hako-card">
+          <div class="hako-top">
+            <span class="hako-name">素のベタ組み</span>
             <span class="hako-diag" id="diag-raw">語中分断: 計測中…</span>
           </div>
-          <div class="hako-sheet">
-            <p class="prose-raw" id="prose-raw"></p>
-          </div>
-          <p class="hako-note">右端は揃うものの、朱線で示された複合語が行末で無差別に切断されます。</p>
+          <div class="hako-body" id="prose-raw"></div>
+          <p class="hako-note ed-prose">右端は揃いますが、レスポンシブ環境・デザインシステム等の複合語が行末で無差別に切断されます。</p>
         </article>
 
-        <article class="hako-column is-alert">
-          <div class="hako-meta">
-            <span class="hako-name">B. 文節改行単体</span>
-            <span class="hako-diag">文節塊 + justify</span>
+        <article class="hako-card">
+          <div class="hako-top">
+            <span class="hako-name">文節改行単体</span>
+            <span class="hako-diag">狭幅で字間間延び</span>
           </div>
-          <div class="hako-sheet">
-            <p class="prose-bunsetsu" id="prose-bunsetsu"></p>
-          </div>
-          <p class="hako-note">長い文節が一塊のまま次行へ送られるため、狭幅で特定行の字間が極端に間延びします。</p>
+          <div class="hako-body" id="prose-bunsetsu"></div>
+          <p class="hako-note ed-prose">長い文節が一塊で次行へ送られ、狭幅では特定行の文字間隔が不自然に広がります。</p>
         </article>
 
-        <article class="hako-column is-engine">
-          <div class="hako-meta">
-            <span class="hako-name">C. jp-editorial-engine v3.0</span>
-            <span class="hako-diag">語中分断 0 · &lt;canvas&gt; 0回</span>
+        <article class="hako-card is-engine">
+          <div class="hako-top">
+            <span class="hako-name">jp-editorial-engine v3.0</span>
+            <span class="hako-diag">語中分断 0 / canvas 0回</span>
           </div>
-          <div class="hako-sheet">
-            <p class="ed-prose" id="prose-engine"></p>
-          </div>
-          <p class="hako-note">複合語（<code>持続可能性</code>・<code>Next.js 15</code>）を守りつつ最小語境界で折り返し、微細追い込みで端正に収めます。</p>
+          <div class="hako-body" id="prose-engine"></div>
+          <p class="hako-note ed-prose">複合語を守りつつ最小語境界で折り返し、微細追い込みで14行前後を端正な箱に収めます。</p>
         </article>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <!-- ====================================================================
-         CHAPTER III — 天地の静寂 (OPEN BUNKOBON SPREAD)
-         ==================================================================== -->
-    <section class="chapter reveal-block" id="chapter-3">
-      <div class="chapter-head">
-        <div class="chapter-num">CHAPTER III</div>
-        <div>
-          <h2 class="chapter-title">天地の静寂 — 縦組み<span class="ed-nowrap">（<code>vertical-rl</code>）</span>見開き標本</h2>
-          <p class="chapter-desc">
-            天（上端）と地（下端）の見当線に注目してください。扁平字（<code>一</code>）の上下アキを2D垂直輪郭で自動均等化し、<code>12</code>・<code>4</code>・<code>38</code>・<code>AI</code> は正立の縦中横（<code>.ed-tcy</code>）へ自動変換。本文は文庫本のように天地がピタリと揃います。
-          </p>
+  <!-- 6. SCENE 04 — Authentic 17-Column Vertical Spread (Silver Paper Subtle) -->
+  <section class="scene-band is-subtle paper-cut light" id="scene-04" data-theme="light" data-testid="scene-04-vertical">
+    <div class="scene-inner">
+      <div class="folio-head">
+        <div class="folio-left">
+          <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>SCENE 04</span></span>
+          <h2 class="folio-title is-serif">十数行が並ぶからこそ効く、縦組みの天地揃えと自動縦中横</h2>
+        </div>
+        <p class="folio-desc ed-prose">
+          二桁数字や二文字略語（12・35・UI・AI）を自動で正立させ、扁平字やかなの垂直アキを均しながら、全17行の天と地をぴたりと揃えます。
+        </p>
+      </div>
+
+      <!-- Colocated Rail for Scene 04 -->
+      <div class="control-rail" data-testid="rail-vertical">
+        <div class="rail-group">
+          <span class="rail-tag">VERTICAL SPREAD</span>
+          <button type="button" class="rail-btn is-jade" id="btn-v-tcy" aria-pressed="true">自動縦中横: ON</button>
+          <button type="button" class="rail-btn is-jade" id="btn-v-reg" aria-pressed="true">天地見当線: ON</button>
+        </div>
+        <div class="rail-group">
+          <label class="rail-slider">
+            <span>行長（段高）</span>
+            <input type="range" id="slider-v-height" min="360" max="520" step="10" value="440" style="width: 140px;" />
+            <strong id="val-v-height">440px</strong>
+          </label>
         </div>
       </div>
 
-      <div class="spread-grid" id="spread-grid">
-        <div class="spread-page is-before">
-          <div class="spread-header">
-            <span class="spread-label-bad">BEFORE — 素の vertical-rl</span>
-            <span class="spread-note">数字・AI が横倒し、扁平字の上下アキも不均一</span>
+      <div class="vertical-grid" id="vertical-wrap" style="--v-height: 440px;">
+        <article class="v-card is-raw" data-v-overflow="off">
+          <div class="hako-top">
+            <span class="hako-name" style="color: var(--ink-secondary);">素の vertical-rl</span>
+            <span class="hako-diag">数字とUI/AIが横倒し・地端不揃い</span>
           </div>
-          <div class="bunko-frame">
-            <span class="reg-tag is-top">天 TOP</span>
-            <span class="reg-tag is-bottom">地 BOTTOM</span>
-            <div class="bunko-inner">
-              <p class="v-title">東京一美しい建築と余白</p>
-              <p class="v-subtitle">12月4日開催・第38回AI会議</p>
-              <p class="v-essay" style="word-break: normal;">
-                デジタル出版の時代においても、縦組みの日本語には独自の呼吸と静謐さがあります。12月4日に開催された第38回AI会議では、Webブラウザ上で紙の文庫本と変わらない天地揃えを実現するための設計原則が議論されました。
-              </p>
+          <div class="v-stage-frame" data-reg="on">
+            <span class="v-reg is-top" aria-hidden="true">天</span>
+            <span class="v-reg is-bot" aria-hidden="true">地</span>
+            <div class="v-stage" tabindex="0" aria-label="素の縦組み標本（左へ横スクロール可能）">
+              <div class="v-inner">
+                <p class="v-h">紙の呼吸を、スクリーンの上へ</p>
+                <p class="v-sub">二〇二六年12月・編集とUIをめぐる対話</p>
+                <p class="v-p" style="word-break: normal;">　画面の上で長い日本語を読むとき、私たちは無意識のうちに「視線の速度」を測っている。紙の文庫本や雑誌を開いた瞬間に感じる静けさは、紙質や装丁だけでなく、十数行にわたって天と地がぴたりと揃い、文字同士の距離が一定の呼吸を保っていることから生まれる。</p>
+                <p class="v-p" style="word-break: normal;">　かつて35ミリフィルムの字幕や映画のタイトルカードは、ほんの数秒のあいだに空間の空気を決めていた。現代のウェブでも、AIが瞬時に文章を生み出すようになった今だからこそ、読み手へ手渡す最後の一ミリに宿る組版の規律が、そのままプロダクトの信頼感へと直結する。</p>
+                <p class="v-p" style="word-break: normal;">　二〇二六年12月の設計記録として残しておきたいのは、装飾を増やすことではなく、余計な引っかかりを取り除くことだ。数字やUIのような二文字略語が自然に正立し、すべての行が静かに地へ落ちるとき、ようやく言葉そのものが立ち上がる。</p>
+              </div>
             </div>
           </div>
-        </div>
+          <div class="v-scroll-cue" aria-hidden="true"><span>← 左へスクロールして全文を読む</span></div>
+        </article>
 
-        <div class="spread-page is-after">
-          <div class="spread-header">
-            <span class="spread-label-good">AFTER — jp-editorial-engine v3.0</span>
-            <span class="spread-note">2D垂直光学カーニング + 自動 <code>.ed-tcy</code> + 天地箱組み</span>
+        <article class="v-card is-engine" data-v-overflow="off">
+          <div class="hako-top">
+            <span class="hako-name">jp-editorial-engine v3.0</span>
+            <span class="hako-diag" style="color: var(--jade-text);">天地箱組み・2D垂直光学・自動縦中横</span>
           </div>
-          <div class="bunko-frame">
-            <span class="reg-tag is-top">天 TOP</span>
-            <span class="reg-tag is-bottom">地 BOTTOM</span>
-            <div class="bunko-inner ed-vertical">
-              <p class="v-title ed-heading ed-vertical" id="v-head-after"></p>
-              <p class="v-subtitle ed-heading ed-vertical" id="v-subhead-after"></p>
-              <p class="v-essay ed-prose ed-vertical" id="v-body-after"></p>
+          <div class="v-stage-frame" data-reg="on">
+            <span class="v-reg is-top" aria-hidden="true">天</span>
+            <span class="v-reg is-bot" aria-hidden="true">地</span>
+            <div class="v-stage" tabindex="0" aria-label="jp-editorial-engine v3.0 縦組み標本（左へ横スクロール可能）">
+              <div class="v-inner ed-vertical" id="v-after-inner">
+                <p class="v-h ed-heading ed-vertical" id="v-after-h"></p>
+                <p class="v-sub ed-heading ed-vertical" id="v-after-sub"></p>
+                <p class="v-p ed-prose ed-vertical" id="v-after-p1"></p>
+                <p class="v-p ed-prose ed-vertical" id="v-after-p2"></p>
+                <p class="v-p ed-prose ed-vertical" id="v-after-p3"></p>
+              </div>
             </div>
           </div>
+          <div class="v-scroll-cue" aria-hidden="true"><span>← 左へスクロールして全文を読む</span></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. SCENE 05 — Compact Architecture & Footer (Cut Back to Darkroom) -->
+  <section class="scene-band ed-on-dark" id="scene-05" data-theme="dark" data-testid="scene-05-architecture">
+    <div class="scene-inner">
+      <div class="folio-head">
+        <div class="folio-left">
+          <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>SCENE 05 · ARCHITECTURE</span></span>
+          <h2 class="folio-title is-sans">ランタイム計測とビルド時焼き込みの使い分け</h2>
+        </div>
+        <p class="folio-desc ed-prose">
+          本文は常に canvas 0回。見出しの数と配信形態に応じて3つの導入方式から選べます。
+        </p>
+      </div>
+
+      <div class="arch-grid">
+        <div class="arch-cell">
+          <div>
+            <h3>ランタイム自動補正</h3>
+            <p class="ed-prose">LP、ブログ、CMS連携など見出し25個以下の動的ページ向け。初回のみ数ミリ秒で完了します。</p>
+          </div>
+          <div class="arch-meta">
+            <span>実行負荷 <strong>2–6 ms</strong></span>
+            <span>API <strong>EditorialClientHydrator</strong></span>
+          </div>
+        </div>
+        <div class="arch-cell">
+          <div>
+            <h3>ビルド時焼き込み (prekern)</h3>
+            <p class="ed-prose">見出し30個以上の長文ドキュメントやSSG、クライアントJS 0&nbsp;KBを求める本番サイト向け。</p>
+          </div>
+          <div class="arch-meta">
+            <span>実行負荷 <strong class="is-jade">0 ms</strong></span>
+            <span>CLI <strong>prekern_html.mjs</strong></span>
+          </div>
+        </div>
+        <div class="arch-cell">
+          <div>
+            <h3>本文箱組みと和欧較正のみ</h3>
+            <p class="ed-prose">フィードや検索一覧など1文字光学カーニングが不要な画面向け。wbr分割とCSSのみで動作します。</p>
+          </div>
+          <div class="arch-meta">
+            <span>実行負荷 <strong>0 ms</strong></span>
+            <span>API <strong>EditorialText</strong></span>
+          </div>
         </div>
       </div>
-    </section>
-
-    <!-- ====================================================================
-         CHAPTER IV — ARCHITECTURE & COLOPHON
-         ==================================================================== -->
-    <section class="chapter reveal-block" id="chapter-4" style="border-bottom: none; padding-bottom: 1rem;">
-      <div class="chapter-head">
-        <div class="chapter-num">CHAPTER IV</div>
-        <div>
-          <h2 class="chapter-title">実装指針 — ランタイムとビルド時焼き込みの使い分け</h2>
-          <p class="chapter-desc">
-            本文（<code>.ed-prose</code>）は <code>&lt;canvas&gt;</code> を一切使いません。見出しの数と配信構成に応じて、3つのモードから迷わず選べます。
-          </p>
-        </div>
-      </div>
-
-      <div class="matrix-grid">
-        <article class="matrix-cell">
-          <div>
-            <div class="matrix-index">01 / RUNTIME HYDRATOR</div>
-            <h3 class="matrix-title">標準構成（動的サイト・CMS）</h3>
-            <p class="matrix-body">
-              LP・ブログ・CMS 連携など、1ページの見出しが 25個以下の動的ページに最適。ピクセル輪郭キャッシュにより初回のみ数ミリ秒で完結し、スクロール中の再計算はゼロです。
-            </p>
-          </div>
-          <div class="matrix-stat">
-            <span>CLIENT COST: <strong>約 2〜6 ms（見出しのみ）</strong></span>
-            <span>API: <strong>&lt;EditorialClientHydrator /&gt;</strong></span>
-          </div>
-        </article>
-
-        <article class="matrix-cell">
-          <div>
-            <div class="matrix-index">02 / BUILD-TIME PREKERN</div>
-            <h3 class="matrix-title">長文・SSG・JS ゼロ運用</h3>
-            <p class="matrix-body">
-              見出しが 30個以上並ぶ長文ドキュメントや Astro / Next.js SSG、完全ゼロ CLS・クライアント JS 0 KB を求める本番サイトでは、ビルド時に光学値を HTML へ直接焼き込みます。
-            </p>
-          </div>
-          <div class="matrix-stat">
-            <span>CLIENT COST: <strong>0 ms（静的 HTML 出力済み）</strong></span>
-            <span>CLI: <strong>node scripts/prekern_html.mjs</strong></span>
-          </div>
-        </article>
-
-        <article class="matrix-cell">
-          <div>
-            <div class="matrix-index">03 / PROSE + WAO ONLY</div>
-            <h3 class="matrix-title">フィード・大量テキスト一覧</h3>
-            <p class="matrix-body">
-              タイムラインや検索結果など、見出しの1文字光学カーニングが不要な場面では、外部辞書 0 KB の <code>&lt;wbr&gt;</code> 分割と事前生成した和欧 CSS 変数だけで軽快に動作します。
-            </p>
-          </div>
-          <div class="matrix-stat">
-            <span>CLIENT COST: <strong>0 ms（Hydrator 不要）</strong></span>
-            <span>API: <strong>&lt;EditorialText /&gt; + calibrate_fonts</strong></span>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <footer class="colophon">
-      <span>JP-EDITORIAL-ENGINE v3.0 — CRAFTED FOR JAPANESE &amp; LATIN TYPOGRAPHY</span>
-      <div class="colophon-links">
-        <a href="https://github.com/ximanuki/jp-editorial-engine" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/ximanuki/jp-editorial-engine#performance--usage-guide" target="_blank" rel="noopener">Performance Guide</a>
-        <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/SKILL.md" target="_blank" rel="noopener">SKILL.md</a>
-        <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
-      </div>
-    </footer>
+    </div>
+  </section>
   </main>
+
+  <footer class="site-footer-band ed-on-dark" data-theme="dark">
+    <div class="scene-inner">
+      <div class="site-footer">
+        <span>jp-editorial-engine v3.0 · Darkroom &amp; Silver Gelatin</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px 22px;">
+          <a href="https://github.com/ximanuki/jp-editorial-engine" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/ximanuki/jp-editorial-engine#performance--usage-guide" target="_blank" rel="noopener">Performance Guide</a>
+          <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/SKILL.md" target="_blank" rel="noopener">SKILL.md</a>
+          <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        </div>
+      </div>
+    </div>
+  </footer>
 
   <script type="module">
     import { formatEditorialHtml, formatOpticalHeadingHtml } from "./web/editorial.mjs";
     import { hydrateOpticalElements, fitProseParagraphs } from "./web/optical-kerning.mjs";
     import { autoCalibrateWao } from "./web/wao-calibrate.mjs";
 
-    // =========================================================================
-    // Sample Copy & Configuration
-    // =========================================================================
-    const PROSE_SAMPLE =
-      "デジタル出版における組版品質と開発速度の持続可能性を両立するため、見出しの光学カーニングから本文の箱組みまでを一貫して自動化する設計基盤が求められています。Next.js 15やAstroなどの現代的なWeb環境においても、印刷物と変わらない端正な読書体験を実現します。";
-
-    const PROTECTED_WORDS = [
-      "デジタル出版",
-      "組版品質",
-      "開発速度",
-      "持続可能性",
-      "光学カーニング",
-      "設計基盤",
-      "Next.js 15",
-      "読書体験",
-    ];
-
-    const BUNSETSU_CHUNKS = [
-      "デジタル出版における",
-      "組版品質と",
-      "開発速度の",
-      "持続可能性を",
-      "両立するため、",
-      "見出しの",
-      "光学カーニングから",
-      "本文の",
-      "箱組みまでを",
-      "一貫して",
-      "自動化する",
-      "設計基盤が",
-      "求められています。",
-      "Next.js 15や",
-      "Astroなどの",
-      "現代的な",
-      "Web環境においても、",
-      "印刷物と",
-      "変わらない",
-      "端正な",
-      "読書体験を",
-      "実現します。",
-    ];
-
-    const VERTICAL_HEAD = "東京一美しい建築と余白";
-    const VERTICAL_SUB = "12月4日開催・第38回AI会議";
-    const VERTICAL_BODY =
-      "デジタル出版の時代においても、縦組みの日本語には独自の呼吸と静謐さがあります。12月4日に開催された第38回AI会議では、Webブラウザ上で紙の文庫本と変わらない天地揃えを実現するための設計原則が議論されました。";
-
-    const FONT_PAIRS = {
-      mincho: {
-        label: "明朝 × Garamond",
-        jpFont: "A P-OTF A1 Mincho StdN, Shippori Mincho",
-        latinFont: "Adobe Garamond Pro, Cormorant Garamond",
-        fontWeight: 600,
+    const HEADING_PRESETS = {
+      lp: {
+        scene: "PRODUCT LP",
+        pair: "gothic",
+        text: "思考を止めない、新しいワークスペース。",
+        counterScene: "PRODUCT LP · COUNTERPOINT",
+        counterText: "画面のノイズを削ぎ落とし、書くことだけに集中する。",
       },
-      gothic: {
-        label: "角ゴ × Inter",
-        jpFont: "AxisStd-Regular, Zen Kaku Gothic New",
-        latinFont: "Inter",
-        fontWeight: 600,
+      brand: {
+        scene: "BRAND STATEMENT",
+        pair: "mincho",
+        text: "10年後のスタンダードを、東京からつくる。",
+        counterScene: "BRAND STATEMENT · COUNTERPOINT",
+        counterText: "問いを手放さず、ものづくりの基準を更新し続ける。",
+      },
+      conf: {
+        scene: "CONFERENCE",
+        pair: "gothic",
+        text: "Design Systems Tokyo — 2026年秋、開催決定",
+        counterScene: "CONFERENCE · COUNTERPOINT",
+        counterText: "文字と設計の現在地を、12の対話で紐解く。",
+      },
+      life: {
+        scene: "LIFESTYLE & EC",
+        pair: "gothic",
+        text: "毎日の食卓に、ちょうどいい器と道具。",
+        counterScene: "LIFESTYLE & EC · COUNTERPOINT",
+        counterText: "季節の移ろいと手ざわりを、日々の暮らしへ。",
       },
     };
 
-    // =========================================================================
-    // State & DOM Refs
-    // =========================================================================
-    let currentPair = "mincho";
-    let currentTheme = "light";
-    let morphRatio = 1.0; // 0 = raw, 1 = solved v3.0
-    let calibratedHarmony = { scale: 1.0, baselineShiftEm: 0, sizeAdjustPct: "100.0%" };
-    let heroAnimRaf = null;
+    const WAO_PRESETS = [
+      { pre: "生成AI時代の", lat: "Editorial Design", suf: "と品質基準" },
+      { pre: "次世代の", lat: "Design System", suf: "をチームに根づかせる" },
+      { pre: "空間オーディオと", lat: "Acoustic Craft", suf: "の現在地" },
+    ];
 
-    const htmlEl = document.documentElement;
-    const fontToggleBtn = document.getElementById("font-toggle-btn");
-    const fontToggleLabel = document.getElementById("font-toggle-label");
-    const themeToggleBtn = document.getElementById("theme-toggle-btn");
-    const themeToggleLabel = document.getElementById("theme-toggle-label");
+    const PROSE_ARTICLES = [
+      {
+        paras: [
+          "プロダクトの信頼性は、機能の多さだけでなく画面上のテキストがどれだけストレスなく読めるかによって左右されます。とくにスマートフォンからデスクトップまで幅が連続的に変化するレスポンシブ環境では、デザインシステムやコンポーネントの設計と同じ粒度で、日本語の改行位置と字間の規律を定義しておく必要があります。",
+          "Next.js 15やTypeScriptで構築された現代のWebアプリケーションにおいて、見出しの光学カーニングと本文の箱組みを自動化すれば、レイアウトシフトを起こさずにどの画面幅でも端正な読書体験を維持できます。"
+        ],
+        protect: ["プロダクト", "信頼性", "スマートフォン", "デスクトップ", "レスポンシブ環境", "デザインシステム", "コンポーネント", "Next.js 15", "TypeScript", "Webアプリケーション", "光学カーニング", "レイアウトシフト", "読書体験"],
+        bunsetsu: [
+          ["プロダクトの", "信頼性は、", "機能の", "多さだけでなく", "画面上の", "テキストが", "どれだけ", "ストレスなく", "読めるかによって", "左右されます。", "とくに", "スマートフォンから", "デスクトップまで", "幅が", "連続的に", "変化する", "レスポンシブ環境では、", "デザインシステムや", "コンポーネントの", "設計と", "同じ粒度で、", "日本語の", "改行位置と", "字間の", "規律を", "定義しておく", "必要があります。"],
+          ["Next.js 15や", "TypeScriptで", "構築された", "現代の", "Webアプリケーションにおいて、", "見出しの", "光学カーニングと", "本文の", "箱組みを", "自動化すれば、", "レイアウトシフトを", "起こさずに", "どの画面幅でも", "端正な", "読書体験を", "維持できます。"]
+        ]
+      },
+      {
+        paras: [
+          "複数チームで運用するドキュメント基盤やヘルプセンターでは、執筆者ごとに改行位置を手作業で調整することは現実的ではありません。そこでビルド時の静的処理と最小語境界の自動分割を組み合わせることで、マルチデバイス環境でも意図しない語中分断を防ぎ、一貫したアクセシビリティとユーザー体験を保ちます。",
+          "導入にあたっては既存のワークフローを大きく変える必要がなく、見出しのみ2D光学カーニングを適用し、長文本文はゼロオーバーヘッドで描画するため、コアウェブバイタルやパフォーマンス指標への影響も最小限に抑えられます。"
+        ],
+        protect: ["ドキュメント基盤", "ヘルプセンター", "マルチデバイス環境", "アクセシビリティ", "ユーザー体験", "ワークフロー", "2D光学カーニング", "ゼロオーバーヘッド", "コアウェブバイタル", "パフォーマンス指標"],
+        bunsetsu: [
+          ["複数チームで", "運用する", "ドキュメント基盤や", "ヘルプセンターでは、", "執筆者ごとに", "改行位置を", "手作業で", "調整することは", "現実的では", "ありません。", "そこで", "ビルド時の", "静的処理と", "最小語境界の", "自動分割を", "組み合わせることで、", "マルチデバイス環境でも", "意図しない", "語中分断を", "防ぎ、", "一貫した", "アクセシビリティと", "ユーザー体験を", "保ちます。"],
+          ["導入にあたっては", "既存の", "ワークフローを", "大きく", "変える必要がなく、", "見出しのみ", "2D光学カーニングを", "適用し、", "長文本文は", "ゼロオーバーヘッドで", "描画するため、", "コアウェブバイタルや", "パフォーマンス指標への", "影響も", "最小限に", "抑えられます。"]
+        ]
+      }
+    ];
 
-    const heroLine1 = document.getElementById("hero-line-1");
-    const heroLine2 = document.getElementById("hero-line-2");
-    const heroSpecimen = document.getElementById("hero-specimen");
-    const replayHeroBtn = document.getElementById("replay-hero-btn");
+    const V_HEAD = "紙の呼吸を、スクリーンの上へ";
+    const V_SUB = "二〇二六年12月・編集とUIをめぐる対話";
+    const V_P1 = "　画面の上で長い日本語を読むとき、私たちは無意識のうちに「視線の速度」を測っている。紙の文庫本や雑誌を開いた瞬間に感じる静けさは、紙質や装丁だけでなく、十数行にわたって天と地がぴたりと揃い、文字同士の距離が一定の呼吸を保っていることから生まれる。";
+    const V_P2 = "　かつて35ミリフィルムの字幕や映画のタイトルカードは、ほんの数秒のあいだに空間の空気を決めていた。現代のウェブでも、AIが瞬時に文章を生み出すようになった今だからこそ、読み手へ手渡す最後の一ミリに宿る組版の規律が、そのままプロダクトの信頼感へと直結する。";
+    const V_P3 = "　二〇二六年12月の設計記録として残しておきたいのは、装飾を増やすことではなく、余計な引っかかりを取り除くことだ。数字やUIのような二文字略語が自然に正立し、すべての行が静かに地へ落ちるとき、ようやく言葉そのものが立ち上がる。";
 
-    const statMs = document.getElementById("stat-ms");
-    const statScale = document.getElementById("stat-scale");
-    const statShift = document.getElementById("stat-shift");
-    const statIrrad = document.getElementById("stat-irrad");
+    let currentPillar = "gothic";
+    let currentBay2Text = HEADING_PRESETS.lp.counterText;
+    let currentBay2Scene = HEADING_PRESETS.lp.counterScene;
+    let opticalRatio = 1.0;
+    let currentArticleIdx = 0;
+    let currentWaoIdx = 0;
+    let autoWaoScalePct = 108.5;
+    let autoWaoShiftEm = 0.012;
+    let vTcyOn = true;
 
-    const headingInput = document.getElementById("heading-input");
-    const opticalStage = document.getElementById("optical-stage");
-    const stageGhostRaw = document.getElementById("stage-ghost-raw");
-    const stageLiveHeading = document.getElementById("stage-live-heading");
-    const stageCanvasWrap = document.getElementById("stage-canvas-wrap");
-    const geometryCanvas = document.getElementById("geometry-canvas");
-    const stageStatusText = document.getElementById("stage-status-text");
-    const stageHoverReadout = document.getElementById("stage-hover-readout");
-    const deltaRibbon = document.getElementById("delta-ribbon");
+    const bay1Stage = document.getElementById("bay1-stage");
+    const bay1Ghost = document.getElementById("bay1-ghost");
+    const bay1Live = document.getElementById("bay1-live");
+    const bay1Ms = document.getElementById("bay1-ms");
+    const bay1Deltas = document.getElementById("bay1-deltas");
 
-    const morphSlider = document.getElementById("morph-slider");
-    const morphPct = document.getElementById("morph-pct");
-    const btnGhost = document.getElementById("btn-ghost");
-    const btnXray = document.getElementById("btn-xray");
-    const btnHoldRaw = document.getElementById("btn-hold-raw");
+    const bay2Stage = document.getElementById("bay2-stage");
+    const bay2Ghost = document.getElementById("bay2-ghost");
+    const bay2Live = document.getElementById("bay2-live");
+    const bay2Ms = document.getElementById("bay2-ms");
+    const bay2Deltas = document.getElementById("bay2-deltas");
 
-    const widthSlider = document.getElementById("width-slider");
-    const widthReadout = document.getElementById("width-readout");
-    const charsReadout = document.getElementById("chars-readout");
-    const hakogumiStage = document.getElementById("hakogumi-stage");
-    const proseRaw = document.getElementById("prose-raw");
-    const proseBunsetsu = document.getElementById("prose-bunsetsu");
-    const proseEngine = document.getElementById("prose-engine");
-    const diagRaw = document.getElementById("diag-raw");
-
-    const vHeadAfter = document.getElementById("v-head-after");
-    const vSubheadAfter = document.getElementById("v-subhead-after");
-    const vBodyAfter = document.getElementById("v-body-after");
-
-    // =========================================================================
-    // Optical Interpolation Helper (0% Raw <-> 100% Solved v3.0)
-    // =========================================================================
-    function snapshotSolvedValues(containerEl) {
-      containerEl.querySelectorAll("[data-ed-u]").forEach((el) => {
-        const ls = parseFloat(el.style.letterSpacing || "0") || 0;
-        const wr = parseFloat(el.style.getPropertyValue("--ed-wao-right") || "0") || 0;
-        el.dataset.solvedLs = String(ls);
-        el.dataset.solvedWr = String(wr);
-      });
-    }
-
-    function applyMorphToContainer(containerEl, t) {
-      const clamped = Math.max(0, Math.min(1, t));
-      const scale = 1 + ((calibratedHarmony.scale || 1) - 1) * clamped;
-      const shift = (calibratedHarmony.baselineShiftEm || 0) * clamped;
-      containerEl.style.setProperty("--ed-latin-scale", scale.toFixed(4));
-      containerEl.style.setProperty("--ed-latin-shift", `${shift.toFixed(4)}em`);
-
-      containerEl.querySelectorAll("[data-ed-u]").forEach((el) => {
-        const ls = (parseFloat(el.dataset.solvedLs || "0") || 0) * clamped;
-        const wr = (parseFloat(el.dataset.solvedWr || "0") || 0) * clamped;
-        if (Math.abs(ls) >= 0.001) {
-          el.style.letterSpacing = `${ls.toFixed(4)}em`;
+    function snapshotAndMorph(el, ratio, fontSizePx = 54) {
+      el.querySelectorAll("[data-ed-u]").forEach((u) => {
+        if (!u.dataset.solvedLs) u.dataset.solvedLs = String(parseFloat(u.style.letterSpacing || "0") || 0);
+        if (!u.dataset.solvedWr) u.dataset.solvedWr = String(parseFloat(u.style.getPropertyValue("--ed-wao-right") || "0") || 0);
+        const ls = (parseFloat(u.dataset.solvedLs) || 0) * ratio;
+        const wr = (parseFloat(u.dataset.solvedWr) || 0) * ratio;
+        if (Math.abs(ls) >= 0.001) u.style.letterSpacing = `${ls.toFixed(4)}em`; else u.style.removeProperty("letter-spacing");
+        if (Math.abs(wr) >= 0.001) u.style.setProperty("--ed-wao-right", `${wr.toFixed(4)}em`); else u.style.removeProperty("--ed-wao-right");
+        const mag = Math.max(Math.abs(ls), Math.abs(wr));
+        if (mag >= 0.022) {
+          u.setAttribute("data-slug", "on");
+          u.style.setProperty("--slug-w", `${Math.max(4, Math.round(mag * fontSizePx * 1.15))}px`);
         } else {
-          el.style.removeProperty("letter-spacing");
-        }
-        if (Math.abs(wr) >= 0.001) {
-          el.style.setProperty("--ed-wao-right", `${wr.toFixed(4)}em`);
-        } else {
-          el.style.removeProperty("--ed-wao-right");
+          u.removeAttribute("data-slug");
         }
       });
     }
 
-    // =========================================================================
-    // Live Architectural Geometry & Kerning Tension Overlay (<canvas>)
-    // =========================================================================
-    function drawGeometryOverlay() {
-      const rect = stageCanvasWrap.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      geometryCanvas.width = Math.round(rect.width * dpr);
-      geometryCanvas.height = Math.round(rect.height * dpr);
-
-      const ctx = geometryCanvas.getContext("2d");
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, rect.width, rect.height);
-
-      const styles = getComputedStyle(document.documentElement);
-      const accent = styles.getPropertyValue("--accent").trim() || "#c8372d";
-      const muted = styles.getPropertyValue("--border-strong").trim() || "rgba(21,21,20,0.22)";
-
-      const units = Array.from(stageLiveHeading.querySelectorAll("[data-ed-u]"));
-      if (!units.length) return;
-
-      // Group units into visual lines by top coordinate
-      const lines = [];
-      for (const u of units) {
-        const r = u.getBoundingClientRect();
-        if (!r.width || !r.height) continue;
-        const relTop = r.top - rect.top;
-        const relBot = r.bottom - rect.top;
-        const relLeft = r.left - rect.left;
-        const relRight = r.right - rect.left;
-        let line = lines.find((ln) => Math.abs(ln.top - relTop) < r.height * 0.55);
-        if (!line) {
-          line = { top: relTop, bottom: relBot, left: relLeft, right: relRight, items: [] };
-          lines.push(line);
-        }
-        line.top = Math.min(line.top, relTop);
-        line.bottom = Math.max(line.bottom, relBot);
-        line.right = Math.max(line.right, relRight);
-        line.items.push({ el: u, left: relLeft, right: relRight, top: relTop, bottom: relBot });
-      }
-
-      // Draw architectural horizontal guide rails per line
-      ctx.save();
-      ctx.lineWidth = 1;
-      for (const ln of lines) {
-        const h = ln.bottom - ln.top;
-        const emTop = Math.round(ln.top + h * 0.14) + 0.5;
-        const baseY = Math.round(ln.bottom - h * 0.16) + 0.5;
-
-        ctx.strokeStyle = muted;
-        ctx.setLineDash([3, 4]);
-        ctx.beginPath();
-        ctx.moveTo(0, emTop);
-        ctx.lineTo(rect.width, emTop);
-        ctx.stroke();
-
-        ctx.strokeStyle = accent;
-        ctx.globalAlpha = 0.28;
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(0, baseY);
-        ctx.lineTo(rect.width, baseY);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-
-        // Draw kerning tension ticks at optically adjusted boundaries
-        for (let i = 0; i < ln.items.length - 1; i++) {
-          const cur = ln.items[i];
-          const ls = (parseFloat(cur.el.dataset.solvedLs || "0") || 0) * morphRatio;
-          const wr = (parseFloat(cur.el.dataset.solvedWr || "0") || 0) * morphRatio;
-          const delta = Math.abs(wr) >= 0.004 ? wr : ls;
-          if (Math.abs(delta) < 0.004) continue;
-
-          const x = Math.round(cur.right) + 0.5;
-          ctx.strokeStyle = delta > 0 ? accent : muted;
-          ctx.globalAlpha = delta > 0 ? 0.65 : 0.55;
-          ctx.beginPath();
-          ctx.moveTo(x, ln.top + h * 0.14);
-          ctx.lineTo(x, ln.bottom - h * 0.16);
-          ctx.stroke();
-
-          // Small tension cap at top
-          ctx.fillStyle = delta > 0 ? accent : muted;
-          ctx.beginPath();
-          ctx.arc(x, ln.top + h * 0.14, 2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = 1;
-        }
-      }
-      ctx.restore();
+    function isBandDark(el) {
+      const band = el?.closest?.(".scene-band, .film-nav");
+      const mode = document.documentElement.getAttribute("data-polarity") || "cinematic";
+      if (mode === "paper") return false;
+      if (mode === "darkroom") return true;
+      return band ? !band.classList.contains("paper-cut") : true;
     }
 
-    function renderDeltaRibbon() {
-      deltaRibbon.innerHTML = "";
-      const units = stageLiveHeading.querySelectorAll("[data-ed-u]");
+    function syncSurfaceThemes(mode) {
+      document.documentElement.setAttribute("data-polarity", mode);
+      document.querySelectorAll(".film-nav, .scene-band, .site-footer-band").forEach((band) => {
+        const dark = mode === "darkroom" || (mode === "cinematic" && !band.classList.contains("paper-cut"));
+        band.setAttribute("data-theme", dark ? "dark" : "light");
+        band.classList.toggle("ed-on-dark", dark);
+        band.classList.toggle("light", !dark);
+      });
+    }
+
+    function renderDeltas(liveEl, targetRow) {
+      targetRow.textContent = "";
       let count = 0;
-      units.forEach((u) => {
+      liveEl.querySelectorAll("[data-ed-u]").forEach((u) => {
         const ls = parseFloat(u.dataset.solvedLs || "0") || 0;
         const wr = parseFloat(u.dataset.solvedWr || "0") || 0;
         const val = Math.abs(wr) >= 0.004 ? wr : ls;
-        if (Math.abs(val) < 0.004) return;
-        const pill = document.createElement("span");
-        pill.className = `delta-pill ${val > 0 ? "is-open" : ""}`;
-        const sign = val > 0 ? "+" : "";
-        pill.innerHTML = `<span class="ch">${u.textContent}</span><span>${sign}${val.toFixed(3)}em</span>`;
-        deltaRibbon.appendChild(pill);
+        if (Math.abs(val) < 0.006 || count >= 6) return;
+        const chip = document.createElement("span");
+        chip.className = `delta-chip ${val > 0 ? "is-open" : ""}`;
+        const glyphSpan = document.createElement("span");
+        glyphSpan.className = "g";
+        glyphSpan.textContent = u.textContent || "";
+        const valSpan = document.createElement("span");
+        valSpan.textContent = `${val > 0 ? "+" : ""}${val.toFixed(3)}em`;
+        chip.append(glyphSpan, valSpan);
+        targetRow.appendChild(chip);
         count++;
       });
-      if (count === 0) {
-        deltaRibbon.innerHTML = `<span class="delta-pill">Native GPOS / 0.000em balanced</span>`;
+      if (!count) {
+        const chip = document.createElement("span");
+        chip.className = "delta-chip";
+        chip.textContent = "GPOS 0.000em";
+        targetRow.appendChild(chip);
       }
     }
 
-    function bindGlyphHoverInspector() {
-      stageLiveHeading.querySelectorAll("[data-ed-u]").forEach((u) => {
-        u.addEventListener("mouseenter", () => {
-          const ls = parseFloat(u.dataset.solvedLs || "0") || 0;
-          const wr = parseFloat(u.dataset.solvedWr || "0") || 0;
-          const val = Math.abs(wr) >= 0.004 ? wr : ls;
-          const sign = val > 0 ? "+" : "";
-          const role = u.classList.contains("ed-latin")
-            ? "LATIN GPOS INTACT"
-            : u.classList.contains("ed-caps") || u.classList.contains("ed-caps-phrase")
-            ? "ALL-CAPS TRACKED"
-            : "CJK 2D HTLS";
-          stageHoverReadout.textContent = `「${u.textContent}」 · ${role} · ${sign}${val.toFixed(3)}em`;
+    function extractVisualLines(liveEl, fallbackText = "") {
+      const visualRoot = liveEl.querySelector('[aria-hidden="true"]');
+      if (!visualRoot) return [fallbackText];
+      const cs = getComputedStyle(liveEl);
+      const lineH = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 28) * 1.32;
+      const threshold = lineH * 0.45;
+      const lines = [];
+      let currentTop = null;
+      let currentBuf = "";
+
+      const pushSeg = (seg, top) => {
+        if (currentTop === null) {
+          currentTop = top;
+          currentBuf = seg;
+        } else if (Math.abs(top - currentTop) > threshold) {
+          lines.push(currentBuf.trimEnd());
+          currentTop = top;
+          currentBuf = seg.trimStart();
+        } else {
+          currentBuf += seg;
+        }
+      };
+
+      const range = document.createRange();
+      const walker = document.createTreeWalker(visualRoot, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const str = node.nodeValue || "";
+        if (!str) continue;
+        range.selectNodeContents(node);
+        const rects = range.getClientRects();
+        if (rects.length === 0) {
+          if (str.trim()) currentBuf += str;
+          continue;
+        }
+        if (rects.length === 1) {
+          pushSeg(str, rects[0].top);
+        } else {
+          for (let i = 0; i < str.length; ) {
+            const cp = str.codePointAt(i);
+            const step = cp > 0xffff ? 2 : 1;
+            const ch = str.slice(i, i + step);
+            range.setStart(node, i);
+            range.setEnd(node, i + step);
+            const r = range.getClientRects()[0];
+            if (r) pushSeg(ch, r.top);
+            else if (ch.trim()) currentBuf += ch;
+            i += step;
+          }
+        }
+      }
+      if (currentBuf || !lines.length) lines.push(currentBuf.trimEnd());
+      return lines.length ? lines : [fallbackText];
+    }
+
+    function syncGhostLines(liveEl, ghostEl, fallbackText = "") {
+      const lines = extractVisualLines(liveEl, fallbackText);
+      ghostEl.textContent = "";
+      for (const lineText of lines) {
+        const span = document.createElement("span");
+        span.className = "loupe-ghost-line";
+        span.textContent = lineText || "\u00a0";
+        ghostEl.appendChild(span);
+      }
+    }
+
+    const REDUCED_MOTION_MQ = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const prefersReducedMotion = () => REDUCED_MOTION_MQ.matches;
+    const EASE_SEEP = "cubic-bezier(0.37, 0, 0.16, 1)";
+    const EASE_DISSOLVE_OUT = "cubic-bezier(0.35, 0, 0.25, 1)";
+    const EASE_DISSOLVE_IN = "cubic-bezier(0.28, 0.14, 0.14, 1)";
+    const DUR_DISSOLVE_OUT = 660;
+    const DUR_DISSOLVE_IN = 1020;
+    const DELAY_DISSOLVE_IN = 30;
+    const DUR_HEIGHT = 960;
+    const motionSeq = new WeakMap();
+    const activeAnims = new WeakMap();
+    const activeClones = new WeakMap();
+    const heightGlides = new WeakMap();
+
+    function nextSeq(el) {
+      const next = (motionSeq.get(el) || 0) + 1;
+      motionSeq.set(el, next);
+      return next;
+    }
+
+    function isCurrentSeq(el, token) {
+      return motionSeq.get(el) === token;
+    }
+
+    function cancelElementMotion(el) {
+      if (!el) return;
+      const list = activeAnims.get(el);
+      if (list) {
+        list.forEach((a) => {
+          try { a.cancel(); } catch {}
         });
-        u.addEventListener("mouseleave", () => {
-          stageHoverReadout.textContent = "HOVER GLYPH TO INSPECT";
-        });
+        activeAnims.delete(el);
+      }
+      el.style.removeProperty("opacity");
+    }
+
+    function stripIdsAndTestIds(node) {
+      if (node.removeAttribute) {
+        node.removeAttribute("id");
+        node.removeAttribute("data-testid");
+      }
+      node.querySelectorAll?.("[id], [data-testid]").forEach((el) => {
+        el.removeAttribute("id");
+        el.removeAttribute("data-testid");
       });
     }
 
-    // =========================================================================
-    // Chapter I Render
-    // =========================================================================
-    async function renderOpticalLab(text) {
-      const clean = (text || "").trim() || "美しいTypographyとOfficialな組版";
-      stageGhostRaw.textContent = clean;
-      stageLiveHeading.innerHTML = formatOpticalHeadingHtml(clean, {
-        fontSizePx: 64,
-        fontWeight: 600,
-        darkMode: currentTheme === "dark",
-        tone: "neutral",
-      });
+    function removeCloneEntry(host, entry) {
+      if (!entry) return;
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      if (entry.anim) {
+        try { entry.anim.cancel(); } catch {}
+        entry.anim = null;
+      }
+      entry.clone?.remove();
+      const set = host ? activeClones.get(host) : null;
+      if (set) {
+        set.delete(entry);
+        if (set.size === 0) activeClones.delete(host);
+      }
+    }
 
+    function clearDissolveClones(host, keepClones = []) {
+      if (!host) return;
+      const set = activeClones.get(host);
+      if (!set) return;
+      for (const entry of Array.from(set)) {
+        if (keepClones.includes(entry.clone)) continue;
+        removeCloneEntry(host, entry);
+      }
+    }
+
+    function findTopVisibleClone(host, zIndex) {
+      const set = host ? activeClones.get(host) : null;
+      if (!set) return null;
+      let best = null;
+      let bestOp = 0;
+      for (const entry of set) {
+        if (entry.zIndex !== zIndex || !entry.clone?.isConnected) continue;
+        const op = parseFloat(getComputedStyle(entry.clone).opacity);
+        if (Number.isFinite(op) && op > bestOp) {
+          bestOp = op;
+          best = entry;
+        }
+      }
+      return best && bestOp > 0.04 ? best : null;
+    }
+
+    function spawnDissolveClone(el, host, { zIndex = 2 } = {}) {
+      if (!el || !host || prefersReducedMotion() || typeof el.animate !== "function") return null;
+      const cs = getComputedStyle(el);
+      let sourceEl = el;
+      let curOpacity = parseFloat(cs.opacity);
+      let curFilter = cs.filter && cs.filter !== "none" ? cs.filter : "blur(0px)";
+      let curTransform = cs.transform && cs.transform !== "none" ? cs.transform : "translate3d(0, 0, 0)";
+
+      // If rapid click arrived while live element is still near 0, snapshot the topmost visible outgoing clone
+      if (!Number.isFinite(curOpacity) || curOpacity < 0.08) {
+        const existing = findTopVisibleClone(host, zIndex);
+        if (existing) {
+          const ecs = getComputedStyle(existing.clone);
+          const eOp = parseFloat(ecs.opacity);
+          if (Number.isFinite(eOp) && eOp > (Number.isFinite(curOpacity) ? curOpacity : 0)) {
+            sourceEl = existing.clone;
+            curOpacity = eOp;
+            curFilter = ecs.filter && ecs.filter !== "none" ? ecs.filter : "blur(0px)";
+            curTransform = ecs.transform && ecs.transform !== "none" ? ecs.transform : "translate3d(0, 0, 0)";
+          }
+        }
+      }
+      if (!Number.isFinite(curOpacity) || curOpacity <= 0.02) return null;
+
+      let top;
+      let left;
+      let width;
+      let height;
+      if (sourceEl.offsetParent === host) {
+        top = sourceEl.offsetTop;
+        left = sourceEl.offsetLeft;
+        width = sourceEl.offsetWidth;
+        height = sourceEl.offsetHeight;
+      } else {
+        const hRect = host.getBoundingClientRect();
+        const eRect = sourceEl.getBoundingClientRect();
+        top = eRect.top - hRect.top + host.scrollTop;
+        left = eRect.left - hRect.left + host.scrollLeft;
+        width = eRect.width;
+        height = eRect.height;
+      }
+      if (width <= 0 || height <= 0) return null;
+
+      const clone = sourceEl.cloneNode(true);
+      stripIdsAndTestIds(clone);
+      clone.setAttribute("aria-hidden", "true");
+      clone.setAttribute("data-ed-dissolve-clone", "1");
+      clone.classList.add("not-prose");
+      clone.style.position = "absolute";
+      clone.style.top = `${top}px`;
+      clone.style.left = `${left}px`;
+      clone.style.width = `${width}px`;
+      clone.style.height = `${height}px`;
+      clone.style.margin = "0";
+      clone.style.boxSizing = "border-box";
+      clone.style.pointerEvents = "none";
+      clone.style.userSelect = "none";
+      clone.style.zIndex = String(zIndex);
+      clone.style.transition = "none";
+      clone.style.opacity = String(curOpacity);
+      clone.style.filter = curFilter;
+      clone.style.transform = curTransform;
+
+      host.appendChild(clone);
+      let set = activeClones.get(host);
+      if (!set) {
+        set = new Set();
+        activeClones.set(host, set);
+      }
+      const entry = { clone, anim: null, timer: null, zIndex, curOpacity, curFilter, curTransform };
+      set.add(entry);
+      return entry;
+    }
+
+    function fadeOutCloneEntry(host, entry, {
+      duration = DUR_DISSOLVE_OUT,
+      blurPx = 3.5,
+      yPx = -1.5,
+      easing = EASE_DISSOLVE_OUT,
+    } = {}) {
+      if (!entry?.clone?.isConnected) return null;
+      const { clone, curOpacity, curFilter, curTransform } = entry;
+      clone.style.removeProperty("opacity");
+      clone.style.removeProperty("filter");
+      clone.style.removeProperty("transform");
+      const anim = clone.animate(
+        [
+          { opacity: curOpacity, filter: curFilter, transform: curTransform },
+          { opacity: 0, filter: `blur(${blurPx}px)`, transform: `translate3d(0, ${yPx}px, 0)` },
+        ],
+        {
+          duration,
+          easing,
+          fill: "forwards",
+        }
+      );
+      entry.anim = anim;
+      entry.timer = setTimeout(() => removeCloneEntry(host, entry), duration + 120);
+      anim.finished
+        .then(() => removeCloneEntry(host, entry))
+        .catch(() => removeCloneEntry(host, entry));
+      return anim;
+    }
+
+    function emergeElement(el, {
+      duration = DUR_DISSOLVE_IN,
+      delay = DELAY_DISSOLVE_IN,
+      yPx = 2.5,
+      blurPx = 3.5,
+      fromOpacity = 0,
+      toOpacity = 1,
+      easing = EASE_DISSOLVE_IN,
+    } = {}) {
+      if (!el || prefersReducedMotion() || typeof el.animate !== "function") return null;
+      cancelElementMotion(el);
+      const fromFrame = {
+        opacity: fromOpacity,
+        transform: yPx ? `translate3d(0, ${yPx}px, 0)` : "translate3d(0, 0, 0)",
+      };
+      const toFrame = {
+        opacity: toOpacity,
+        transform: "translate3d(0, 0, 0)",
+      };
+      if (blurPx > 0) {
+        fromFrame.filter = `blur(${blurPx}px)`;
+        toFrame.filter = "blur(0px)";
+      }
+      const anim = el.animate([fromFrame, toFrame], {
+        duration,
+        delay,
+        easing,
+        fill: delay > 0 ? "backwards" : "none",
+      });
+      activeAnims.set(el, [anim]);
+      anim.finished.then(() => {
+        if (activeAnims.get(el)?.[0] === anim) activeAnims.delete(el);
+      }).catch(() => {});
+      return anim;
+    }
+
+    function clearHeightGlide(el) {
+      if (!el) return;
+      const prev = heightGlides.get(el);
+      if (prev) {
+        clearTimeout(prev.timer);
+        el.removeEventListener("transitionend", prev.onEnd);
+        heightGlides.delete(el);
+      }
+      el.style.removeProperty("height");
+      el.style.removeProperty("overflow-y");
+      el.style.removeProperty("transition");
+    }
+
+    function captureAndResetHeight(el) {
+      if (!el) return null;
+      const curH = el.getBoundingClientRect().height;
+      clearHeightGlide(el);
+      return curH;
+    }
+
+    function glideContainerHeight(el, prevH, { duration = DUR_HEIGHT, easing = EASE_SEEP } = {}) {
+      if (!el || prevH === null || prefersReducedMotion()) return;
+      const nextH = el.getBoundingClientRect().height;
+      if (Math.abs(nextH - prevH) < 1) return;
+
+      el.style.transition = "none";
+      el.style.height = `${prevH}px`;
+      el.style.overflowY = "hidden";
+      void el.offsetHeight;
+
+      el.style.transition = `height ${duration}ms ${easing}`;
+      el.style.height = `${nextH}px`;
+
+      const finish = () => clearHeightGlide(el);
+      const onEnd = (ev) => {
+        if (ev.target === el && ev.propertyName === "height") finish();
+      };
+      const timer = setTimeout(finish, duration + 80);
+      el.addEventListener("transitionend", onEnd);
+      heightGlides.set(el, { timer, onEnd });
+    }
+
+    function getCounterpointPillar(primaryPillar = currentPillar) {
+      return primaryPillar === "gothic" ? "mincho" : "gothic";
+    }
+
+    function getBay2FontSize(primarySize = Number(document.getElementById("slider-fontsize").value)) {
+      return Math.max(32, primarySize - 4);
+    }
+
+    function syncAllGhosts() {
+      syncGhostLines(bay1Live, bay1Ghost, document.getElementById("input-heading").value || " ");
+      syncGhostLines(bay2Live, bay2Ghost, currentBay2Text || " ");
+    }
+
+    const BAY1_ALL_META = () => [
+      document.getElementById("bay1-scene"),
+      document.getElementById("bay1-font"),
+      bay1Ms,
+    ];
+
+    const BAY2_ALL_META = () => [
+      document.getElementById("bay2-scene"),
+      document.getElementById("bay2-font"),
+      bay2Ms,
+      document.getElementById("bay2-pillar-foot"),
+    ];
+
+    async function hydrateBay(ghostEl, liveEl, msEl, deltaEl, text, sizePx, weight, options = {}) {
+      const {
+        animate = false,
+        stageEl = liveEl.parentElement,
+        metaEls = [],
+        cancelMetaEls = liveEl === bay1Live ? BAY1_ALL_META() : (liveEl === bay2Live ? BAY2_ALL_META() : metaEls),
+        commitDom = null,
+      } = options;
+      const token = nextSeq(liveEl);
+      const canAnimate = animate && !prefersReducedMotion();
+
+      let liveCloneEntry = null;
+      let ghostCloneEntry = null;
+      let startH = null;
+
+      if (canAnimate && stageEl) {
+        startH = captureAndResetHeight(stageEl);
+        liveCloneEntry = spawnDissolveClone(liveEl, stageEl, { zIndex: 2 });
+        if (stageEl.getAttribute("data-ghost") !== "off" && ghostEl.childNodes.length) {
+          ghostCloneEntry = spawnDissolveClone(ghostEl, stageEl, { zIndex: 1 });
+        }
+        clearDissolveClones(stageEl, [liveCloneEntry?.clone, ghostCloneEntry?.clone]);
+        cancelElementMotion(liveEl);
+        cancelElementMotion(ghostEl);
+        cancelMetaEls.forEach(cancelElementMotion);
+        // Mask incoming live/ghost ONLY during async hydration while outgoing clone remains visible on top
+        liveEl.style.opacity = "0";
+        ghostEl.style.opacity = "0";
+      } else {
+        clearDissolveClones(stageEl);
+        clearHeightGlide(stageEl);
+        cancelElementMotion(liveEl);
+        cancelElementMotion(ghostEl);
+        cancelMetaEls.forEach(cancelElementMotion);
+        Array.from(deltaEl.querySelectorAll(".delta-chip")).forEach(cancelElementMotion);
+      }
+
+      if (typeof commitDom === "function") commitDom();
+
+      const isDark = isBandDark(liveEl);
+      liveEl.innerHTML = formatOpticalHeadingHtml(text, { fontSizePx: sizePx, fontWeight: weight, darkMode: isDark });
+      if (!canAnimate) {
+        syncGhostLines(liveEl, ghostEl, text);
+      }
       const t0 = performance.now();
-      await hydrateOpticalElements(opticalStage);
-      const elapsed = performance.now() - t0;
-      statMs.textContent = `${elapsed.toFixed(1)} ms`;
+      try {
+        await hydrateOpticalElements(liveEl);
+      } finally {
+        if (isCurrentSeq(liveEl, token)) {
+          liveEl.style.removeProperty("opacity");
+          ghostEl.style.removeProperty("opacity");
+        }
+      }
+      if (!isCurrentSeq(liveEl, token)) {
+        removeCloneEntry(stageEl, liveCloneEntry);
+        removeCloneEntry(stageEl, ghostCloneEntry);
+        return null;
+      }
 
-      snapshotSolvedValues(stageLiveHeading);
-      applyMorphToContainer(stageLiveHeading, morphRatio);
-      renderDeltaRibbon();
-      bindGlyphHoverInspector();
-      requestAnimationFrame(drawGeometryOverlay);
+      const ms = (performance.now() - t0).toFixed(1);
+      msEl.textContent = `HTLS 2D: ${ms} ms`;
+      const renderedSz = parseFloat(getComputedStyle(liveEl).fontSize) || sizePx;
+      snapshotAndMorph(liveEl, opticalRatio, renderedSz);
+      syncGhostLines(liveEl, ghostEl, text);
+      renderDeltas(liveEl, deltaEl);
+
+      if (canAnimate) {
+        if (stageEl && startH !== null) {
+          glideContainerHeight(stageEl, startH, { duration: DUR_HEIGHT, easing: EASE_SEEP });
+        }
+        // True overlapping film lap-dissolve (outgoing & incoming run concurrently -> zero blank void!)
+        if (liveCloneEntry) {
+          fadeOutCloneEntry(stageEl, liveCloneEntry, {
+            duration: DUR_DISSOLVE_OUT,
+            blurPx: 3.5,
+            yPx: -1.5,
+            easing: EASE_DISSOLVE_OUT,
+          });
+        }
+        if (ghostCloneEntry) {
+          fadeOutCloneEntry(stageEl, ghostCloneEntry, {
+            duration: DUR_DISSOLVE_OUT,
+            blurPx: 2.5,
+            yPx: -1.5,
+            easing: EASE_DISSOLVE_OUT,
+          });
+        }
+        const liveAnim = emergeElement(liveEl, {
+          duration: DUR_DISSOLVE_IN,
+          delay: DELAY_DISSOLVE_IN,
+          yPx: 2.5,
+          blurPx: 3.5,
+          fromOpacity: 0,
+          toOpacity: 1,
+          easing: EASE_DISSOLVE_IN,
+        });
+        if (stageEl?.getAttribute("data-ghost") !== "off") {
+          emergeElement(ghostEl, {
+            duration: DUR_DISSOLVE_IN + 60,
+            delay: DELAY_DISSOLVE_IN,
+            yPx: 2.5,
+            blurPx: 3.0,
+            fromOpacity: 0,
+            toOpacity: 0.22,
+            easing: EASE_DISSOLVE_IN,
+          });
+        }
+        metaEls.forEach((mEl) => {
+          emergeElement(mEl, {
+            duration: 840,
+            delay: 0,
+            yPx: 1.5,
+            blurPx: 1.5,
+            fromOpacity: 0.35,
+            toOpacity: 1,
+            easing: EASE_DISSOLVE_IN,
+          });
+        });
+        const chips = Array.from(deltaEl.querySelectorAll(".delta-chip"));
+        chips.forEach((chip, idx) => {
+          emergeElement(chip, {
+            duration: 860,
+            delay: Math.min(idx * 42, 210),
+            yPx: 2.5,
+            blurPx: 1.5,
+            fromOpacity: 0,
+            toOpacity: 1,
+            easing: EASE_DISSOLVE_IN,
+          });
+        });
+        if (liveAnim) {
+          liveAnim.finished.then(() => {
+            if (isCurrentSeq(liveEl, token)) {
+              syncGhostLines(liveEl, ghostEl, text);
+            }
+          }).catch(() => {});
+        }
+      }
+      return ms;
     }
 
-    // =========================================================================
-    // Hero Self-Solving Optical Settle Animation
-    // =========================================================================
-    function animateHeroSettle() {
-      if (heroAnimRaf) cancelAnimationFrame(heroAnimRaf);
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduced) {
-        applyMorphToContainer(heroSpecimen, 1);
+    async function hydratePrologue() {
+      const el = document.getElementById("prologue-headline");
+      const isDark = isBandDark(el);
+      el.innerHTML = formatOpticalHeadingHtml("文字の呼吸を整えれば、言葉はもっと静かに届く。", {
+        fontSizePx: 54,
+        fontWeight: 600,
+        darkMode: isDark,
+      });
+      const t0 = performance.now();
+      await hydrateOpticalElements(el);
+      const ms = (performance.now() - t0).toFixed(1);
+      document.getElementById("metric-prologue-ms").textContent = `${ms} ms`;
+      snapshotAndMorph(el, 1.0, 54);
+    }
+
+    function renderWao({ animate = false } = {}) {
+      const p = WAO_PRESETS[currentWaoIdx];
+      const beforeEl = document.getElementById("wao-before");
+      const afterEl = document.getElementById("wao-after");
+      const beforeHost = beforeEl.parentElement;
+      const afterHost = afterEl.parentElement;
+      const canAnimate = animate && !prefersReducedMotion();
+
+      let beforeClone = null;
+      let afterClone = null;
+      if (canAnimate) {
+        beforeClone = spawnDissolveClone(beforeEl, beforeHost, { zIndex: 2 });
+        afterClone = spawnDissolveClone(afterEl, afterHost, { zIndex: 2 });
+        clearDissolveClones(beforeHost, [beforeClone?.clone]);
+        clearDissolveClones(afterHost, [afterClone?.clone]);
+      } else {
+        clearDissolveClones(beforeHost);
+        clearDissolveClones(afterHost);
+      }
+
+      cancelElementMotion(beforeEl);
+      cancelElementMotion(afterEl);
+      beforeEl.innerHTML = `<span>${p.pre}</span><span>${p.lat}</span><span>${p.suf}</span>`;
+      afterEl.innerHTML = `<span>${p.pre}</span><span class="wao-latin-cal">${p.lat}</span><span>${p.suf}</span>`;
+      updateWaoVars();
+
+      if (canAnimate) {
+        if (beforeClone) fadeOutCloneEntry(beforeHost, beforeClone, { duration: DUR_DISSOLVE_OUT, blurPx: 3.5, yPx: -1.5 });
+        if (afterClone) fadeOutCloneEntry(afterHost, afterClone, { duration: DUR_DISSOLVE_OUT, blurPx: 3.5, yPx: -1.5 });
+        emergeElement(beforeEl, { duration: 1000, delay: DELAY_DISSOLVE_IN, yPx: 2.5, blurPx: 3.5, fromOpacity: 0, easing: EASE_DISSOLVE_IN });
+        emergeElement(afterEl, { duration: 1040, delay: DELAY_DISSOLVE_IN + 30, yPx: 2.5, blurPx: 3.5, fromOpacity: 0, easing: EASE_DISSOLVE_IN });
+      }
+    }
+
+    function updateWaoVars() {
+      const scalePct = parseFloat(document.getElementById("slider-wao-scale").value);
+      const shiftEm = parseFloat(document.getElementById("slider-wao-shift").value);
+      document.getElementById("val-wao-scale").textContent = `${scalePct.toFixed(1)}%`;
+      document.getElementById("val-wao-shift").textContent = `${shiftEm >= 0 ? "+" : ""}${shiftEm.toFixed(3)}em`;
+      document.getElementById("wao-after-meta").textContent =
+        `AFTER · 自動和欧較正（Newsreader ${scalePct.toFixed(1)}% / ${shiftEm >= 0 ? "+" : ""}${shiftEm.toFixed(3)}em）`;
+      const box = document.getElementById("wao-box");
+      box.style.setProperty("--wao-scale", `${(scalePct / 100).toFixed(4)}em`);
+      box.style.setProperty("--wao-shift", `${shiftEm.toFixed(4)}em`);
+      const isAuto = Math.abs(scalePct - autoWaoScalePct) < 0.05 && Math.abs(shiftEm - autoWaoShiftEm) < 0.0005;
+      const autoBtn = document.getElementById("btn-wao-auto");
+      if (autoBtn) {
+        autoBtn.classList.toggle("is-jade", isAuto);
+        autoBtn.setAttribute("aria-pressed", String(isAuto));
+      }
+    }
+
+    function detectFractures() {
+      let count = 0;
+      document.querySelectorAll("#prose-raw [data-w]").forEach((el) => {
+        const split = el.getClientRects().length > 1;
+        el.classList.toggle("is-fractured", split);
+        if (split) count++;
+      });
+      document.getElementById("diag-raw").textContent = count ? `語中分断: ${count}箇所` : "語中分断: 0箇所";
+    }
+
+    function renderProse({ animate = false } = {}) {
+      const grid = document.getElementById("hakogumi-grid");
+      const art = PROSE_ARTICLES[currentArticleIdx];
+      const rawBody = document.getElementById("prose-raw");
+      const bunBody = document.getElementById("prose-bunsetsu");
+      const engBody = document.getElementById("prose-engine");
+      const bodies = [rawBody, bunBody, engBody];
+      const canAnimate = animate && !prefersReducedMotion();
+
+      const prevHeights = canAnimate
+        ? bodies.map((el) => captureAndResetHeight(el))
+        : (bodies.forEach(clearHeightGlide), null);
+
+      const clones = bodies.map((el) => {
+        const host = el.parentElement;
+        if (!canAnimate) {
+          clearDissolveClones(host);
+          return null;
+        }
+        const entry = spawnDissolveClone(el, host, { zIndex: 2 });
+        clearDissolveClones(host, [entry?.clone]);
+        return entry;
+      });
+
+      bodies.forEach(cancelElementMotion);
+
+      const rawHtml = art.paras.map((p) => {
+        let s = p;
+        for (const w of art.protect) s = s.replace(w, `<span data-w="${w}">${w}</span>`);
+        return `<p class="prose-raw">${s}</p>`;
+      }).join("");
+      rawBody.innerHTML = rawHtml;
+
+      bunBody.innerHTML = art.bunsetsu
+        .map((chunks) => `<p class="prose-bunsetsu">${chunks.map((c) => `<span class="b-chunk">${c}</span>`).join("<wbr>")}</p>`)
+        .join("");
+
+      engBody.innerHTML = art.paras
+        .map((p) => `<p class="ed-prose">${formatEditorialHtml(p, { protect: art.protect })}</p>`)
+        .join("");
+
+      fitProseParagraphs(grid);
+      detectFractures();
+
+      if (canAnimate) {
+        bodies.forEach((el, idx) => {
+          const host = el.parentElement;
+          glideContainerHeight(el, prevHeights[idx], { duration: DUR_HEIGHT, easing: EASE_SEEP });
+          if (clones[idx]) {
+            fadeOutCloneEntry(host, clones[idx], { duration: DUR_DISSOLVE_OUT, blurPx: 3, yPx: -1.5 });
+          }
+          emergeElement(el, {
+            duration: 1020,
+            delay: DELAY_DISSOLVE_IN + idx * 45,
+            yPx: 2.5,
+            blurPx: 3,
+            fromOpacity: 0,
+            easing: EASE_DISSOLVE_IN,
+          });
+        });
+      }
+    }
+
+    async function renderVertical({ animate = false } = {}) {
+      const innerEl = document.getElementById("v-after-inner");
+      const stageEl = innerEl.parentElement;
+      const token = nextSeq(innerEl);
+      const canAnimate = animate && !prefersReducedMotion();
+
+      let cloneEntry = null;
+      if (canAnimate) {
+        cloneEntry = spawnDissolveClone(innerEl, stageEl, { zIndex: 2 });
+        clearDissolveClones(stageEl, [cloneEntry?.clone]);
+        cancelElementMotion(innerEl);
+        innerEl.style.opacity = "0";
+      } else {
+        clearDissolveClones(stageEl);
+        cancelElementMotion(innerEl);
+      }
+
+      const hEl = document.getElementById("v-after-h");
+      const subEl = document.getElementById("v-after-sub");
+      const p1 = document.getElementById("v-after-p1");
+      const p2 = document.getElementById("v-after-p2");
+      const p3 = document.getElementById("v-after-p3");
+      const isDark = isBandDark(hEl);
+
+      hEl.innerHTML = formatOpticalHeadingHtml(V_HEAD, { direction: "vertical", fontSizePx: 22, fontWeight: 600, darkMode: isDark });
+      subEl.innerHTML = vTcyOn
+        ? formatOpticalHeadingHtml(V_SUB, { direction: "vertical", fontSizePx: 13.5, fontWeight: 500, darkMode: isDark })
+        : V_SUB;
+      p1.innerHTML = formatEditorialHtml(V_P1, { direction: "vertical", tcy: vTcyOn });
+      p2.innerHTML = formatEditorialHtml(V_P2, { direction: "vertical", tcy: vTcyOn });
+      p3.innerHTML = formatEditorialHtml(V_P3, { direction: "vertical", tcy: vTcyOn });
+
+      try {
+        await hydrateOpticalElements(innerEl);
+      } finally {
+        if (isCurrentSeq(innerEl, token)) {
+          innerEl.style.removeProperty("opacity");
+        }
+      }
+      if (!isCurrentSeq(innerEl, token)) {
+        removeCloneEntry(stageEl, cloneEntry);
         return;
       }
-      const duration = 1150;
-      const start = performance.now();
-      applyMorphToContainer(heroSpecimen, 0);
+      document.querySelectorAll("#v-after-inner p").forEach((p) => { delete p._edFitDim; });
+      fitProseParagraphs(document.getElementById("scene-04"));
 
-      function step(now) {
-        const p = Math.min(1, (now - start) / duration);
-        // Expo out: 1 - 2^(-10 * p)
-        const eased = p === 1 ? 1 : 1 - Math.pow(2, -10 * p);
-        applyMorphToContainer(heroSpecimen, eased);
-        if (p < 1) {
-          heroAnimRaf = requestAnimationFrame(step);
-        } else {
-          heroAnimRaf = null;
+      if (canAnimate) {
+        if (cloneEntry) {
+          fadeOutCloneEntry(stageEl, cloneEntry, { duration: DUR_DISSOLVE_OUT, blurPx: 3.5, yPx: 0 });
         }
-      }
-      heroAnimRaf = requestAnimationFrame(step);
-    }
-
-    async function renderHeroSpecimen(animate = false) {
-      heroLine1.innerHTML = formatOpticalHeadingHtml("静寂のなかに、", {
-        fontSizePx: 72,
-        fontWeight: 600,
-        darkMode: currentTheme === "dark",
-      });
-      heroLine2.innerHTML = formatOpticalHeadingHtml("美しいTypographyの秩序を。", {
-        fontSizePx: 72,
-        fontWeight: 600,
-        darkMode: currentTheme === "dark",
-      });
-      await hydrateOpticalElements(heroSpecimen);
-      snapshotSolvedValues(heroSpecimen);
-      if (animate) {
-        setTimeout(() => animateHeroSettle(), 380);
-      } else {
-        applyMorphToContainer(heroSpecimen, 1);
+        emergeElement(innerEl, {
+          duration: 1040,
+          delay: DELAY_DISSOLVE_IN,
+          yPx: 0,
+          blurPx: 3.5,
+          fromOpacity: 0,
+          easing: EASE_DISSOLVE_IN,
+        });
       }
     }
 
-    // =========================================================================
-    // Chapter II — Prose Hakogumi & Live Compound-Word Fracture Detector
-    // =========================================================================
-    function buildMarkedRawProse() {
-      let html = PROSE_SAMPLE;
-      for (const word of PROTECTED_WORDS) {
-        html = html.replace(word, `<span data-word="${word}">${word}</span>`);
-      }
-      proseRaw.innerHTML = html;
+    const UI_PROSE_SELECTOR = ".prologue-sub, .folio-desc, .hako-note, .arch-cell p";
+
+    function escapePlainText(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
     }
 
-    function detectRawFractures() {
-      let splitCount = 0;
-      proseRaw.querySelectorAll("[data-word]").forEach((span) => {
-        const rects = span.getClientRects();
-        const isSplit = rects.length > 1;
-        span.classList.toggle("is-fractured", isSplit);
-        if (isSplit) splitCount++;
+    function formatUiProseDescriptions() {
+      document.querySelectorAll(UI_PROSE_SELECTOR).forEach((el) => {
+        if (el.dataset.edFormatted === "1") return;
+        const raw = (el.textContent || "").replace(/[ \t\r\n]+/g, " ").trim();
+        if (!raw) return;
+        el.classList.add("ed-prose");
+        el.innerHTML = formatEditorialHtml(escapePlainText(raw));
+        el.dataset.edFormatted = "1";
       });
-      diagRaw.textContent = splitCount > 0 ? `語中分断: ${splitCount}箇所` : "語中分断: 0箇所（幅により発生）";
     }
 
-    function renderProseLab() {
-      buildMarkedRawProse();
-      proseBunsetsu.innerHTML = BUNSETSU_CHUNKS.map((c) => `<span class="bunsetsu">${c}</span>`).join("<wbr>");
-      proseEngine.innerHTML = formatEditorialHtml(PROSE_SAMPLE, {
-        protect: ["デジタル出版", "組版品質", "設計基盤", "読書体験"],
+    function syncCounterpointBay({
+      pillar = getCounterpointPillar(currentPillar),
+      text = currentBay2Text,
+      sceneLabel = currentBay2Scene,
+      animate = false,
+      metaEls = null,
+    } = {}) {
+      currentBay2Text = text;
+      currentBay2Scene = sceneLabel;
+      const isGothic = pillar === "gothic";
+      const commitDom = () => {
+        document.getElementById("bay2-scene").textContent = sceneLabel;
+        document.getElementById("bay2-font").textContent = isGothic
+          ? "LINE Seed JP Bold · Optical Rhythm"
+          : "Shippori Mincho × Newsreader · Optical Rhythm";
+        document.getElementById("bay2-pillar-foot").textContent = isGothic
+          ? "LINE SEED JP BOLD"
+          : "SHIPPORI MINCHO × NEWSREADER";
+        bay2Live.classList.toggle("is-gothic", isGothic);
+        bay2Live.classList.toggle("is-mincho", !isGothic);
+        bay2Ghost.classList.toggle("is-gothic", isGothic);
+        bay2Ghost.classList.toggle("is-mincho", !isGothic);
+      };
+      const sz = getBay2FontSize();
+      bay2Live.style.setProperty("--bay-size", `${sz}px`);
+      bay2Ghost.style.setProperty("--bay-size", `${sz}px`);
+      return hydrateBay(bay2Ghost, bay2Live, bay2Ms, bay2Deltas, text || " ", sz, isGothic ? 700 : 600, {
+        animate,
+        stageEl: bay2Stage,
+        commitDom,
+        metaEls: metaEls || BAY2_ALL_META(),
       });
-      fitProseParagraphs(hakogumiStage);
-      detectRawFractures();
     }
 
-    function applyColumnWidth(px) {
-      const clamped = Math.max(300, Math.min(720, Number(px) || 352));
-      widthSlider.value = String(clamped);
-      widthReadout.textContent = `${clamped}px`;
-      const approxChars = Math.max(14, Math.round((clamped - 46) / 14.5));
-      charsReadout.textContent = `約 ${approxChars} 字/行`;
-      hakogumiStage.style.setProperty("--demo-col-w", `${clamped}px`);
-
-      document.querySelectorAll("[data-width]").forEach((btn) => {
-        btn.classList.toggle("is-active", Number(btn.dataset.width) === clamped);
-      });
-
-      delete proseEngine._edFitDim;
+    async function rehydratePolaritySensitive() {
+      const polToken = nextSeq(document.documentElement);
+      const sz = Number(document.getElementById("slider-fontsize").value);
+      const headingVal = document.getElementById("input-heading").value || " ";
+      await hydratePrologue();
+      if (!isCurrentSeq(document.documentElement, polToken)) return;
+      await hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, headingVal, sz, currentPillar === "gothic" ? 700 : 600);
+      if (!isCurrentSeq(document.documentElement, polToken)) return;
+      await syncCounterpointBay({ animate: false });
+      if (!isCurrentSeq(document.documentElement, polToken)) return;
+      await renderVertical();
+      if (!isCurrentSeq(document.documentElement, polToken)) return;
+      document.querySelectorAll(".ed-prose").forEach((p) => { delete p._edFitDim; });
       requestAnimationFrame(() => {
-        fitProseParagraphs(hakogumiStage);
-        detectRawFractures();
+        if (!isCurrentSeq(document.documentElement, polToken)) return;
+        fitProseParagraphs(document);
+        detectFractures();
       });
     }
 
-    // =========================================================================
-    // Chapter III — Vertical Bunkobon Spread
-    // =========================================================================
-    async function renderVerticalLab() {
-      vHeadAfter.innerHTML = formatOpticalHeadingHtml(VERTICAL_HEAD, {
-        direction: "vertical",
-        fontSizePx: 24,
-        fontWeight: 600,
-        darkMode: currentTheme === "dark",
-      });
-      vSubheadAfter.innerHTML = formatOpticalHeadingHtml(VERTICAL_SUB, {
-        direction: "vertical",
-        fontSizePx: 17,
-        fontWeight: 600,
-        darkMode: currentTheme === "dark",
-      });
-      vBodyAfter.innerHTML = formatEditorialHtml(VERTICAL_BODY, {
-        direction: "vertical",
-      });
-      await hydrateOpticalElements(document.getElementById("spread-grid"));
-      fitProseParagraphs(document.getElementById("spread-grid"));
-    }
-
-    // =========================================================================
-    // Master Calibration & Hydration
-    // =========================================================================
-    async function hydrateAll(isInitial = false) {
-      const cfg = FONT_PAIRS[currentPair];
-      document.body.setAttribute("data-font-pair", currentPair);
-      fontToggleLabel.textContent = cfg.label;
-
-      if (document.fonts && document.fonts.ready) {
-        await document.fonts.ready;
-      }
-
-      const cal = await autoCalibrateWao({
-        jpFont: cfg.jpFont,
-        latinFont: cfg.latinFont,
-        fontWeight: cfg.fontWeight,
-      });
-
-      if (cal && typeof cal.scale === "number") {
-        calibratedHarmony = cal;
-        statScale.textContent = cal.sizeAdjustPct || `${(cal.scale * 100).toFixed(1)}%`;
-        const sh = cal.baselineShiftEm || 0;
-        statShift.textContent = `${sh >= 0 ? "+" : ""}${sh.toFixed(3)}em`;
-      }
-
-      statIrrad.textContent = currentTheme === "dark" ? "+0.018em" : "0.000em";
-
-      await renderHeroSpecimen(isInitial);
-      await renderVerticalLab();
-      await renderOpticalLab(headingInput.value);
-
-      delete proseEngine._edFitDim;
-      fitProseParagraphs(hakogumiStage);
-      detectRawFractures();
-    }
-
-    // =========================================================================
-    // Event Bindings
-    // =========================================================================
-    fontToggleBtn.addEventListener("click", () => {
-      currentPair = currentPair === "mincho" ? "gothic" : "mincho";
-      hydrateAll(false);
-    });
-
-    themeToggleBtn.addEventListener("click", () => {
-      currentTheme = currentTheme === "light" ? "dark" : "light";
-      htmlEl.setAttribute("data-theme", currentTheme);
-      document.documentElement.classList.toggle("dark", currentTheme === "dark");
-      themeToggleLabel.textContent = currentTheme === "dark" ? "和紙 Light" : "墨夜 Dark";
-      themeToggleBtn.classList.toggle("is-active", currentTheme === "dark");
-      hydrateAll(false);
-    });
-
-    replayHeroBtn.addEventListener("click", () => animateHeroSettle());
-
-    headingInput.addEventListener("input", () => {
-      document.querySelectorAll(".preset-pill").forEach((p) => {
-        p.classList.toggle("is-active", p.dataset.preset === headingInput.value);
-      });
-      renderOpticalLab(headingInput.value);
-    });
-
-    document.querySelectorAll(".preset-pill").forEach((pill) => {
-      pill.addEventListener("click", () => {
-        headingInput.value = pill.dataset.preset;
-        document.querySelectorAll(".preset-pill").forEach((p) => p.classList.remove("is-active"));
-        pill.classList.add("is-active");
-        renderOpticalLab(pill.dataset.preset);
-      });
-    });
-
-    function updateMorphUI(pct) {
-      const clamped = Math.max(0, Math.min(100, Number(pct)));
-      morphRatio = clamped / 100;
-      morphSlider.value = String(clamped);
-      morphPct.textContent = `${clamped}%`;
-      applyMorphToContainer(stageLiveHeading, morphRatio);
-      stageStatusText.textContent =
-        clamped === 0
-          ? "RAW BROWSER PALT (0%) — UNCALIBRATED"
-          : `2D HTLS + WAO EQUILIBRIUM (${clamped}%) — VERMILION GHOST = RAW PALT`;
-      requestAnimationFrame(drawGeometryOverlay);
-    }
-
-    morphSlider.addEventListener("input", (e) => updateMorphUI(e.target.value));
-
-    let savedPctBeforeHold = 100;
-    function startHoldRaw() {
-      savedPctBeforeHold = Number(morphSlider.value) || 100;
-      btnHoldRaw.classList.add("is-accent-active");
-      updateMorphUI(0);
-    }
-    function endHoldRaw() {
-      btnHoldRaw.classList.remove("is-accent-active");
-      updateMorphUI(savedPctBeforeHold);
-    }
-
-    btnHoldRaw.addEventListener("pointerdown", startHoldRaw);
-    btnHoldRaw.addEventListener("pointerup", endHoldRaw);
-    btnHoldRaw.addEventListener("pointerleave", () => {
-      if (btnHoldRaw.classList.contains("is-accent-active")) endHoldRaw();
-    });
-
-    window.addEventListener("keydown", (e) => {
-      if (e.code === "Space" && document.activeElement !== headingInput && !e.repeat) {
-        const rect = opticalStage.getBoundingClientRect();
-        if (rect.top < window.innerHeight && rect.bottom > 0) {
-          e.preventDefault();
-          startHoldRaw();
+    function syncVerticalStages({ resetScroll = false } = {}) {
+      document.querySelectorAll(".v-card").forEach((card) => {
+        const stage = card.querySelector(".v-stage");
+        if (!stage) return;
+        const maxScroll = Math.max(0, stage.scrollWidth - stage.clientWidth);
+        const hasOverflow = maxScroll > 2;
+        card.setAttribute("data-v-overflow", hasOverflow ? "on" : "off");
+        if (hasOverflow && resetScroll) {
+          stage.scrollLeft = maxScroll;
         }
-      }
-    });
-    window.addEventListener("keyup", (e) => {
-      if (e.code === "Space" && btnHoldRaw.classList.contains("is-accent-active")) {
-        e.preventDefault();
-        endHoldRaw();
-      }
-    });
+      });
+    }
 
-    btnGhost.addEventListener("click", () => {
-      const next = opticalStage.getAttribute("data-ghost") === "on" ? "off" : "on";
-      opticalStage.setAttribute("data-ghost", next);
-      btnGhost.classList.toggle("is-accent-active", next === "on");
-      btnGhost.setAttribute("aria-pressed", String(next === "on"));
-    });
+    async function boot() {
+      syncSurfaceThemes(document.documentElement.getAttribute("data-polarity") || "cinematic");
+      formatUiProseDescriptions();
+      if (document.fonts?.ready) await document.fonts.ready;
+      try {
+        const cal = await autoCalibrateWao({ jpFont: "Shippori Mincho", latinFont: "Newsreader", fontWeight: 600 });
+        if (cal?.scale && cal.scale > 0.95 && cal.scale < 1.25) {
+          autoWaoScalePct = Number((cal.scale * 100).toFixed(1));
+          autoWaoShiftEm = Number((cal.baselineShiftEm || 0.012).toFixed(3));
+          document.getElementById("slider-wao-scale").value = String(autoWaoScalePct);
+          document.getElementById("slider-wao-shift").value = String(autoWaoShiftEm);
+          document.getElementById("metric-wao-auto").textContent = `${autoWaoScalePct}%`;
+        }
+      } catch {}
 
-    btnXray.addEventListener("click", () => {
-      const next = opticalStage.getAttribute("data-xray") === "on" ? "off" : "on";
-      opticalStage.setAttribute("data-xray", next);
-      btnXray.classList.toggle("is-active", next === "on");
-      btnXray.setAttribute("aria-pressed", String(next === "on"));
-      if (next === "on") requestAnimationFrame(drawGeometryOverlay);
-    });
+      await hydratePrologue();
+      await hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, document.getElementById("input-heading").value, 54, 700);
+      await syncCounterpointBay({
+        pillar: getCounterpointPillar("gothic"),
+        text: HEADING_PRESETS.lp.counterText,
+        sceneLabel: HEADING_PRESETS.lp.counterScene,
+        animate: false,
+      });
+      renderWao();
+      renderProse();
+      await renderVertical();
+      document.querySelectorAll(UI_PROSE_SELECTOR).forEach((p) => { delete p._edFitDim; });
+      fitProseParagraphs(document);
+      syncVerticalStages({ resetScroll: true });
+      requestAnimationFrame(() => syncVerticalStages({ resetScroll: true }));
+    }
 
-    document.querySelectorAll("[data-proof-mode]").forEach((btn) => {
+    // Bindings
+    document.querySelectorAll("[data-nav]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const mode = btn.dataset.proofMode;
-        const cur = opticalStage.getAttribute("data-proof");
-        const next = cur === mode ? "normal" : mode;
-        opticalStage.setAttribute("data-proof", next);
-        document.querySelectorAll("[data-proof-mode]").forEach((b) => {
-          b.classList.toggle("is-active", b.dataset.proofMode === next);
+        document.querySelectorAll("[data-nav]").forEach((b) => {
+          b.classList.remove("is-active");
+          b.removeAttribute("aria-current");
+        });
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-current", "location");
+        document.getElementById(btn.dataset.nav)?.scrollIntoView({
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
         });
       });
     });
 
-    widthSlider.addEventListener("input", (e) => applyColumnWidth(e.target.value));
-    document.querySelectorAll("[data-width]").forEach((btn) => {
-      btn.addEventListener("click", () => applyColumnWidth(btn.dataset.width));
+    document.querySelectorAll("[data-set-polarity]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.setPolarity;
+        syncSurfaceThemes(mode);
+        document.querySelectorAll("[data-set-polarity]").forEach((b) => {
+          const active = b.dataset.setPolarity === mode;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-pressed", String(active));
+        });
+        rehydratePolaritySensitive();
+      });
     });
 
-    const copySkillBtn = document.getElementById("copy-skill-btn");
-    const copySkillText = document.getElementById("copy-skill-text");
-    copySkillBtn.addEventListener("click", async () => {
+    document.getElementById("btn-replay-settle").addEventListener("click", () => {
+      const el = document.getElementById("prologue-headline");
+      if (prefersReducedMotion()) {
+        snapshotAndMorph(el, 1.0, 54);
+        return;
+      }
+      snapshotAndMorph(el, 0, 54);
+      requestAnimationFrame(() => {
+        setTimeout(() => snapshotAndMorph(el, 1.0, 54), 120);
+      });
+    });
+
+    document.getElementById("btn-copy-npx").addEventListener("click", async (e) => {
       try {
         await navigator.clipboard.writeText("npx skills add ximanuki/jp-editorial-engine");
-        copySkillText.textContent = "COPIED — npx skills add ximanuki/jp-editorial-engine";
-        setTimeout(() => {
-          copySkillText.textContent = "npx skills add ximanuki/jp-editorial-engine";
-        }, 1800);
+        const orig = e.target.textContent;
+        e.target.textContent = "Copied: npx skills add ximanuki/jp-editorial-engine";
+        setTimeout(() => { e.target.textContent = orig; }, 1600);
       } catch {}
     });
 
-    window.addEventListener("resize", () => {
-      requestAnimationFrame(() => {
-        drawGeometryOverlay();
-        detectRawFractures();
-      });
-    });
-
-    // =========================================================================
-    // Custom Subtle Difference Ring Cursor (Desktop only)
-    // =========================================================================
-    const cursorEl = document.getElementById("ed-cursor");
-    if (window.matchMedia("(hover: hover) and (pointer: fine)").matches && cursorEl) {
-      let mx = -100, my = -100, cx = -100, cy = -100;
-      document.addEventListener("mousemove", (e) => {
-        mx = e.clientX;
-        my = e.clientY;
-        cursorEl.classList.add("is-visible");
-      });
-      document.addEventListener("mouseleave", () => cursorEl.classList.remove("is-visible"));
-      const tickCursor = () => {
-        cx += (mx - cx) * 0.14;
-        cy += (my - cy) * 0.14;
-        cursorEl.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
-        requestAnimationFrame(tickCursor);
+    function setPillar(pillar, {
+      animate = false,
+      metaEls = null,
+      sceneLabel = null,
+      counterText = currentBay2Text,
+      counterScene = currentBay2Scene,
+    } = {}) {
+      currentPillar = pillar;
+      const isGothic = pillar === "gothic";
+      const btnPillar = document.getElementById("btn-font-pillar");
+      btnPillar.textContent = isGothic ? "書体: LINE Seed JP" : "書体: Shippori × Newsreader";
+      btnPillar.setAttribute("aria-pressed", String(!isGothic));
+      const commitDom = () => {
+        if (sceneLabel !== null) {
+          document.getElementById("bay1-scene").textContent = sceneLabel;
+        }
+        document.getElementById("bay1-font").textContent = isGothic
+          ? "LINE Seed JP Bold · 2D Optical Kerning"
+          : "Shippori Mincho × Newsreader · 2D Optical Kerning";
+        bay1Live.classList.toggle("is-gothic", isGothic);
+        bay1Live.classList.toggle("is-mincho", !isGothic);
+        bay1Ghost.classList.toggle("is-gothic", isGothic);
+        bay1Ghost.classList.toggle("is-mincho", !isGothic);
       };
-      requestAnimationFrame(tickCursor);
-
-      document.querySelectorAll("a, button, input").forEach((el) => {
-        el.addEventListener("mouseenter", () => cursorEl.classList.add("is-hover"));
-        el.addEventListener("mouseleave", () => cursorEl.classList.remove("is-hover"));
+      const sz = Number(document.getElementById("slider-fontsize").value);
+      hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, document.getElementById("input-heading").value || " ", sz, isGothic ? 700 : 600, {
+        animate,
+        stageEl: bay1Stage,
+        commitDom,
+        metaEls: metaEls || [document.getElementById("bay1-font"), bay1Ms],
+      });
+      syncCounterpointBay({
+        pillar: getCounterpointPillar(pillar),
+        text: counterText,
+        sceneLabel: counterScene,
+        animate,
       });
     }
 
-    // =========================================================================
-    // Progressive Motion Layer: Lenis Smooth Scroll + GSAP ScrollTrigger
-    // =========================================================================
-    async function initCinematicMotion() {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      try {
-        const [{ default: Lenis }, { default: gsap }, { ScrollTrigger }] = await Promise.all([
-          import("https://cdn.jsdelivr.net/npm/lenis@1.1.20/+esm"),
-          import("https://cdn.jsdelivr.net/npm/gsap@3.12.5/+esm"),
-          import("https://cdn.jsdelivr.net/npm/gsap@3.12.5/ScrollTrigger/+esm"),
-        ]);
-
-        gsap.registerPlugin(ScrollTrigger);
-        const lenis = new Lenis({
-          duration: 1.15,
-          easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+    document.querySelectorAll("[data-h-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-h-preset]").forEach((b) => {
+          b.classList.remove("is-active");
+          b.setAttribute("aria-pressed", "false");
         });
-        lenis.on("scroll", ScrollTrigger.update);
-        gsap.ticker.add((time) => lenis.raf(time * 1000));
-        gsap.ticker.lagSmoothing(0);
-
-        document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
-          anchor.addEventListener("click", (e) => {
-            const target = document.querySelector(anchor.getAttribute("href"));
-            if (target) {
-              e.preventDefault();
-              lenis.scrollTo(target, { offset: -64 });
-            }
-          });
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-pressed", "true");
+        const p = HEADING_PRESETS[btn.dataset.hPreset];
+        document.getElementById("input-heading").value = p.text;
+        setPillar(p.pair, {
+          animate: true,
+          sceneLabel: p.scene,
+          counterText: p.counterText,
+          counterScene: p.counterScene,
+          metaEls: [document.getElementById("bay1-scene"), document.getElementById("bay1-font"), bay1Ms],
         });
+      });
+    });
 
-        gsap.utils.toArray(".reveal-block").forEach((block) => {
-          gsap.from(block, {
-            y: 36,
-            opacity: 0,
-            duration: 0.9,
-            ease: "power3.out",
-            scrollTrigger: {
-              trigger: block,
-              start: "top 86%",
-              once: true,
-            },
-          });
+    document.getElementById("btn-font-pillar").addEventListener("click", () => {
+      setPillar(currentPillar === "gothic" ? "mincho" : "gothic", { animate: true });
+    });
+
+    document.getElementById("input-heading").addEventListener("input", (e) => {
+      const val = e.target.value || " ";
+      const sz = Number(document.getElementById("slider-fontsize").value);
+      document.querySelectorAll("[data-h-preset]").forEach((b) => {
+        b.classList.remove("is-active");
+        b.setAttribute("aria-pressed", "false");
+      });
+      document.getElementById("bay1-scene").textContent = "CUSTOM SPECIMEN";
+      hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, val, sz, currentPillar === "gothic" ? 700 : 600, {
+        animate: false,
+        stageEl: bay1Stage,
+      });
+      syncCounterpointBay({
+        pillar: getCounterpointPillar(currentPillar),
+        text: val,
+        sceneLabel: "CUSTOM SPECIMEN · COUNTERPOINT",
+        animate: false,
+      });
+    });
+
+    document.getElementById("btn-spacers").addEventListener("click", (e) => {
+      const next = bay1Stage.getAttribute("data-spacers") === "on" ? "off" : "on";
+      bay1Stage.setAttribute("data-spacers", next);
+      bay2Stage.setAttribute("data-spacers", next);
+      e.target.textContent = `込物スライス: ${next.toUpperCase()}`;
+      e.target.classList.toggle("is-jade", next === "on");
+      e.target.setAttribute("aria-pressed", String(next === "on"));
+    });
+
+    document.getElementById("btn-ghost").addEventListener("click", (e) => {
+      cancelElementMotion(bay1Ghost);
+      cancelElementMotion(bay2Ghost);
+      const next = bay1Stage.getAttribute("data-ghost") === "on" ? "off" : "on";
+      bay1Stage.setAttribute("data-ghost", next);
+      bay2Stage.setAttribute("data-ghost", next);
+      e.target.textContent = `素のゴースト: ${next.toUpperCase()}`;
+      e.target.classList.toggle("is-jade", next === "on");
+      e.target.setAttribute("aria-pressed", String(next === "on"));
+    });
+
+    document.getElementById("slider-optical").addEventListener("input", (e) => {
+      const pct = Number(e.target.value);
+      opticalRatio = pct / 100;
+      document.getElementById("val-optical").textContent = `${pct}%`;
+      const sz1 = parseFloat(getComputedStyle(bay1Live).fontSize) || Number(document.getElementById("slider-fontsize").value);
+      const sz2 = parseFloat(getComputedStyle(bay2Live).fontSize) || getBay2FontSize();
+      snapshotAndMorph(bay1Live, opticalRatio, sz1);
+      snapshotAndMorph(bay2Live, opticalRatio, sz2);
+      syncAllGhosts();
+    });
+
+    document.getElementById("slider-fontsize").addEventListener("input", (e) => {
+      const sz = Number(e.target.value);
+      const sz2 = getBay2FontSize(sz);
+      document.getElementById("val-fontsize").textContent = `${sz}px`;
+      bay1Live.style.setProperty("--bay-size", `${sz}px`);
+      bay1Ghost.style.setProperty("--bay-size", `${sz}px`);
+      bay2Live.style.setProperty("--bay-size", `${sz2}px`);
+      bay2Ghost.style.setProperty("--bay-size", `${sz2}px`);
+      syncAllGhosts();
+    });
+
+    document.querySelectorAll("[data-wao-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-wao-preset]").forEach((b) => {
+          b.classList.remove("is-active");
+          b.setAttribute("aria-pressed", "false");
         });
-      } catch {
-        // Graceful fallback: native scrolling & instant visibility
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-pressed", "true");
+        currentWaoIdx = Number(btn.dataset.waoPreset);
+        renderWao({ animate: true });
+      });
+    });
+
+    let waoAutoTimer = null;
+    document.getElementById("slider-wao-scale").addEventListener("input", updateWaoVars);
+    document.getElementById("slider-wao-shift").addEventListener("input", updateWaoVars);
+    document.getElementById("btn-wao-auto").addEventListener("click", () => {
+      const box = document.getElementById("wao-box");
+      if (!prefersReducedMotion()) {
+        clearTimeout(waoAutoTimer);
+        box.classList.add("is-auto-settling");
+        waoAutoTimer = setTimeout(() => box.classList.remove("is-auto-settling"), 980);
+      }
+      document.getElementById("slider-wao-scale").value = String(autoWaoScalePct);
+      document.getElementById("slider-wao-shift").value = String(autoWaoShiftEm);
+      updateWaoVars();
+    });
+
+    let colFitTimer = null;
+    function setColumnWidth(px, { smooth = false } = {}) {
+      const grid = document.getElementById("hakogumi-grid");
+      grid.classList.toggle("is-dragging", !smooth);
+      document.getElementById("slider-col-w").value = String(px);
+      document.getElementById("val-col-w").textContent = `${px}px`;
+      grid.style.setProperty("--col-w", `${px}px`);
+      document.querySelectorAll("[data-col-px]").forEach((b) => {
+        const active = Math.abs(Number(b.dataset.colPx) - px) < 12;
+        b.classList.toggle("is-jade", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
+      const refit = () => {
+        document.querySelectorAll("#hakogumi-grid .ed-prose").forEach((p) => { delete p._edFitDim; });
+        fitProseParagraphs(grid);
+        detectFractures();
+      };
+      requestAnimationFrame(refit);
+      clearTimeout(colFitTimer);
+      if (smooth && !prefersReducedMotion()) {
+        colFitTimer = setTimeout(refit, 920);
       }
     }
 
-    // Dogfood jp-editorial-engine on the page's own editorial copy (zero mid-word splits or 1-char widows!)
-    document.querySelectorAll(".hero-lead, .chapter-desc, .matrix-body").forEach((el) => {
-      el.classList.add("ed-prose", "ed-prose-left");
-      el.innerHTML = formatEditorialHtml(el.innerHTML, {
-        protect: ["組版エンジン", "光学カーニング", "和欧サイズ較正", "天地揃え", "ピクセル", "文字リスト", "縦中横"],
+    document.querySelectorAll("[data-col-px]").forEach((btn) => {
+      btn.addEventListener("click", () => setColumnWidth(Number(btn.dataset.colPx), { smooth: true }));
+    });
+    document.getElementById("slider-col-w").addEventListener("input", (e) => setColumnWidth(Number(e.target.value), { smooth: false }));
+
+    document.querySelectorAll("[data-prose-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-prose-preset]").forEach((b) => {
+          b.classList.remove("is-active");
+          b.setAttribute("aria-pressed", "false");
+        });
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-pressed", "true");
+        currentArticleIdx = Number(btn.dataset.prosePreset);
+        renderProse({ animate: true });
       });
     });
 
-    // Boot
-    renderProseLab();
-    hydrateAll(true);
-    initCinematicMotion();
+    let vHeightFitTimer = null;
+    document.getElementById("slider-v-height").addEventListener("input", (e) => {
+      const px = Number(e.target.value);
+      document.getElementById("val-v-height").textContent = `${px}px`;
+      document.getElementById("vertical-wrap").style.setProperty("--v-height", `${px}px`);
+      const refitV = () => {
+        document.querySelectorAll("#v-after-inner p").forEach((p) => { delete p._edFitDim; });
+        fitProseParagraphs(document.getElementById("scene-04"));
+        syncVerticalStages({ resetScroll: true });
+      };
+      requestAnimationFrame(refitV);
+      clearTimeout(vHeightFitTimer);
+      if (!prefersReducedMotion()) {
+        vHeightFitTimer = setTimeout(refitV, 800);
+      }
+    });
+
+    document.getElementById("btn-v-tcy").addEventListener("click", (e) => {
+      vTcyOn = !vTcyOn;
+      e.target.textContent = `自動縦中横: ${vTcyOn ? "ON" : "OFF"}`;
+      e.target.classList.toggle("is-jade", vTcyOn);
+      e.target.setAttribute("aria-pressed", String(vTcyOn));
+      renderVertical({ animate: true });
+    });
+
+    document.getElementById("btn-v-reg").addEventListener("click", (e) => {
+      const frames = document.querySelectorAll(".v-stage-frame");
+      const next = frames[0].getAttribute("data-reg") === "on" ? "off" : "on";
+      frames.forEach((f) => f.setAttribute("data-reg", next));
+      e.target.textContent = `天地見当線: ${next.toUpperCase()}`;
+      e.target.classList.toggle("is-jade", next === "on");
+      e.target.setAttribute("aria-pressed", String(next === "on"));
+    });
+
+    window.addEventListener("resize", () => requestAnimationFrame(() => {
+      fitProseParagraphs(document);
+      detectFractures();
+      syncAllGhosts();
+      syncVerticalStages({ resetScroll: true });
+    }));
+    boot();
   </script>
 </body>
 </html>

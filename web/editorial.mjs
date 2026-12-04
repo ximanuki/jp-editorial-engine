@@ -376,6 +376,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
       const unescapedBody = unescapeHtmlEntities(body);
       const segs = toEditorialSegments(unescapedBody, options);
       const useWao = options.waoIsolate !== false;
+      const useTcy = options.tcy !== false;
       const dir = options.direction || "horizontal";
       const buf = [];
       for (const seg of segs) {
@@ -386,7 +387,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
             buf.push("<wbr>");
           }
           const safeSeg = escapeHtml(seg);
-          buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir }) : safeSeg);
+          buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg);
         }
       }
       let joined = buf.join("");
@@ -429,7 +430,7 @@ function escapeHtml(s) {
 const WAO_TOKEN_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
 const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
-export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal" } = {}) {
+export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal", tcy = true } = {}) {
   // Split out HTML entities (&amp;, &#123;, etc.) first so entity names are never wrapped!
   return htmlSafeSegment
     .split(/(&[A-Za-z0-9#]+;)/g)
@@ -437,7 +438,7 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
       if (chunk.startsWith("&") && chunk.endsWith(";")) return chunk;
       return chunk.replace(WAO_TOKEN_RE, (m) => {
         const clean = m.replace(/\u2060/g, "");
-        if (direction === "vertical" && VERTICAL_TCY_RE.test(clean)) {
+        if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
           return `<span class="ed-tcy">${m}</span>`;
         }
         if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
@@ -568,7 +569,7 @@ export function formatEditorialLeadHtml(text, options = {}) {
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSignificantKanaDelta) {
-      return isolateWaoTokensHtml(escapeHtml(word), { direction });
+      return isolateWaoTokensHtml(escapeHtml(word), { direction, tcy: options.tcy !== false });
     }
     const runs = groupOpticalRuns(kerned, new Set(), { direction });
     return runs

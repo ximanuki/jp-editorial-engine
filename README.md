@@ -153,6 +153,7 @@ node scripts/prekern_html.mjs dist/index.html
 
 ---
 
+<a id="performance--usage-guide"></a>
 ## Performance & Usage Guide — ランタイム計測 (`<canvas>`) とビルド時焼き込み (`prekern`) の使い分け
 
 ### 長文ページでも重くならない理由
