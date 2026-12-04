@@ -61,7 +61,7 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
            美しいTypographyと和文組版の統合設計
          </EditorialHeading>
          <EditorialText>
-           冬期の安全確保と住民サービスの持続可能性を両立するため、Next.js 15やGPT-4oによる基盤整備を推進します。
+           デジタル出版における組版品質と開発速度の持続可能性を両立するため、Next.js 15やAstroなどの現代的なWeb環境においても印刷物と変わらない端正な読書体験を実現します。
          </EditorialText>
          <EditorialHeading as="h2" vertical>
            12月4日開催・第38回AI会議
@@ -70,7 +70,10 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
      );
    }
    ```
-3. **Static HTML Pre-Kerning & Multi-Viewport / 9-Invariant Optical Auditing**:
+3. **Runtime `<canvas>` vs. Build-Time `prekern_html.mjs` Selection**:
+   - Body prose (`.ed-prose` / `<EditorialText>`) executes **0 `<canvas>` calls**. `<canvas>` HTLS runs only on `.ed-optical` headings (`h1`–`h3`) with `_GLYPH_CACHE` memoization (`~2–6 ms` once after `document.fonts.ready`).
+   - Use `<EditorialClientHydrator />` (alias: `<EditorialOpticalHydrator />`) for dynamic SSR/CMS pages (`<= 25` headings/page); use `node scripts/prekern_html.mjs dist/**/*.html` + `node scripts/calibrate_fonts.mjs` for SSG, `30+` heading long-form docs, or 0 KB client JS / zero-CLS deployments; pass `fitProse={false}` if ResizeObserver checks should be skipped on massive single-page docs.
+4. **Static HTML Pre-Kerning & Multi-Viewport / 9-Invariant Optical Auditing**:
    ```bash
    # Optional build-time pre-kerning for static HTML (bakes <canvas> HTLS & Wao vars into static HTML)
    node scripts/prekern_html.mjs dist/index.html

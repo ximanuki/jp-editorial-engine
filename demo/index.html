@@ -1,0 +1,1186 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>jp-editorial-engine v3.0 — Live Interactive Typesetting Specimen</title>
+  <meta name="description" content="日本語・欧文混植の2D光学カーニング、和欧自動較正、スマホ〜PC箱組み、縦組み天地揃えをブラウザで体験できる jp-editorial-engine v3.0 のインタラクティブ・ライブデモ。" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Shippori+Mincho:wght@400;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./assets/editorial-web.css" />
+
+  <style>
+    :root {
+      --paper: #ffffff;
+      --paper-subtle: #f8f9fb;
+      --ink: #18181b;
+      --ink-secondary: #52525b;
+      --ink-muted: #71717a;
+      --navy: #16325c;
+      --proof-red: #c42b2b;
+      --hairline: #e4e4e7;
+      --hairline-strong: #d4d4d8;
+
+      --font-ui: "Inter", "Zen Kaku Gothic New", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+      --specimen-jp: "A P-OTF A1 Mincho StdN", "Shippori Mincho", serif;
+      --specimen-latin: "Adobe Garamond Pro", "Cormorant Garamond", serif;
+      --specimen-stack: var(--specimen-latin), var(--specimen-jp);
+      --specimen-prose: "Zen Kaku Gothic New", "Inter", sans-serif;
+    }
+
+    body[data-font-pair="gothic"] {
+      --specimen-jp: "AxisStd-Regular", "Zen Kaku Gothic New", sans-serif;
+      --specimen-latin: "Inter", sans-serif;
+      --specimen-stack: var(--specimen-latin), var(--specimen-jp);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: var(--navy);
+      text-decoration: none;
+      border-bottom: 1px solid rgba(22, 50, 92, 0.28);
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+
+    a:hover {
+      border-bottom-color: var(--navy);
+    }
+
+    .page-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+
+    /* Masthead */
+    .masthead {
+      border-bottom: 1px solid var(--ink);
+      padding-bottom: 28px;
+      margin-bottom: 40px;
+    }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--navy);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .eyebrow-sep {
+      color: var(--hairline-strong);
+    }
+
+    .masthead-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 24px 36px;
+      align-items: end;
+    }
+
+    .masthead-title {
+      margin: 0 0 10px;
+      font-family: var(--specimen-stack);
+      font-size: clamp(28px, 4.2vw, 44px);
+      font-weight: 600;
+      line-height: 1.24;
+      color: var(--ink);
+      letter-spacing: 0;
+    }
+
+    .masthead-lead {
+      margin: 0;
+      font-size: 15px;
+      color: var(--ink-secondary);
+      max-width: 640px;
+      line-height: 1.75;
+    }
+
+    .masthead-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .install-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--paper-subtle);
+      padding: 7px 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink);
+      cursor: pointer;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .install-chip:hover {
+      border-color: var(--navy);
+      background: var(--paper);
+    }
+
+    .install-chip-tag {
+      font-size: 10px;
+      color: var(--navy);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border-left: 1px solid var(--hairline-strong);
+      padding-left: 10px;
+    }
+
+    .masthead-links {
+      display: flex;
+      gap: 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    /* Global Control Strip */
+    .control-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--hairline);
+      margin-bottom: 44px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .control-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin-right: 4px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: 1px solid var(--hairline-strong);
+      background: var(--paper);
+      color: var(--ink-secondary);
+      padding: 6px 12px;
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      line-height: 1.3;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+
+    .seg-btn:hover {
+      border-color: var(--ink);
+      color: var(--ink);
+    }
+
+    .seg-btn.is-active {
+      background: var(--navy);
+      border-color: var(--navy);
+      color: #ffffff;
+    }
+
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .telemetry-item strong {
+      color: var(--navy);
+      font-weight: 500;
+    }
+
+    .telemetry-item.is-zero strong {
+      color: #0f766e;
+    }
+
+    /* Section Structure */
+    .lab-section {
+      margin-bottom: 64px;
+      padding-bottom: 48px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .lab-section:last-of-type {
+      border-bottom: 1px solid var(--ink);
+    }
+
+    .lab-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px 24px;
+      margin-bottom: 20px;
+    }
+
+    .lab-index {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: var(--navy);
+      text-transform: uppercase;
+      margin-right: 10px;
+    }
+
+    .lab-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+    }
+
+    .lab-desc {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--ink-secondary);
+      max-width: 720px;
+    }
+
+    /* Lab 01 — Optical Heading */
+    .input-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+
+    .heading-input {
+      flex: 1 1 320px;
+      min-width: 0;
+      padding: 10px 14px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--paper-subtle);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .heading-input:focus {
+      border-color: var(--navy);
+      background: var(--paper);
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 20px;
+    }
+
+    .preset-btn {
+      appearance: none;
+      border: 1px solid var(--hairline);
+      background: var(--paper-subtle);
+      color: var(--ink-secondary);
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--navy);
+      color: var(--ink);
+    }
+
+    .preset-btn.is-active {
+      border-color: var(--navy);
+      background: #eef2f7;
+      color: var(--navy);
+      font-weight: 500;
+    }
+
+    .specimen-stack {
+      display: grid;
+      grid-template-columns: 1fr;
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .specimen-plate {
+      padding: 26px 22px 28px;
+      background: var(--paper);
+      position: relative;
+      overflow-x: auto;
+    }
+
+    .specimen-plate + .specimen-plate {
+      border-top: 1px solid var(--hairline);
+    }
+
+    .specimen-plate.is-before {
+      background: var(--paper-subtle);
+    }
+
+    .plate-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      margin-bottom: 16px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+    }
+
+    .plate-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-transform: uppercase;
+      font-weight: 500;
+    }
+
+    .plate-tag.tag-before {
+      color: var(--proof-red);
+    }
+
+    .plate-tag.tag-after {
+      color: var(--navy);
+    }
+
+    .plate-note {
+      font-family: var(--font-ui);
+      font-size: 12px;
+      letter-spacing: 0;
+      color: var(--ink-muted);
+    }
+
+    .display-line {
+      margin: 0;
+      font-family: var(--specimen-stack);
+      font-size: clamp(26px, 4.4vw, 52px);
+      font-weight: 600;
+      line-height: 1.38;
+      color: var(--ink);
+      transition: filter 180ms ease, transform 180ms ease;
+      transform-origin: center center;
+    }
+
+    .display-line.raw-before {
+      font-feature-settings: "palt" 1, "kern" 1;
+      letter-spacing: 0;
+    }
+
+    /* Proofing Modes */
+    .specimen-stack[data-proof="blur"] .display-line {
+      filter: blur(2.6px) contrast(1.15);
+    }
+
+    .specimen-stack[data-proof="flip"] .display-line {
+      transform: rotate(180deg);
+    }
+
+    .specimen-stack[data-proof="overlay"] .ed-optical [data-ed-u] {
+      position: relative;
+    }
+
+    .delta-strip {
+      display: none;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--hairline-strong);
+      flex-wrap: wrap;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .specimen-stack[data-proof="overlay"] .delta-strip {
+      display: flex;
+    }
+
+    .delta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border: 1px solid var(--hairline);
+      background: var(--paper-subtle);
+      color: var(--ink-secondary);
+    }
+
+    .delta-chip.is-tight {
+      border-color: rgba(22, 50, 92, 0.35);
+      color: var(--navy);
+    }
+
+    .delta-chip.is-open {
+      border-color: rgba(196, 43, 43, 0.35);
+      color: var(--proof-red);
+    }
+
+    .delta-chip .d-ch {
+      font-family: var(--specimen-stack);
+      font-size: 12px;
+      color: var(--ink);
+    }
+
+    /* Lab 02 — Width Slider Hakogumi */
+    .slider-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 20px;
+      padding: 14px 16px;
+      border: 1px solid var(--hairline);
+      background: var(--paper-subtle);
+      margin-bottom: 24px;
+    }
+
+    .slider-control {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex: 1 1 280px;
+    }
+
+    .slider-control input[type="range"] {
+      flex: 1;
+      accent-color: var(--navy);
+      cursor: pointer;
+    }
+
+    .width-readout {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--navy);
+      min-width: 62px;
+      text-align: right;
+    }
+
+    .hakogumi-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      align-items: flex-start;
+    }
+
+    .hakogumi-col {
+      width: min(var(--demo-col-w, 340px), 100%);
+      max-width: 100%;
+      border-top: 2px solid var(--hairline-strong);
+      padding-top: 14px;
+      transition: width 80ms linear;
+    }
+
+    .hakogumi-col.is-engine {
+      border-top-color: var(--navy);
+    }
+
+    .hakogumi-col.is-bad {
+      border-top-color: var(--proof-red);
+    }
+
+    .col-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .col-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .col-badge {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-muted);
+    }
+
+    .hakogumi-col.is-engine .col-badge {
+      color: var(--navy);
+    }
+
+    .hakogumi-col.is-bad .col-badge {
+      color: var(--proof-red);
+    }
+
+    .prose-frame {
+      border: 1px solid var(--hairline);
+      background: var(--paper);
+      padding: 18px 18px;
+      font-family: var(--specimen-prose);
+      font-size: 14.5px;
+      line-height: 1.85;
+      color: var(--ink);
+    }
+
+    .prose-frame p {
+      margin: 0;
+    }
+
+    .prose-raw {
+      word-break: normal;
+      text-align: justify;
+      text-justify: inter-ideograph;
+    }
+
+    .prose-keepall {
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      text-align: justify;
+      text-justify: inter-ideograph;
+    }
+
+    .prose-keepall .bunsetsu {
+      white-space: nowrap;
+    }
+
+    .col-caption {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.55;
+    }
+
+    /* Lab 03 — Vertical Typesetting */
+    .vertical-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .vertical-card {
+      border: 1px solid var(--hairline);
+      background: var(--paper);
+      padding: 20px 22px 24px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .vertical-card.is-before {
+      background: var(--paper-subtle);
+    }
+
+    .vertical-stage {
+      height: 310px;
+      margin-top: 8px;
+      padding: 18px 16px;
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+      background: var(--paper);
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+    }
+
+    .vertical-inner {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      height: 100%;
+      font-family: var(--specimen-stack);
+      color: var(--ink);
+    }
+
+    .v-head {
+      margin: 0 0 0 18px;
+      font-size: 22px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+
+    .v-subhead {
+      margin: 0 0 0 18px;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.5;
+      color: var(--navy);
+    }
+
+    .v-body {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.85;
+      text-align: justify;
+      text-justify: inter-ideograph;
+    }
+
+    /* Footer */
+    .site-footer {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 24px 40px;
+      padding-top: 28px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .footer-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--navy);
+      margin: 0 0 8px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      align-content: flex-start;
+      justify-content: flex-end;
+    }
+
+    @media (max-width: 860px) {
+      .masthead-grid {
+        grid-template-columns: 1fr;
+      }
+      .masthead-actions {
+        align-items: flex-start;
+      }
+      .vertical-grid {
+        grid-template-columns: 1fr;
+      }
+      .site-footer {
+        grid-template-columns: 1fr;
+      }
+      .footer-links {
+        justify-content: flex-start;
+      }
+    }
+
+    @media (max-width: 540px) {
+      .page-shell {
+        padding: 24px 16px 56px;
+      }
+      .specimen-plate {
+        padding: 20px 14px 22px;
+      }
+      .vertical-stage {
+        height: 280px;
+        padding: 14px 10px;
+      }
+      .v-head {
+        font-size: 19px;
+      }
+    }
+  </style>
+</head>
+<body data-font-pair="mincho">
+  <div class="page-shell">
+    <!-- Masthead -->
+    <header class="masthead">
+      <div class="eyebrow">
+        <span>JP-EDITORIAL-ENGINE v3.0</span>
+        <span class="eyebrow-sep">/</span>
+        <span>LIVE INTERACTIVE SPECIMEN</span>
+        <span class="eyebrow-sep">/</span>
+        <span>ZERO LOOKUP TABLES</span>
+      </div>
+      <div class="masthead-grid">
+        <div>
+          <h1 class="masthead-title ed-heading" id="masthead-heading">日本語と欧文の組版を、ブラウザ上で即座に整える。</h1>
+          <p class="masthead-lead">
+            見出しの2D光学カーニング・和欧サイズ較正・スマホ〜PCの箱組み・縦組み天地揃えを、実際のエンジン（<code>web/*.mjs</code>）そのまま動かして比較できます。
+          </p>
+        </div>
+        <div class="masthead-actions">
+          <button type="button" class="install-chip" id="copy-install-btn" title="コピーする">
+            <span>npx skills add ximanuki/jp-editorial-engine</span>
+            <span class="install-chip-tag" id="copy-install-status">COPY</span>
+          </button>
+          <div class="masthead-links">
+            <a href="https://github.com/ximanuki/jp-editorial-engine" target="_blank" rel="noopener">GitHub Repo</a>
+            <a href="https://github.com/ximanuki/jp-editorial-engine#performance--usage-guide" target="_blank" rel="noopener">Runtime vs prekern</a>
+            <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/SKILL.md" target="_blank" rel="noopener">SKILL.md</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Global Font Pair Switcher & Live Telemetry -->
+    <div class="control-strip">
+      <div class="control-group" role="group" aria-label="書体ペア切替">
+        <span class="control-label">Font Pair</span>
+        <button type="button" class="seg-btn is-active" data-pair="mincho">01 明朝 × Garamond</button>
+        <button type="button" class="seg-btn" data-pair="gothic">02 角ゴ × Inter</button>
+      </div>
+      <div class="telemetry-strip" aria-live="polite">
+        <span class="telemetry-item">Solve: <strong id="stat-ms">— ms</strong></span>
+        <span class="telemetry-item is-zero">Prose &lt;canvas&gt;: <strong>0 calls</strong></span>
+        <span class="telemetry-item">Latin scale: <strong id="stat-scale">—</strong></span>
+        <span class="telemetry-item">Shift: <strong id="stat-shift">—</strong></span>
+      </div>
+    </div>
+
+    <!-- LAB 01: 2D Optical Heading & Wao Live Lab -->
+    <section class="lab-section" id="lab-optical">
+      <div class="lab-header">
+        <div>
+          <h2 class="lab-title"><span class="lab-index">LAB 01</span>見出しの2D光学カーニング ＆ 和欧自動較正</h2>
+          <p class="lab-desc">
+            任意の日本語・英数字見出しを打ち替えて比較できます。欧文単語（<code>Typography</code> / <code>Official</code>）は1文字分割せず GPOS カーニング・合字を100%保持し、和文側だけを実ピクセル輪郭（HT Letterspacer 2D）で均等化します。
+          </p>
+        </div>
+        <div class="control-group" role="group" aria-label="校正モード">
+          <span class="control-label">Proof</span>
+          <button type="button" class="seg-btn is-active" data-proof-btn="normal">通常</button>
+          <button type="button" class="seg-btn" data-proof-btn="blur">黒みブラー</button>
+          <button type="button" class="seg-btn" data-proof-btn="flip">180°反転</button>
+          <button type="button" class="seg-btn" data-proof-btn="overlay">補正値 (em)</button>
+        </div>
+      </div>
+
+      <div class="input-row">
+        <input
+          type="text"
+          id="heading-input"
+          class="heading-input"
+          value="美しいTypographyとOfficialな組版"
+          maxlength="80"
+          aria-label="見出しテキストを入力"
+        />
+      </div>
+
+      <div class="preset-row" role="group" aria-label="サンプル見出し">
+        <button type="button" class="preset-btn is-active" data-preset="美しいTypographyとOfficialな組版">美しいTypographyとOfficialな組版</button>
+        <button type="button" class="preset-btn" data-preset="ちょっと待って、その文字組み大丈夫？">ちょっと待って、その文字組み大丈夫？</button>
+        <button type="button" class="preset-btn" data-preset="伝統工芸・地域産業の新たな可能性">伝統工芸・地域産業の新たな可能性</button>
+        <button type="button" class="preset-btn" data-preset="AVANT-GARDE ARCHITECTURE">AVANT-GARDE ARCHITECTURE</button>
+      </div>
+
+      <div class="specimen-stack" id="optical-stack" data-proof="normal">
+        <div class="specimen-plate is-before">
+          <div class="plate-meta">
+            <span class="plate-tag tag-before">BEFORE — palt 単体・未較正</span>
+            <span class="plate-note">明朝の <code>しい</code>・<code>と</code> の過密、ゴシックの <code>ちょっ</code>・<code>って</code> の白穴、和欧サイズ差がそのまま露出</span>
+          </div>
+          <p class="display-line raw-before" id="optical-before"></p>
+        </div>
+        <div class="specimen-plate is-after">
+          <div class="plate-meta">
+            <span class="plate-tag tag-after">AFTER — jp-editorial-engine v3.0 (2D HTLS + Wao)</span>
+            <span class="plate-note">実ピクセルの白い面積を均等化しつつ、欧文 GPOS カーニング・合字・語間を無分割保護</span>
+          </div>
+          <p class="display-line ed-heading" id="optical-after"></p>
+          <div class="delta-strip" id="delta-strip" aria-label="文字ごとの光学補正値"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAB 02: Draggable Width Hakogumi Comparison -->
+    <section class="lab-section" id="lab-hakogumi">
+      <div class="lab-header">
+        <div>
+          <h2 class="lab-title"><span class="lab-index">LAB 02</span>スマホ狭幅〜PC幅 ドラッグ箱組み比較</h2>
+          <p class="lab-desc">
+            カラム幅を <code>300px</code>（スマホ狭幅）から <code>720px</code>（PC記事幅）まで動かして、単語のぶつ切り・右端のガタつき・字間爆発の違いを並べて確認できます。本文では <code>&lt;canvas&gt;</code> を一切呼び出しません。
+          </p>
+        </div>
+      </div>
+
+      <div class="slider-bar">
+        <div class="slider-control">
+          <span class="control-label">Column Width</span>
+          <input type="range" id="width-slider" min="300" max="720" step="5" value="340" aria-label="カラム幅スライダー" />
+          <span class="width-readout" id="width-readout">340px</span>
+        </div>
+        <div class="control-group" role="group" aria-label="幅プリセット">
+          <button type="button" class="seg-btn" data-width="320">320px</button>
+          <button type="button" class="seg-btn is-active" data-width="340">340px</button>
+          <button type="button" class="seg-btn" data-width="520">520px</button>
+          <button type="button" class="seg-btn" data-width="680">680px</button>
+        </div>
+      </div>
+
+      <div class="hakogumi-grid" id="hakogumi-grid" style="--demo-col-w: 340px;">
+        <article class="hakogumi-col is-bad">
+          <div class="col-heading">
+            <span class="col-title">A. 素のベタ組み</span>
+            <span class="col-badge">word-break: normal</span>
+          </div>
+          <div class="prose-frame">
+            <p class="prose-raw" id="prose-raw"></p>
+          </div>
+          <p class="col-caption">右端だけは揃うものの、<code>持続／可能性</code>・<code>自動／化</code>・<code>現代的／な</code> のように語中で無差別に分断されます。</p>
+        </article>
+
+        <article class="hakogumi-col is-bad">
+          <div class="col-heading">
+            <span class="col-title">B. 文節改行単体</span>
+            <span class="col-badge">文節塊 + justify</span>
+          </div>
+          <div class="prose-frame">
+            <p class="prose-keepall" id="prose-keepall"></p>
+          </div>
+          <p class="col-caption">文節が長い塊になるため、狭幅で <code>justify</code> をかけると特定の行だけ字間が極端に間延びします。</p>
+        </article>
+
+        <article class="hakogumi-col is-engine">
+          <div class="col-heading">
+            <span class="col-title">C. jp-editorial-engine v3.0</span>
+            <span class="col-badge">最小語 &lt;wbr&gt; + 微細追い込み</span>
+          </div>
+          <div class="prose-frame">
+            <p class="ed-prose" id="prose-engine"></p>
+          </div>
+          <p class="col-caption">複合語（<code>持続可能性</code>・<code>Next.js 15</code>）を守りつつ最小語境界で折り返し、狭幅でも端正な箱組みを維持します。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- LAB 03: Vertical Typesetting & Auto Tatechuyoko -->
+    <section class="lab-section" id="lab-vertical">
+      <div class="lab-header">
+        <div>
+          <h2 class="lab-title"><span class="lab-index">LAB 03</span>縦組み<span class="ed-nowrap">（<code>vertical-rl</code>）</span>天地箱組み ＆ 自動縦中横</h2>
+          <p class="lab-desc">
+            縦書き見出しでは <code>一</code> などの扁平字の上下アキを2D垂直輪郭で自動均等化し、<code>12</code>・<code>4</code>・<code>38</code>・<code>AI</code> は正立の縦中横（<code>.ed-tcy</code>）へ自動変換。本文は天（上端）・地（下端）が揃う箱組みに整えます。
+          </p>
+        </div>
+      </div>
+
+      <div class="vertical-grid">
+        <div class="vertical-card is-before">
+          <div class="plate-meta">
+            <span class="plate-tag tag-before">BEFORE — 素の vertical-rl</span>
+            <span class="plate-note">数字・AI が横倒しになり、扁平字の上下アキも不均一</span>
+          </div>
+          <div class="vertical-stage">
+            <div class="vertical-inner">
+              <p class="v-head">東京一美しい建築と余白</p>
+              <p class="v-subhead">12月4日開催・第38回AI会議</p>
+              <p class="v-body" style="word-break: normal;">
+                デジタル出版の時代においても、縦組みの日本語には独自の呼吸と静謐さがあります。12月4日に開催された第38回AI会議では、Webブラウザ上で紙の文庫本と変わらない天地揃えを実現するための設計原則が議論されました。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="vertical-card is-after">
+          <div class="plate-meta">
+            <span class="plate-tag tag-after">AFTER — jp-editorial-engine v3.0</span>
+            <span class="plate-note">2D垂直光学カーニング + 自動 <code>.ed-tcy</code> + 天地箱組み</span>
+          </div>
+          <div class="vertical-stage">
+            <div class="vertical-inner ed-vertical">
+              <p class="v-head ed-heading ed-vertical" id="v-head-after"></p>
+              <p class="v-subhead ed-heading ed-vertical" id="v-subhead-after"></p>
+              <p class="v-body ed-prose ed-vertical" id="v-body-after"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+      <div>
+        <p class="footer-title">Runtime &lt;canvas&gt; vs. Build-Time prekern</p>
+        <p style="margin: 0; line-height: 1.7;">
+          一般的な動的サイト（見出し 〜25個）はランタイム <code>&lt;EditorialClientHydrator /&gt;</code> で <strong>約 2〜6 ms</strong>（本文の <code>&lt;canvas&gt;</code> 計測は 0回）。見出しが 30個以上ある長文ドキュメントや SSG（JS 0 KB 運用）では <code>node scripts/prekern_html.mjs</code> でビルド時に静的焼き込みできます。
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/ximanuki/jp-editorial-engine#readme" target="_blank" rel="noopener">README.md</a>
+        <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/SKILL.md" target="_blank" rel="noopener">SKILL.md</a>
+        <a href="https://github.com/ximanuki/jp-editorial-engine/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { formatEditorialHtml, formatOpticalHeadingHtml } from "./web/editorial.mjs";
+    import { hydrateOpticalElements, fitProseParagraphs } from "./web/optical-kerning.mjs";
+    import { autoCalibrateWao } from "./web/wao-calibrate.mjs";
+
+    const PROSE_SAMPLE =
+      "デジタル出版における組版品質と開発速度の持続可能性を両立するため、見出しの光学カーニングから本文の箱組みまでを一貫して自動化する設計基盤が求められています。Next.js 15やAstroなどの現代的なWeb環境においても、印刷物と変わらない端正な読書体験を実現します。";
+
+    // Representative bunsetsu chunks (comparable to naive keep-all / bunsetsu-only wrapping)
+    const BUNSETSU_CHUNKS = [
+      "デジタル出版における",
+      "組版品質と",
+      "開発速度の",
+      "持続可能性を",
+      "両立するため、",
+      "見出しの",
+      "光学カーニングから",
+      "本文の",
+      "箱組みまでを",
+      "一貫して",
+      "自動化する",
+      "設計基盤が",
+      "求められています。",
+      "Next.js 15や",
+      "Astroなどの",
+      "現代的な",
+      "Web環境においても、",
+      "印刷物と",
+      "変わらない",
+      "端正な",
+      "読書体験を",
+      "実現します。",
+    ];
+
+    const VERTICAL_HEAD = "東京一美しい建築と余白";
+    const VERTICAL_SUB = "12月4日開催・第38回AI会議";
+    const VERTICAL_BODY =
+      "デジタル出版の時代においても、縦組みの日本語には独自の呼吸と静謐さがあります。12月4日に開催された第38回AI会議では、Webブラウザ上で紙の文庫本と変わらない天地揃えを実現するための設計原則が議論されました。";
+
+    const FONT_PAIRS = {
+      mincho: {
+        jpFont: "A P-OTF A1 Mincho StdN, Shippori Mincho",
+        latinFont: "Adobe Garamond Pro, Cormorant Garamond",
+        fontWeight: 600,
+      },
+      gothic: {
+        jpFont: "AxisStd-Regular, Zen Kaku Gothic New",
+        latinFont: "Inter",
+        fontWeight: 600,
+      },
+    };
+
+    const headingInput = document.getElementById("heading-input");
+    const opticalBefore = document.getElementById("optical-before");
+    const opticalAfter = document.getElementById("optical-after");
+    const opticalStack = document.getElementById("optical-stack");
+    const deltaStrip = document.getElementById("delta-strip");
+    const statMs = document.getElementById("stat-ms");
+    const statScale = document.getElementById("stat-scale");
+    const statShift = document.getElementById("stat-shift");
+
+    const proseRaw = document.getElementById("prose-raw");
+    const proseKeepall = document.getElementById("prose-keepall");
+    const proseEngine = document.getElementById("prose-engine");
+    const widthSlider = document.getElementById("width-slider");
+    const widthReadout = document.getElementById("width-readout");
+    const hakogumiGrid = document.getElementById("hakogumi-grid");
+
+    const vHeadAfter = document.getElementById("v-head-after");
+    const vSubheadAfter = document.getElementById("v-subhead-after");
+    const vBodyAfter = document.getElementById("v-body-after");
+
+    let currentPair = "mincho";
+
+    function renderDeltaOverlay() {
+      deltaStrip.innerHTML = "";
+      const units = opticalAfter.querySelectorAll("[data-ed-u]");
+      let count = 0;
+      units.forEach((u) => {
+        const ls = u.style.letterSpacing;
+        const wr = u.style.getPropertyValue("--ed-wao-right").trim();
+        const valStr = wr || ls;
+        if (!valStr) return;
+        const num = parseFloat(valStr);
+        if (Number.isNaN(num) || Math.abs(num) < 0.004) return;
+        const chip = document.createElement("span");
+        chip.className = `delta-chip ${num < 0 ? "is-tight" : "is-open"}`;
+        const sign = num > 0 ? "+" : "";
+        chip.innerHTML = `<span class="d-ch">${u.textContent}</span><span>${sign}${num.toFixed(3)}em</span>`;
+        deltaStrip.appendChild(chip);
+        count++;
+      });
+      if (count === 0) {
+        deltaStrip.innerHTML = `<span class="delta-chip">Native GPOS / 0em balanced</span>`;
+      }
+    }
+
+    async function renderOpticalHeading(text) {
+      const clean = (text || "").trim() || "美しいTypographyとOfficialな組版";
+      opticalBefore.textContent = clean;
+      opticalAfter.innerHTML = formatOpticalHeadingHtml(clean, {
+        fontSizePx: 48,
+        fontWeight: 600,
+        tone: "neutral",
+      });
+
+      const t0 = performance.now();
+      await hydrateOpticalElements(opticalAfter.parentElement);
+      const elapsed = performance.now() - t0;
+      statMs.textContent = `${elapsed.toFixed(1)} ms`;
+      renderDeltaOverlay();
+    }
+
+    async function renderVerticalSpecimens() {
+      vHeadAfter.innerHTML = formatOpticalHeadingHtml(VERTICAL_HEAD, {
+        direction: "vertical",
+        fontSizePx: 22,
+        fontWeight: 600,
+      });
+      vSubheadAfter.innerHTML = formatOpticalHeadingHtml(VERTICAL_SUB, {
+        direction: "vertical",
+        fontSizePx: 17,
+        fontWeight: 600,
+      });
+      vBodyAfter.innerHTML = formatEditorialHtml(VERTICAL_BODY, {
+        direction: "vertical",
+      });
+      await hydrateOpticalElements(document.getElementById("lab-vertical"));
+      fitProseParagraphs(document.getElementById("lab-vertical"));
+    }
+
+    function renderProseSpecimens() {
+      proseRaw.textContent = PROSE_SAMPLE;
+      proseKeepall.innerHTML = BUNSETSU_CHUNKS.map((c) => `<span class="bunsetsu">${c}</span>`).join("<wbr>");
+      proseEngine.innerHTML = formatEditorialHtml(PROSE_SAMPLE, {
+        protect: ["デジタル出版", "組版品質"],
+      });
+      fitProseParagraphs(hakogumiGrid);
+    }
+
+    async function calibrateAndHydrateAll() {
+      const cfg = FONT_PAIRS[currentPair];
+      document.body.setAttribute("data-font-pair", currentPair);
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+
+      const t0 = performance.now();
+      const cal = await autoCalibrateWao({
+        jpFont: cfg.jpFont,
+        latinFont: cfg.latinFont,
+        fontWeight: cfg.fontWeight,
+      });
+      await renderVerticalSpecimens();
+      await renderOpticalHeading(headingInput.value);
+
+      if (cal && typeof cal.scale === "number") {
+        statScale.textContent = cal.sizeAdjustPct || `${(cal.scale * 100).toFixed(1)}%`;
+        const sh = cal.baselineShiftEm || 0;
+        statShift.textContent = `${sh >= 0 ? "+" : ""}${sh.toFixed(3)}em`;
+      } else {
+        statScale.textContent = "100.0%";
+        statShift.textContent = "0.000em";
+      }
+
+      // Reset cached fit width so Hakogumi re-evaluates cleanly
+      delete proseEngine._edFitDim;
+      fitProseParagraphs(hakogumiGrid);
+    }
+
+    function applyColumnWidth(px) {
+      const clamped = Math.max(300, Math.min(720, Number(px) || 340));
+      widthSlider.value = String(clamped);
+      widthReadout.textContent = `${clamped}px`;
+      hakogumiGrid.style.setProperty("--demo-col-w", `${clamped}px`);
+      document.querySelectorAll("[data-width]").forEach((btn) => {
+        btn.classList.toggle("is-active", Number(btn.dataset.width) === clamped);
+      });
+      delete proseEngine._edFitDim;
+      requestAnimationFrame(() => fitProseParagraphs(hakogumiGrid));
+    }
+
+    // Event bindings
+    headingInput.addEventListener("input", () => {
+      document.querySelectorAll(".preset-btn").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.preset === headingInput.value);
+      });
+      renderOpticalHeading(headingInput.value);
+    });
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        headingInput.value = btn.dataset.preset;
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        renderOpticalHeading(btn.dataset.preset);
+      });
+    });
+
+    document.querySelectorAll("[data-proof-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.proofBtn;
+        opticalStack.setAttribute("data-proof", mode);
+        document.querySelectorAll("[data-proof-btn]").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+      });
+    });
+
+    document.querySelectorAll("[data-pair]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentPair = btn.dataset.pair;
+        document.querySelectorAll("[data-pair]").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        calibrateAndHydrateAll();
+      });
+    });
+
+    widthSlider.addEventListener("input", (e) => applyColumnWidth(e.target.value));
+    document.querySelectorAll("[data-width]").forEach((btn) => {
+      btn.addEventListener("click", () => applyColumnWidth(btn.dataset.width));
+    });
+
+    const copyBtn = document.getElementById("copy-install-btn");
+    const copyStatus = document.getElementById("copy-install-status");
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText("npx skills add ximanuki/jp-editorial-engine");
+        copyStatus.textContent = "COPIED";
+        setTimeout(() => {
+          copyStatus.textContent = "COPY";
+        }, 1600);
+      } catch {
+        copyStatus.textContent = "CMD";
+      }
+    });
+
+    // Initial boot
+    renderProseSpecimens();
+    calibrateAndHydrateAll();
+  </script>
+</body>
+</html>

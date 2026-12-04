@@ -10,9 +10,14 @@ export declare function autoCalibrateWao(options?: {
   fontWeight?: number;
 }): Promise<WaoHarmonyResult | null>;
 
-export declare function EditorialOpticalHydrator(props?: {
+export interface EditorialClientOptions {
+  root?: ParentNode | null;
   jpFont?: string;
   latinFont?: string;
   fontWeight?: number;
   fitProse?: boolean;
-}): null;
+}
+
+export declare function useEditorialClient(options?: EditorialClientOptions): void;
+export declare function EditorialOpticalHydrator(props?: EditorialClientOptions): null;
+export declare const EditorialClientHydrator: typeof EditorialOpticalHydrator;
