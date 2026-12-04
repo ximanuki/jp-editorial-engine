@@ -11,3 +11,5 @@ akapen/
 demo/dist/
 .vercel
 .env*
+
+!handoff/**

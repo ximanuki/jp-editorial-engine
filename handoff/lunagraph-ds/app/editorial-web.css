@@ -1,0 +1,301 @@
+File: app/editorial-web.css (300 lines total)
+1	/* ==========================================================================
+2	   editorial-web.css (v3.0)
+3	   Full-Spectrum Japanese & Latin Editorial Stylesheet for Next.js / Astro / React
+4	   - Native Latin Metrics + GPOS `kern` / `liga` / `font-optical-sizing: auto`
+5	   - ALL CAPS 5.5% tracking (`--ed-caps-tracking: 0.055em`) + GPOS `kern` preservation
+6	   - Smartphone-and-up Hakogumi (`>= 300px` justify + `palt` + `--ed-fit-offset`)
+7	   - Dark-mode irradiation compensation, mood tones, vertical-rl + `.ed-tcy`
+8	   ========================================================================== */
+9	
+10	:root {
+11	  --ed-latin-scale: 1;
+12	  --ed-latin-shift: 0em;
+13	  --ed-latin-word-space: 0em;
+14	  --ed-latin-tracking: 0em;
+15	  --ed-wao-right: 0em;
+16	  --ed-caps-scale: 0.96;
+17	  --ed-caps-tracking: 0.045em;
+18	
+19	  --ed-tone-offset: 0em;
+20	  --ed-irradiation-offset: 0em;
+21	  --ed-fit-offset: 0em;
+22	}
+23	
+24	@media (prefers-color-scheme: dark) {
+25	  :root {
+26	    --ed-irradiation-offset: 0.016em;
+27	  }
+28	}
+29	
+30	.dark,
+31	[data-theme="dark"],
+32	.ed-on-dark {
+33	  --ed-irradiation-offset: 0.018em;
+34	  -webkit-font-smoothing: antialiased;
+35	  -moz-osx-font-smoothing: grayscale;
+36	}
+37	
+38	.light,
+39	[data-theme="light"] {
+40	  --ed-irradiation-offset: 0em;
+41	}
+42	
+43	[data-ed-tone="tight"] {
+44	  --ed-tone-offset: -0.015em;
+45	}
+46	[data-ed-tone="neutral"] {
+47	  --ed-tone-offset: 0em;
+48	}
+49	[data-ed-tone="airy"] {
+50	  --ed-tone-offset: 0.028em;
+51	}
+52	
+53	/* 1. Tier 3 Prose Paragraphs, Lists & Table Cells (.ed-prose) */
+54	.ed-prose,
+55	.ed-container p,
+56	.ed-container li,
+57	.ed-container td,
+58	.ed-container dd,
+59	.ed-container blockquote {
+60	  word-break: keep-all;
+61	  overflow-wrap: break-word;
+62	  line-break: strict;
+63	  font-kerning: normal;
+64	  font-optical-sizing: auto;
+65	  text-spacing-trim: trim-start;
+66	  text-autospace: normal;
+67	  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
+68	  text-align: left;
+69	}
+70	
+71	@media (min-width: 300px) {
+72	  .ed-prose,
+73	  .ed-container p,
+74	  .ed-container li,
+75	  .ed-container dd,
+76	  .ed-container blockquote {
+77	    text-align: justify;
+78	    text-justify: inter-ideograph;
+79	    text-wrap: wrap;
+80	  }
+81	}
+82	
+83	@media (min-width: 300px) and (max-width: 639px) {
+84	  .ed-prose,
+85	  .ed-container p,
+86	  .ed-container li,
+87	  .ed-container dd,
+88	  .ed-container blockquote {
+89	    font-feature-settings: "palt" 1, "kern" 1;
+90	    letter-spacing: calc(0.006em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
+91	  }
+92	}
+93	
+94	/* 2. Tier 2 Lead Copy (.ed-lead) */
+95	.ed-lead {
+96	  word-break: keep-all;
+97	  overflow-wrap: break-word;
+98	  line-break: strict;
+99	  font-kerning: normal;
+100	  font-optical-sizing: auto;
+101	  font-feature-settings: "palt" 1, "kern" 1;
+102	  text-autospace: normal;
+103	  letter-spacing: calc(0.015em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
+104	  text-align: left;
+105	  text-wrap: pretty;
+106	}
+107	
+108	/* 3. Tier 1 Display & Section Headings (.ed-heading) */
+109	.ed-heading,
+110	.ed-container h1,
+111	.ed-container h2,
+112	.ed-container h3,
+113	.ed-container h4,
+114	.ed-container h5,
+115	.ed-container h6 {
+116	  word-break: keep-all;
+117	  overflow-wrap: anywhere;
+118	  line-break: strict;
+119	  font-kerning: normal;
+120	  font-optical-sizing: auto;
+121	  font-feature-settings: "palt" 1, "kern" 1, "liga" 1, "calt" 1;
+122	  text-autospace: normal;
+123	  letter-spacing: calc(var(--ed-tone-offset) + var(--ed-irradiation-offset));
+124	  text-align: left;
+125	  text-wrap: balance;
+126	}
+127	
+128	.ed-optical {
+129	  letter-spacing: 0em;
+130	  text-autospace: no-autospace;
+131	}
+132	
+133	.ed-sr-only {
+134	  position: absolute;
+135	  width: 1px;
+136	  height: 1px;
+137	  padding: 0;
+138	  margin: -1px;
+139	  overflow: hidden;
+140	  clip: rect(0, 0, 0, 0);
+141	  clip-path: inset(50%);
+142	  white-space: nowrap;
+143	  border: 0;
+144	  user-select: none;
+145	  -webkit-user-select: none;
+146	}
+147	
+148	/* 4. Native Latin Metrics & GPOS `kern` / `liga` Protection (W3C JLReq §3.2.6 & Butterick) */
+149	.ed-latin,
+150	.ed-latin-ch {
+151	  font-size: calc(1em * var(--ed-latin-scale, 1));
+152	  vertical-align: var(--ed-latin-shift, 0em);
+153	  letter-spacing: var(--ed-latin-tracking, 0em) !important;
+154	  word-spacing: var(--ed-latin-word-space, 0em);
+155	  margin-inline-end: var(--ed-wao-right, 0em);
+156	  font-kerning: normal;
+157	  font-optical-sizing: auto;
+158	  font-variant-ligatures: common-ligatures contextual;
+159	  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+160	}
+161	
+162	/* Pure-Latin headings (zero CJK on the line): keep exact 100% font size & native word-spacing */
+163	.ed-latin-pure {
+164	  font-size: 1em !important;
+165	  vertical-align: 0em !important;
+166	  letter-spacing: 0em !important;
+167	  word-spacing: normal !important;
+168	  margin-inline-end: 0em !important;
+169	  font-kerning: normal;
+170	  font-optical-sizing: auto;
+171	  font-variant-ligatures: common-ligatures contextual;
+172	  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+173	}
+174	
+175	/* Standalone ALL-CAPS phrases/eyebrows: Ch 1-3 proportional `word-spacing` (+0.09em) paired with +0.045em tracking
+176	   so inter-word spaces stay >= 2x wider than tracked inter-letter stems while preserving GPOS (`AV`, `LT`)! */
+177	.ed-caps-phrase {
+178	  font-size: 1em;
+179	  letter-spacing: calc(0.045em + var(--ed-irradiation-offset)) !important;
+180	  word-spacing: 0.09em !important;
+181	  margin-inline-end: var(--ed-wao-right, 0em);
+182	  font-kerning: normal;
+183	  font-optical-sizing: auto;
+184	  font-feature-settings: "kern" 1, "cpsp" 1;
+185	}
+186	
+187	/* Embedded CJK ALL-CAPS acronyms (`生成AIの時代`, `UIデザイン`): slight 96% cap moderation + symmetric right cancel */
+188	.ed-caps {
+189	  font-size: calc(1em * var(--ed-caps-scale, 0.96));
+190	  vertical-align: var(--ed-latin-shift, 0em);
+191	  letter-spacing: calc(var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)) !important;
+192	  margin-inline-end: calc(var(--ed-wao-right, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)));
+193	  font-kerning: normal;
+194	  font-optical-sizing: auto;
+195	  font-feature-settings: "kern" 1, "cpsp" 1;
+196	}
+197	
+198	.ed-caps-optical {
+199	  font-size: calc(1em * var(--ed-caps-scale, 0.96));
+200	  vertical-align: var(--ed-latin-shift, 0em);
+201	  letter-spacing: 0em;
+202	  margin-inline-end: var(--ed-wao-right, 0em);
+203	  font-kerning: normal;
+204	  font-feature-settings: "kern" 1, "cpsp" 1;
+205	}
+206	
+207	@supports not (text-autospace: normal) {
+208	  .ed-latin,
+209	  .ed-caps {
+210	    margin-inline: 0.08em;
+211	  }
+212	}
+213	
+214	/* 5. Vertical Writing (`vertical-rl`), Vertical Hakogumi (`天地揃え`) & Tatechuyoko (`縦中横`)
+215	   Note: `text-autospace: no-autospace` works around Chromium's vertical `<span>Latin</span>かな<wbr>` X/Y offset bug;
+216	   symmetric vertical Wao spacing is provided explicitly via `margin-inline` / optical `--ed-wao-right`. */
+217	.ed-vertical {
+218	  writing-mode: vertical-rl;
+219	  text-orientation: mixed;
+220	  font-feature-settings: "vert" 1, "vkna" 1;
+221	  text-spacing-trim: trim-start;
+222	  text-autospace: no-autospace;
+223	}
+224	
+225	/* Vertical Display Headings & Lead Copy: symmetric `vert` + `vkna` grid solved by 2D Vertical HTLS (avoids asymmetric `vpal` YPlacement on `一`) */
+226	.ed-vertical.ed-heading,
+227	.ed-vertical.ed-lead,
+228	.ed-vertical h1,
+229	.ed-vertical h2,
+230	.ed-vertical h3,
+231	.ed-vertical h4,
+232	.ed-vertical h5,
+233	.ed-vertical h6 {
+234	  font-feature-settings: "vert" 1, "vkna" 1, "kern" 1, "liga" 1;
+235	  text-align: start;
+236	  text-autospace: no-autospace;
+237	}
+238	
+239	/* Vertical Prose Paragraphs: true Square-Em Bunkobon Grid (`vert` + `vkna`) + Top/Bottom Flush Hakogumi */
+240	.ed-vertical.ed-prose,
+241	.ed-vertical p,
+242	.ed-vertical li,
+243	.ed-vertical blockquote {
+244	  font-feature-settings: "vert" 1, "vkna" 1;
+245	  text-align: justify;
+246	  text-justify: inter-ideograph;
+247	  text-wrap: wrap;
+248	  text-autospace: no-autospace;
+249	}
+250	
+251	/* Keep sideways Latin runs centered on the CJK vertical central axis */
+252	.ed-vertical .ed-latin,
+253	.ed-vertical .ed-caps,
+254	.ed-vertical .ed-caps-phrase,
+255	.ed-vertical .ed-caps-optical {
+256	  vertical-align: baseline;
+257	  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+258	}
+259	
+260	/* Symmetric top/bottom Wao cushion around sideways Latin/Caps words inside justified vertical prose */
+261	.ed-vertical.ed-prose .ed-latin,
+262	.ed-vertical p .ed-latin,
+263	.ed-vertical li .ed-latin,
+264	.ed-vertical.ed-prose .ed-caps,
+265	.ed-vertical p .ed-caps,
+266	.ed-vertical li .ed-caps {
+267	  margin-inline: 0.12em;
+268	}
+269	
+270	.ed-tcy {
+271	  text-combine-upright: all;
+272	  -webkit-text-combine: horizontal;
+273	  letter-spacing: 0em !important;
+274	  margin-inline-end: var(--ed-wao-right, 0em);
+275	  font-feature-settings: "tnum" 1, "hwid" 0;
+276	}
+277	
+278	/* 6. Utilities */
+279	.ed-prose-left {
+280	  text-align: left !important;
+281	}
+282	
+283	.ed-prose-justify {
+284	  text-align: justify !important;
+285	  text-justify: inter-ideograph;
+286	  text-wrap: wrap !important;
+287	}
+288	
+289	.ed-prose em,
+290	.ed-lead em,
+291	.ed-heading em,
+292	.ed-container em {
+293	  font-style: normal;
+294	}
+295	
+296	.ed-nowrap,
+297	.nowrap {
+298	  white-space: nowrap;
+299	}
+300	

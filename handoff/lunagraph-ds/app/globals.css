@@ -1,0 +1,95 @@
+File: app/globals.css (94 lines total)
+1	@import url("https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp/400.css");
+2	@import url("https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp/700.css");
+3	@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Shippori+Mincho:wght@400;500;600;700&display=swap");
+4	@import "tailwindcss";
+5	@import "./editorial-web.css";
+6	
+7	:root {
+8	  /* 10-Step Achromatic Film Ladder */
+9	  --tone-950: #0a0a0a;
+10	  --tone-900: #111110;
+11	  --tone-850: #171716;
+12	  --tone-800: #20201e;
+13	  --tone-700: #2e2e2b;
+14	  --tone-500: #6e6e68;
+15	  --tone-400: #9c9c95;
+16	  --tone-200: #deded9;
+17	  --tone-100: #eeeeea;
+18	  --tone-050: #f7f7f4;
+19	
+20	  /* Darkroom Default Semantics */
+21	  --paper: #0c0c0b;
+22	  --paper-subtle: #131312;
+23	  --stage: #171716;
+24	  --well: #1f1f1d;
+25	  --ink: #f3f3ef;
+26	  --ink-secondary: #a4a49d;
+27	  --ink-muted: #6c6c66;
+28	  --hairline: #262624;
+29	  --hairline-strong: #3d3d39;
+30	
+31	  /* Mineral Jade (<= 2% pixel budget) & Muted Proof Fault */
+32	  --jade: #36a58d;
+33	  --jade-muted: #246b5c;
+34	  --jade-soft: rgba(54, 165, 141, 0.14);
+35	  --fault: #d96b52;
+36	  --fault-soft: rgba(217, 107, 82, 0.14);
+37	}
+38	
+39	.light {
+40	  --paper: #f4f4f0;
+41	  --paper-subtle: #eaeae4;
+42	  --stage: #fafaf7;
+43	  --well: #e2e2dc;
+44	  --ink: #121211;
+45	  --ink-secondary: #50504b;
+46	  --ink-muted: #82827b;
+47	  --hairline: #d8d8d1;
+48	  --hairline-strong: #222220;
+49	
+50	  --jade: #1b6b5a;
+51	  --jade-muted: #2a8571;
+52	  --jade-soft: rgba(27, 107, 90, 0.10);
+53	  --fault: #b84a32;
+54	  --fault-soft: rgba(184, 74, 50, 0.11);
+55	}
+56	
+57	@theme inline {
+58	  --color-tone-950: var(--tone-950);
+59	  --color-tone-900: var(--tone-900);
+60	  --color-tone-850: var(--tone-850);
+61	  --color-tone-800: var(--tone-800);
+62	  --color-tone-700: var(--tone-700);
+63	  --color-tone-500: var(--tone-500);
+64	  --color-tone-400: var(--tone-400);
+65	  --color-tone-200: var(--tone-200);
+66	  --color-tone-100: var(--tone-100);
+67	  --color-tone-050: var(--tone-050);
+68	
+69	  --color-paper: var(--paper);
+70	  --color-paper-subtle: var(--paper-subtle);
+71	  --color-stage: var(--stage);
+72	  --color-well: var(--well);
+73	  --color-ink: var(--ink);
+74	  --color-ink-secondary: var(--ink-secondary);
+75	  --color-ink-muted: var(--ink-muted);
+76	  --color-hairline: var(--hairline);
+77	  --color-hairline-strong: var(--hairline-strong);
+78	  --color-jade: var(--jade);
+79	  --color-jade-muted: var(--jade-muted);
+80	  --color-jade-soft: var(--jade-soft);
+81	  --color-fault: var(--fault);
+82	  --color-fault-soft: var(--fault-soft);
+83	
+84	  --font-serif: "Newsreader", "Shippori Mincho", serif;
+85	  --font-display: "Newsreader", "Shippori Mincho", serif;
+86	  --font-sans: "LINE Seed JP", -apple-system, BlinkMacSystemFont, sans-serif;
+87	  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+88	
+89	  --radius-none: 0px;
+90	  --radius-xs: 2px;
+91	
+92	  --shadow-plate: 0 1px 0 0 var(--hairline);
+93	}
+94	

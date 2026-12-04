@@ -1,0 +1,81 @@
+{
+  "surface": "paper",
+  "opticalOn": true,
+  "painPoints": [
+    "「ちょっと待って、その文字組み大丈夫？」のような広告・煽り調が静謐さと合わない",
+    "例文が機能テスト用の造語（「美しいTypographyとOfficialな組版」等）に見えて冷める",
+    "本文が「組版エンジンの自己PR文」になっていて、組版を味わう読書体験になっていない",
+    "縦組みの「第38回AI会議」等が事務的で、文庫や雑誌の色気がない",
+    "明朝体の見出しにサンセリフ（Inter）を混ぜていて、和欧の書体格調が噛み合っていない",
+    "ファーストビューのベタ青やスライダー群が「管理画面・ツール感」を出していて余白が足りない",
+    "「静謐さ」と「ハッとする演出（リッチさ）」の両立がまだ中途半端"
+  ],
+  "painNote": "",
+  "worldMode": "anthology",
+  "worlds": {
+    "A": {
+      "vote": "no",
+      "starred": {
+        "display": false,
+        "kana": false,
+        "prose": false,
+        "vertical": false
+      },
+      "display": "北窓のSoft Lightと、打ち放しの陰翳",
+      "kana": "ひかりが落ちる、ほんの一瞬の「間」を掬う。",
+      "note": "もう少し実用的な文章の方がいいような気がするな。全体的に、実際に利用者としてありそうなシーンが想像できるような例文の方がいいと思うんだよな。"
+    },
+    "B": {
+      "vote": "no",
+      "starred": {
+        "display": false,
+        "kana": false,
+        "prose": false,
+        "vertical": false
+      },
+      "display": "金属活字の余韻と Modern Typeface の骨格",
+      "kana": "きゅっと締まる黒み、すっと抜ける白い風。",
+      "note": "ちょっと書体関係に寄りすぎてる。"
+    },
+    "C": {
+      "vote": "no",
+      "starred": {
+        "display": false,
+        "kana": false,
+        "prose": false,
+        "vertical": false
+      },
+      "display": "深夜のFMと、Lo-Fiな街のざわめき",
+      "kana": "ちょっと遠回りして、夜のレコード屋へ寄った。",
+      "note": "正直、カルチャーショックがあるのはね、嫌いじゃないんだけれど、純粋にね、深夜のFMとローファイな街のざわめきってやつとかね。  どうも文字組みとして綺麗だと思えない。それと、縦組みも、どの文例もそうなんだけど、短すぎて、縦組みの意味あるのかなってぐらいのしょうもない事例だなって思いました。あと、箱組み本文も短すぎるよ。"
+    },
+    "D": {
+      "vote": "",
+      "starred": {
+        "display": false,
+        "kana": false,
+        "prose": false,
+        "vertical": false
+      },
+      "display": "思考の速度に追随する Fluid Interface の条件",
+      "kana": "引っかかりのない道具は、使い手の意識から消える。",
+      "note": "一つの世界観に統一する必要は全くない。"
+    }
+  },
+  "fontPairPrimary": "shippori-newsreader",
+  "pairTestText": "LINESEEDとか使ったらどうかなって思うんだけど、ぶっちゃけどうですか？そのへんはどう思いますか？",
+  "baseDirection": "",
+  "accentColor": "",
+  "accentCustom": "JADE（翡翠）あとは無彩色系が好き。特にグレーは何色合っても良い。黒よりとか白よりとか。",
+  "heroConcept": "scroll-narrative",
+  "uiDensity": "stoic",
+  "iaPriority": {
+    "heading-optical": "hero",
+    "wao-calibration": "hero",
+    "hakogumi": "hero",
+    "vertical": "hero",
+    "architecture": "compact"
+  },
+  "finalNotes": "そうだな、難しいな。映画的な世界観がいいなと思うけど、まあMVとかね。そういうデザインの話ね。まあ、それをどう活かすかは難しいかもしれないけど、まあ例えばミシェル・ゴンドリーとかね、あとまあスパイク・ジョーンズとか、そうだな。ガスヴァンサントとかね。この辺りから何か導き出せたりするかな。",
+  "savedAt": "2026-12-04T16:42:38.701Z"
+}
