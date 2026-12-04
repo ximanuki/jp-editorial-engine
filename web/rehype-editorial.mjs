@@ -64,7 +64,7 @@ function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true }
   for (const p of parts) {
     if (!p) continue;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
+    if (direction === "vertical" && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2})$/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: p }] });
     } else if (/[a-z]/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
@@ -118,17 +118,29 @@ function buildOpticalFragmentHast(rawText, tag, options) {
       return { type: "element", tagName: "wbr", properties: {}, children: [] };
     }
     if (r.type === "tcy") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-tcy"], "data-ed-u": "" }, children: [{ type: "text", value: r.text }] };
+      const props = { className: ["ed-tcy"], "data-ed-u": "" };
+      if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
     }
     if (r.type === "latin") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-latin"], "data-ed-u": "" }, children: [{ type: "text", value: r.text }] };
+      const cls = r.pureLatin ? ["ed-latin", "ed-latin-pure"] : ["ed-latin"];
+      const props = { className: cls, "data-ed-u": "" };
+      if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
+    }
+    if (r.type === "caps_phrase") {
+      const props = { className: ["ed-caps-phrase"], "data-ed-u": "" };
+      if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
     }
     if (r.type === "caps") {
+      const propsOpt = { className: ["ed-caps-optical"], "data-ed-u": "" };
+      if (r.trackingEm) propsOpt.style = `--ed-wao-right:${r.trackingEm}em`;
       if (r.fallbackCaps) {
         return {
           type: "element",
           tagName: "span",
-          properties: { className: ["ed-caps-optical"], "data-ed-u": "" },
+          properties: propsOpt,
           children: r.fallbackCaps.map((c) =>
             c.trackingEm !== 0
               ? {
@@ -141,7 +153,9 @@ function buildOpticalFragmentHast(rawText, tag, options) {
           ),
         };
       }
-      return { type: "element", tagName: "span", properties: { className: ["ed-caps"], "data-ed-u": "" }, children: [{ type: "text", value: r.text }] };
+      const propsCaps = { className: ["ed-caps"], "data-ed-u": "" };
+      if (r.trackingEm) propsCaps.style = `--ed-wao-right:${r.trackingEm}em`;
+      return { type: "element", tagName: "span", properties: propsCaps, children: [{ type: "text", value: r.text }] };
     }
     return r.trackingEm !== 0
       ? {

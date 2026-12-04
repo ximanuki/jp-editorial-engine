@@ -20,6 +20,7 @@ export {
   hasNativeLatinGposKern,
   solveOpticalKerning,
   solveCanvasOpticalKerning,
+  solveVerticalCanvasOpticalKerning,
   measureCanvasOpticalKerning,
   hydrateOpticalElements,
   fitProseParagraphs,
@@ -425,7 +426,8 @@ function escapeHtml(s) {
 
 // Wrap inline ALL CAPS (2+ uppercase letters, no lowercase) and mixed/lowercase Latin words + trailing version numbers
 // (`Next.js 15`, `GPT-4o`, `UTF-8`, `v2.0.0`, preserving internal `\u2060` Word Joiners intact!).
-const WAO_TOKEN_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_TOKEN_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
+const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
 export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal" } = {}) {
   // Split out HTML entities (&amp;, &#123;, etc.) first so entity names are never wrapped!
@@ -435,14 +437,20 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
       if (chunk.startsWith("&") && chunk.endsWith(";")) return chunk;
       return chunk.replace(WAO_TOKEN_RE, (m) => {
         const clean = m.replace(/\u2060/g, "");
-        if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
+        if (direction === "vertical" && VERTICAL_TCY_RE.test(clean)) {
           return `<span class="ed-tcy">${m}</span>`;
+        }
+        if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
+          return m;
         }
         if (/[a-z]/.test(clean)) {
           return `<span class="ed-latin">${m}</span>`;
         }
         if ((clean.match(/[A-Z]/g) || []).length >= 2) {
           return `<span class="ed-caps">${m}</span>`;
+        }
+        if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
+          return `<span class="ed-latin">${m}</span>`;
         }
         return m;
       });
@@ -505,9 +513,21 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
   const runs = groupOpticalRuns(nodes, wbrIndices, { direction });
   const pieces = runs.map((r) => {
     if (r.type === "wbr") return "<wbr>";
-    if (r.type === "tcy") return `<span class="ed-tcy" data-ed-u>${escapeHtml(r.text)}</span>`;
-    if (r.type === "latin") return `<span class="ed-latin" data-ed-u>${escapeHtml(r.text)}</span>`;
+    if (r.type === "tcy") {
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      return `<span class="ed-tcy" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
+    }
+    if (r.type === "latin") {
+      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : "ed-latin";
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      return `<span class="${cls}" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
+    }
+    if (r.type === "caps_phrase") {
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
+      return `<span class="ed-caps-phrase" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
+    }
     if (r.type === "caps") {
+      const st = r.trackingEm ? ` style="--ed-wao-right:${r.trackingEm}em"` : "";
       if (r.fallbackCaps) {
         const inner = r.fallbackCaps
           .map((c) =>
@@ -516,9 +536,9 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
               : escapeHtml(c.char)
           )
           .join("");
-        return `<span class="ed-caps-optical" data-ed-u>${inner}</span>`;
+        return `<span class="ed-caps-optical" data-ed-u${st}>${inner}</span>`;
       }
-      return `<span class="ed-caps" data-ed-u>${escapeHtml(r.text)}</span>`;
+      return `<span class="ed-caps" data-ed-u${st}>${escapeHtml(r.text)}</span>`;
     }
     const esc = escapeHtml(r.char);
     return r.trackingEm !== 0

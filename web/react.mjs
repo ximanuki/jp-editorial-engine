@@ -16,7 +16,7 @@ import {
   splitGraphemes,
 } from "./optical-kerning.mjs";
 
-const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_SPLIT_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
 
 function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true) {
   if (!waoIsolate) return seg;
@@ -25,14 +25,20 @@ function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = 
   return parts.map((p, idx) => {
     if (!p) return null;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && /^[A-Z0-9]{2,3}$/.test(clean)) {
+    if (direction === "vertical" && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/.test(clean)) {
       return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, p);
+    }
+    if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
+      return p;
     }
     if (/[a-z]/.test(clean)) {
       return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, p);
     }
     if ((clean.match(/[A-Z]/g) || []).length >= 2) {
       return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, p);
+    }
+    if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
+      return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, p);
     }
     return p;
   });
@@ -121,13 +127,25 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
   return runs.map((r, idx) => {
     if (r.type === "wbr") return createElement("wbr", { key: `owbr-${idx}` });
-    if (r.type === "tcy") return createElement("span", { key: `otcy-${idx}`, className: "ed-tcy", "data-ed-u": "" }, r.text);
-    if (r.type === "latin") return createElement("span", { key: `olat-${idx}`, className: "ed-latin", "data-ed-u": "" }, r.text);
+    if (r.type === "tcy") {
+      const st = r.trackingEm ? { "--ed-wao-right": `${r.trackingEm}em` } : undefined;
+      return createElement("span", { key: `otcy-${idx}`, className: "ed-tcy", "data-ed-u": "", style: st }, r.text);
+    }
+    if (r.type === "latin") {
+      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : "ed-latin";
+      const st = r.trackingEm ? { "--ed-wao-right": `${r.trackingEm}em` } : undefined;
+      return createElement("span", { key: `olat-${idx}`, className: cls, "data-ed-u": "", style: st }, r.text);
+    }
+    if (r.type === "caps_phrase") {
+      const st = r.trackingEm ? { "--ed-wao-right": `${r.trackingEm}em` } : undefined;
+      return createElement("span", { key: `ocp-${idx}`, className: "ed-caps-phrase", "data-ed-u": "", style: st }, r.text);
+    }
     if (r.type === "caps") {
+      const st = r.trackingEm ? { "--ed-wao-right": `${r.trackingEm}em` } : undefined;
       if (r.fallbackCaps) {
         return createElement(
           "span",
-          { key: `ocaps-${idx}`, className: "ed-caps-optical", "data-ed-u": "" },
+          { key: `ocaps-${idx}`, className: "ed-caps-optical", "data-ed-u": "", style: st },
           r.fallbackCaps.map((c, cIdx) =>
             c.trackingEm !== 0
               ? createElement("span", { key: `oc-${idx}-${cIdx}`, style: { letterSpacing: `${c.trackingEm}em` } }, c.char)
@@ -135,7 +153,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
           )
         );
       }
-      return createElement("span", { key: `ocaps-${idx}`, className: "ed-caps", "data-ed-u": "" }, r.text);
+      return createElement("span", { key: `ocaps-${idx}`, className: "ed-caps", "data-ed-u": "", style: st }, r.text);
     }
     return r.trackingEm !== 0
       ? createElement("span", { key: `och-${idx}`, "data-ed-u": "", style: { letterSpacing: `${r.trackingEm}em` } }, r.char)

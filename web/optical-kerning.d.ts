@@ -10,7 +10,9 @@ export interface OpticalKerningOptions {
   fontFamily?: string;
   latinFontFamily?: string;
   latinScale?: number;
+  capsScale?: number;
   paltActive?: boolean;
+  vpalActive?: boolean;
   preferCanvas?: boolean;
 }
 
@@ -24,9 +26,10 @@ export interface GlyphKerningNode {
 
 export type OpticalRun =
   | { type: "wbr" }
-  | { type: "tcy"; text: string }
-  | { type: "latin"; text: string }
-  | { type: "caps"; text: string; fallbackCaps?: Array<{ char: string; trackingEm: number }> | null }
+  | { type: "tcy"; text: string; trackingEm?: number }
+  | { type: "latin"; text: string; pureLatin?: boolean; trackingEm?: number }
+  | { type: "caps_phrase"; text: string; pureLatin?: boolean; trackingEm?: number }
+  | { type: "caps"; text: string; fallbackCaps?: Array<{ char: string; trackingEm: number }> | null; trackingEm?: number }
   | { type: "char"; char: string; kind: string; trackingEm: number };
 
 export declare function isCursiveFontFamily(fontFamily?: string): boolean;
@@ -49,6 +52,11 @@ export declare function computeContextualTrackingOffset(
 export declare function hasNativeLatinGposKern(fontFamily?: string, fontWeight?: number): boolean;
 
 export declare function solveCanvasOpticalKerning(
+  text: string,
+  options?: OpticalKerningOptions
+): GlyphKerningNode[];
+
+export declare function solveVerticalCanvasOpticalKerning(
   text: string,
   options?: OpticalKerningOptions
 ): GlyphKerningNode[];

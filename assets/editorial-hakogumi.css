@@ -224,6 +224,7 @@ pre code {
 
 .ed-optical {
     letter-spacing: 0em;
+    text-autospace: no-autospace;
 }
 
 .ed-sr-only {
@@ -245,10 +246,33 @@ pre code {
     vertical-align: var(--ed-latin-shift, 0em);
     letter-spacing: var(--ed-latin-tracking, 0em) !important;
     word-spacing: var(--ed-latin-word-space, 0em);
+    margin-inline-end: var(--ed-wao-right, 0em);
     font-kerning: normal;
     font-optical-sizing: auto;
     font-variant-ligatures: common-ligatures contextual;
     font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.ed-latin-pure {
+    font-size: 1em !important;
+    vertical-align: 0em !important;
+    letter-spacing: 0em !important;
+    word-spacing: normal !important;
+    margin-inline-end: 0em !important;
+    font-kerning: normal;
+    font-optical-sizing: auto;
+    font-variant-ligatures: common-ligatures contextual;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.ed-caps-phrase {
+    font-size: 1em;
+    letter-spacing: 0.045em !important;
+    word-spacing: 0.09em !important;
+    margin-inline-end: var(--ed-wao-right, 0em);
+    font-kerning: normal;
+    font-optical-sizing: auto;
+    font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
 h1 .ed-latin,
@@ -256,15 +280,18 @@ h2 .ed-latin,
 h3 .ed-latin,
 h1 .ed-caps,
 h2 .ed-caps,
-h3 .ed-caps {
+h3 .ed-caps,
+h1 .ed-caps-phrase,
+h2 .ed-caps-phrase,
+h3 .ed-caps-phrase {
     font-family: "Adobe Garamond Pro", "Georgia", "A P-OTF A1 Mincho StdN", serif;
 }
 
 .ed-caps {
     font-size: calc(1em * var(--ed-caps-scale, 0.96));
     vertical-align: var(--ed-latin-shift, 0em);
-    letter-spacing: var(--ed-caps-tracking, 0.055em) !important;
-    margin-right: calc(-1 * var(--ed-caps-tracking, 0.055em));
+    letter-spacing: var(--ed-caps-tracking, 0.045em) !important;
+    margin-inline-end: calc(var(--ed-wao-right, 0em) - var(--ed-caps-tracking, 0.045em));
     font-kerning: normal;
     font-optical-sizing: auto;
     font-feature-settings: "kern" 1, "cpsp" 1;
@@ -274,6 +301,7 @@ h3 .ed-caps {
     font-size: calc(1em * var(--ed-caps-scale, 0.96));
     vertical-align: var(--ed-latin-shift, 0em);
     letter-spacing: 0em;
+    margin-inline-end: var(--ed-wao-right, 0em);
     font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
@@ -281,13 +309,48 @@ h3 .ed-caps {
     writing-mode: vertical-rl;
     text-orientation: mixed;
     font-feature-settings: "vert" 1, "vkna" 1;
-    text-align: left !important;
+    text-spacing-trim: trim-start;
+    text-autospace: no-autospace;
+}
+
+.ed-vertical.ed-heading,
+.ed-vertical h1,
+.ed-vertical h2,
+.ed-vertical h3 {
+    font-feature-settings: "vert" 1, "vkna" 1, "kern" 1, "liga" 1;
+    text-align: start;
+    text-autospace: no-autospace;
+}
+
+.ed-vertical.ed-prose,
+.ed-vertical p,
+.ed-vertical li,
+.ed-vertical blockquote {
+    font-feature-settings: "vert" 1, "vkna" 1;
+    text-align: justify;
+    text-justify: inter-ideograph;
+    text-autospace: no-autospace;
+}
+
+.ed-vertical .ed-latin,
+.ed-vertical .ed-caps,
+.ed-vertical .ed-caps-phrase,
+.ed-vertical .ed-caps-optical {
+    vertical-align: baseline;
+}
+
+.ed-vertical.ed-prose .ed-latin,
+.ed-vertical p .ed-latin,
+.ed-vertical.ed-prose .ed-caps,
+.ed-vertical p .ed-caps {
+    margin-inline: 0.12em;
 }
 
 .ed-tcy {
     text-combine-upright: all;
     -webkit-text-combine: horizontal;
     letter-spacing: 0em !important;
+    margin-inline-end: var(--ed-wao-right, 0em);
 }
 
 /* 7. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)

@@ -65,13 +65,16 @@ function stripPunct(s) {
   );
 }
 
-function estimateNaturalEm(visStr) {
+function estimateNaturalEm(visStr, isVertical = false) {
+  const s = isVertical
+    ? visStr.replace(/(?<![0-9.])[0-9]{1,2}(?![0-9.])|(?<![A-Za-z])[A-Z]{2}(?![A-Za-z])|[!?！？]{2}|[%％]/g, "漢")
+    : visStr;
   let em = 0;
-  for (const ch of visStr) {
+  for (const ch of s) {
     const cp = ch.codePointAt(0) || 0;
     if (cp < 128) em += 0.52;
-    else if ("「」（）【】『』〔〕〈〉《》・：；".includes(ch)) em += 0.68;
-    else if ("、。．，".includes(ch)) em += 0.92;
+    else if (!isVertical && "「」（）【】『』〔〕〈〉《》・：；".includes(ch)) em += 0.68;
+    else if (!isVertical && "、。．，".includes(ch)) em += 0.92;
     else em += 1.0;
   }
   return em;
@@ -172,6 +175,9 @@ const DOM_EXTRACT_SCRIPT = `
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
+  if (document.querySelector("script[type='module']")) {
+    await new Promise((r) => setTimeout(r, 80));
+  }
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
   const selectors = "p, li, td, blockquote, dd, figcaption, h1, h2, h3, h4";
@@ -185,10 +191,10 @@ const DOM_EXTRACT_SCRIPT = `
 
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
-    if (cs.writingMode && cs.writingMode.startsWith("vertical")) continue;
+    const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
 
     const box = el.getBoundingClientRect();
-    if (box.width < 100 || box.height < 8) continue;
+    if (isVertical ? (box.height < 100 || box.width < 8) : (box.width < 100 || box.height < 8)) continue;
 
     // Collect text nodes excluding .ed-sr-only / .sr-only, nested <pre>/<svg>/<ul>/<ol>
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -206,11 +212,18 @@ const DOM_EXTRACT_SCRIPT = `
 
     const gSeg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
     const charRects = [];
+    const missingTcy = [];
     const range = document.createRange();
     let tNode;
     while ((tNode = walker.nextNode())) {
-      const inCode = Boolean(tNode.parentElement && tNode.parentElement.closest("code"));
+      const pEl = tNode.parentElement;
+      const inCode = Boolean(pEl && pEl.closest("code"));
+      const inTcy = Boolean(pEl && (pEl.closest(".ed-tcy") || getComputedStyle(pEl).textCombineUpright === "all"));
       const str = tNode.nodeValue || "";
+      if (isVertical && !inCode && !inTcy) {
+        const m = str.match(/(?:^|[^A-Za-z0-9.])([0-9]{1,2}|[A-Z]{2})(?![A-Za-z0-9.])/);
+        if (m) missingTcy.push(m[1]);
+      }
       const graphemes = gSeg ? Array.from(gSeg.segment(str), (s) => s.segment) : Array.from(str);
       let u16 = 0;
       for (const ch of graphemes) {
@@ -221,8 +234,8 @@ const DOM_EXTRACT_SCRIPT = `
           const rects = range.getClientRects();
           if (rects.length) {
             const r = rects[rects.length - 1];
-            if (!(r.width === 0 && /\\s/.test(ch))) {
-              charRects.push({ ch, inCode, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height });
+            if (!((isVertical ? r.height : r.width) === 0 && /\\s/.test(ch))) {
+              charRects.push({ ch, inCode, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height });
             }
           }
         }
@@ -234,10 +247,21 @@ const DOM_EXTRACT_SCRIPT = `
     const fullText = charRects.map((c) => c.ch).join("");
     if (!/[\\u3040-\\u30ff\\u4e00-\\u9fff]/.test(fullText)) continue;
 
+    const fsEst = parseFloat(cs.fontSize) || 16;
     const lines = [];
     for (const c of charRects) {
       const prev = lines[lines.length - 1];
-      if (!prev || Math.abs(c.top - prev.top) > Math.max(4, prev.height * 0.45)) {
+      if (isVertical) {
+        const cx = (c.left + c.right) * 0.5;
+        if (!prev || Math.abs(cx - prev.cx) > fsEst * 0.85) {
+          lines.push({ text: c.ch, hasCode: c.inCode, left: c.top, right: c.bottom, top: cx, cx });
+        } else {
+          prev.text += c.ch;
+          prev.hasCode = prev.hasCode || c.inCode;
+          prev.left = Math.min(prev.left, c.top);
+          prev.right = Math.max(prev.right, c.bottom);
+        }
+      } else if (!prev || Math.abs(c.top - prev.top) > Math.max(4, prev.height * 0.45)) {
         lines.push({ text: c.ch, hasCode: c.inCode, left: c.left, right: c.right, top: c.top, height: c.height });
       } else {
         prev.text += c.ch;
@@ -247,16 +271,18 @@ const DOM_EXTRACT_SCRIPT = `
       }
     }
 
-    if (lines.length >= 2) {
-      const padL = parseFloat(cs.paddingLeft) || 0;
-      const padR = parseFloat(cs.paddingRight) || 0;
+    if (lines.length >= 2 || (isVertical && missingTcy.length > 0)) {
+      const padStart = parseFloat(isVertical ? cs.paddingTop : cs.paddingLeft) || 0;
+      const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
       const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
       results.push({
         tag: el.tagName.toLowerCase(),
+        isVertical,
+        missingTcy,
         textAlign: cs.textAlign,
         fontSize: parseFloat(cs.fontSize) || 16,
         letterSpacingPx: lsPx,
-        contentWidth: box.width - padL - padR,
+        contentWidth: (isVertical ? box.height : box.width) - padStart - padEnd,
         lines: lines.map((l) => ({
           text: l.text.trim(),
           hasCode: l.hasCode,
@@ -376,6 +402,14 @@ async function main() {
 
       for (const blk of blocks) {
         const isHeading = /^h[1-6]$/.test(blk.tag);
+        if (blk.isVertical && blk.missingTcy && blk.missingTcy.length > 0) {
+          vpIssues.push({
+            type: "MISSING_TCY",
+            tag: blk.tag,
+            y: blk.lines[0] ? blk.lines[0].top : 0,
+            context: `縦組みで 1〜2桁数字/2文字略語が横倒し: ${Array.from(new Set(blk.missingTcy)).join(", ")}`,
+          });
+        }
         const lines = blk.lines.map((l) => ({ ...l, vis: cleanVisible(l.text) })).filter((l) => l.vis.length > 0);
         if (lines.length < 2) continue;
 
@@ -436,12 +470,14 @@ async function main() {
         const isJustified = blk.textAlign === "justify";
         if (isJustified && !isHeading) {
           const colRight = Math.max(...lines.map((l) => l.right));
+          const capEm = Math.max(12, blk.contentWidth / blk.fontSize);
+          const stretchLimit = Math.max(0.19, 5.2 / capEm);
           for (let i = 0; i < lines.length - 1; i++) {
             const ln = lines[i];
             if (ln.vis.length >= 10) {
-              const natPx = estimateNaturalEm(ln.vis) * blk.fontSize + ln.vis.length * (blk.letterSpacingPx || 0);
+              const natPx = estimateNaturalEm(ln.vis, Boolean(blk.isVertical)) * blk.fontSize + ln.vis.length * (blk.letterSpacingPx || 0);
               const extraPerCharEm = (ln.width - natPx) / Math.max(1, ln.vis.length - 1) / blk.fontSize;
-              if (extraPerCharEm > 0.19) {
+              if (extraPerCharEm > stretchLimit) {
                 vpIssues.push({
                   type: "STRETCH",
                   tag: blk.tag,

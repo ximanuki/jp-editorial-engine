@@ -22,6 +22,7 @@ export {
   hasNativeLatinGposKern,
   solveOpticalKerning,
   solveCanvasOpticalKerning,
+  solveVerticalCanvasOpticalKerning,
   measureCanvasOpticalKerning,
   hydrateOpticalElements,
   fitProseParagraphs,

@@ -151,6 +151,7 @@ body {
 }
 .specimen-v3 .ed-latin,
 .specimen-v3 .ed-caps,
+.specimen-v3 .ed-caps-phrase,
 .specimen-v3 .ed-caps-optical {
   font-family: "${opts.en}", "${opts.jp}", serif;
 }
@@ -289,6 +290,41 @@ const BROWSER_AUDIT_SOURCE = `
       lsb: raw.lFull,
       rsb: raw.adv - raw.rFull,
     };
+  }
+
+  function pairwiseHtlsChannelEm(rawA, rawB, zTop, zBot, depthRatio, stepEm) {
+    if (!rawA || !rawB || rawA.empty || rawB.empty) return 0.20;
+    const z0 = Math.max(0, Math.min(CH - 1, zTop));
+    const z1 = Math.max(z0, Math.min(CH - 1, zBot));
+    let rExtA = -1e6, lExtB = 1e6;
+    for (let y = z0; y <= z1; y++) {
+      if (rawA.fullR[y] > rExtA) rExtA = rawA.fullR[y];
+      if (rawB.fullL[y] < lExtB) lExtB = rawB.fullL[y];
+    }
+    if (rExtA < -1e5) rExtA = rawA.rFull;
+    if (lExtB > 1e5) lExtB = rawB.lFull;
+    const depth = Math.max(0.25, (z1 - z0) / S) * depthRatio;
+    const n = z1 - z0 + 1;
+    const mRA = new Float32Array(n);
+    const mLB = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      mRA[i] = Math.max(rawA.fullR[z0 + i], rExtA - depth);
+      mLB[i] = Math.min(rawB.fullL[z0 + i], lExtB + depth);
+    }
+    const diag = 1 / S;
+    for (let i = 0; i < n - 1; i++) {
+      if (mRA[i + 1] - mRA[i] < -diag) mRA[i + 1] = mRA[i] - diag;
+      if (mLB[i + 1] - mLB[i] > diag) mLB[i + 1] = mLB[i] + diag;
+    }
+    for (let i = n - 2; i >= 0; i--) {
+      if (mRA[i] - mRA[i + 1] < -diag) mRA[i] = mRA[i + 1] - diag;
+      if (mLB[i] - mLB[i + 1] > diag) mLB[i] = mLB[i + 1] + diag;
+    }
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      sum += Math.max(0.02, (stepEm + mLB[i]) - mRA[i]);
+    }
+    return sum / n;
   }
 
   function classifyCjkOrLat(ch) {
@@ -432,8 +468,11 @@ const BROWSER_AUDIT_SOURCE = `
           }
         }
 
-        if (isAllCaps) {
-          // Straight-stemmed uppercase pairs (HI, IG, GH, ME, NE, IL, UI, UL) need >= 0.025em breathing
+        // Only enforce +0.025em uppercase stem opening on standalone ALL-CAPS headings or CJK-embedded acronyms
+        // (In mixed-case English sentences like "WAVE HIGH LT Official Typography", uniform 0em Illustrator Metrics
+        // keeps word-spaces and cap rhythm cohesive across all words!)
+        const lineHasAnyLower = lineItems.some((x) => x.kind === "latin_lower");
+        if (isAllCaps && (!lineHasAnyLower || hasCjk)) {
           const straightCaps = "BDEFHIKLMNPRU";
           for (let k = idx; k < j - 1; k++) {
             const a = lineItems[k], b = lineItems[k + 1];
@@ -495,9 +534,10 @@ const BROWSER_AUDIT_SOURCE = `
         const refH = rasterGlyph("H", latFontCss, wordSlice[0].feat);
         const zLatTop = refX.yMin + 2;
         const zLatBot = refX.yMax - 2;
-        const mRefN = htlsMargins(refN, zLatTop, zLatBot, 0.15);
-        const mRefH = htlsMargins(refH, refH.yMin + 2, refH.yMax - 2, 0.15);
-        const latTarget = (!hasLower ? (mRefH.effTrail + mRefH.effLead + 0.055) : (mRefN.effTrail + mRefN.effLead));
+        const zCapTop = refH.yMin + 2;
+        const zCapBot = refH.yMax - 2;
+        const refNCh = pairwiseHtlsChannelEm(refN, refN, zLatTop, zLatBot, 0.15, refN.adv);
+        const refHCh = pairwiseHtlsChannelEm(refH, refH, zCapTop, zCapBot, 0.15, refH.adv + (isAllCaps && (!lineHasAnyLower || hasCjk) ? 0.045 : 0));
         for (let u = 0; u < latUnits.length - 1; u++) {
           const a = latUnits[u], b = latUnits[u + 1];
           if (a.ch === "." || b.ch === "." || a.ch === "-" || b.ch === "-") continue;
@@ -506,12 +546,22 @@ const BROWSER_AUDIT_SOURCE = `
           const aIsCap = /^[A-Z]$/.test(a.ch);
           const bIsCap = /^[A-Z]$/.test(b.ch);
           const useCapZone = aIsCap && bIsCap;
-          const mA = htlsMargins(rA, useCapZone ? refH.yMin + 2 : zLatTop, useCapZone ? refH.yMax - 2 : zLatBot, 0.15);
-          const mB = htlsMargins(rB, useCapZone ? refH.yMin + 2 : zLatTop, useCapZone ? refH.yMax - 2 : zLatBot, 0.15);
           const stepLatEm = (b.left - a.left) / a.fs;
-          const extraLatEm = stepLatEm - rA.adv;
-          const wLat = Math.max(0.06, mA.effTrail + mB.effLead + extraLatEm);
+          const wLat = pairwiseHtlsChannelEm(rA, rB, useCapZone ? zCapTop : zLatTop, useCapZone ? zCapBot : zLatBot, 0.15, stepLatEm);
+          const latTarget = useCapZone ? refHCh : refNCh;
           pairGaps.push({ idx: idx + u, pair: a.ch + b.ch, w: (wLat / Math.max(0.08, latTarget)) * 0.22, target: 0.22, kind: "latin" });
+        }
+        // Check Ch 1-3 WORD_SPACE_FUSION: if an ALL-CAPS word is followed by an inter-word space and another word,
+        // the space width must remain clearly wider (>= 1.55x) than the tracked cap-to-cap advance gap!
+        if (isAllCaps && j + 1 < lineItems.length && lineItems[j].kind === "space" && lineItems[j + 1].kind.startsWith("latin")) {
+          const spW = lineItems[j].right - lineItems[j].left;
+          const prevLetterGap = wordSlice.length >= 2
+            ? Math.max(2, (wordSlice[wordSlice.length - 1].left - wordSlice[wordSlice.length - 2].left) - wordSlice[wordSlice.length - 2].width * 0.65)
+            : 0;
+          if (spW < wordSlice[0].fs * 0.19 || (wordSlice[0].lsEm > 0.03 && spW < prevLetterGap * 1.45)) {
+            issues.push({ type: "WORD_SPACE_FUSION", pair: wordStr + " ", detail: "wordSpace=" + (spW / wordSlice[0].fs).toFixed(3) + "em fused into tracked ALL CAPS" });
+            issueIndices.add(j - 1);
+          }
         }
         idx = j;
         continue;
@@ -745,7 +795,8 @@ body { margin:0; padding:34px 44px; width:1360px; background:#FFFFFF; color:#181
 .metrics { display:flex; justify-content:space-between; font-size:11.5px; color:#52525B; border-top:1px dashed #E4E4E7; padding-top:8px; margin-top:6px; }
 .raw-line { font-family:"${opts.en}","${opts.jp}",serif; font-size:${opts.size}px; font-weight:${opts.weight}; letter-spacing:${/[\u3040-\u30ff\u4e00-\u9fff]/.test(rawRes.text) ? "0.04em" : "0em"}; font-kerning:none; font-feature-settings:"kern" 0,"palt" 0; white-space:nowrap !important; text-wrap:nowrap !important; }
 .v3-line { font-family:"${opts.jp}",serif; font-size:${opts.size}px; font-weight:${opts.weight}; white-space:nowrap !important; text-wrap:nowrap !important; }
-.v3-line .ed-latin, .v3-line .ed-caps, .v3-line .ed-caps-optical { font-family:"${opts.en}","${opts.jp}",serif; }
+.v3-line wbr { display:none; }
+.v3-line .ed-latin, .v3-line .ed-caps, .v3-line .ed-caps-phrase, .v3-line .ed-caps-optical { font-family:"${opts.en}","${opts.jp}",serif; }
 </style></head><body>
 <div class="hdr">
   <div>
