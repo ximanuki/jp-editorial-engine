@@ -603,18 +603,20 @@ const BROWSER_AUDIT_SOURCE = `
       const w = dA.m.effTrail + dB.m.effLead + extraShiftEm - interlock * 0.35;
 
       let tgt = refCh + ctxDark;
-      if (a.kind === "small_kana" || b.kind === "small_kana" || a.kind === "chouon" || b.kind === "chouon") {
-        tgt = refCh * 1.16 + ctxDark;
+      if (a.ch === "・" || b.ch === "・") {
+        tgt = refCh * 1.82 + ctxDark;
+      } else if (a.kind === "small_kana" || b.kind === "small_kana" || a.kind === "chouon" || b.kind === "chouon") {
+        tgt = refCh * 1.24 + ctxDark;
       } else if (a.kind !== "kanji" || b.kind !== "kanji") {
         const meanCnt = 0.5 * (dA.raw.internalCounter + dB.raw.internalCounter);
-        tgt = Math.max(refCh * 1.38, Math.min(refCh * 1.62, meanCnt * 0.9)) + ctxDark;
+        tgt = Math.max(refCh * 1.46, Math.min(refCh * 1.68, meanCnt * 0.94)) + ctxDark;
       }
 
       // Check COUNTER_FUSION (stroke collision, Gestalt counter inversion, or narrow-kana-to-wide-kanji wall crush, scaled to refCh)
       const isSmallPair = a.kind === "small_kana" || b.kind === "small_kana" || a.kind === "chouon" || b.kind === "chouon";
       const narrowA = !isSmallPair && dA.raw.bodySpan > 0 && dA.raw.bodySpan < 0.78;
       const narrowB = !isSmallPair && dB.raw.bodySpan > 0 && dB.raw.bodySpan < 0.78;
-      const wallCrush = ((narrowA && dB.raw.bodySpan >= 0.88) || (narrowB && dA.raw.bodySpan >= 0.88)) && bGap < refCh * 0.65;
+      const wallCrush = ((narrowA && dB.raw.bodySpan >= 0.88) || (narrowB && dA.raw.bodySpan >= 0.88)) && bGap < refCh * 0.65 && minCl < refCh * 0.82;
       const twinCrush = narrowA && narrowB && bGap < refCh * 0.70;
       const counterInv = !isSmallPair && (a.kind !== "kanji" && b.kind !== "kanji") && narrowA && narrowB && w < Math.min(dA.raw.internalCounter, dB.raw.internalCounter) * 0.76;
 

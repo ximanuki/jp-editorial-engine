@@ -137,8 +137,8 @@ export function computeContextualTrackingOffset({
   tone = "neutral",
 } = {}) {
   let sizeOff = 0;
-  if (fontSizePx > 20) {
-    sizeOff = -Math.min(0.018, Math.log2(fontSizePx / 20) * 0.01);
+  if (fontSizePx > 36) {
+    sizeOff = -Math.min(0.01, Math.log2(fontSizePx / 36) * 0.008);
   } else if (fontSizePx < 14) {
     sizeOff = Math.min(0.02, ((14 - fontSizePx) / 6) * 0.02);
   }
@@ -604,7 +604,7 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
     // when `"palt" 1` over-trims `・` down to ~0.29em, or gently trim fullwidth `・` when `palt=0`.
     if ((u1 === "・" && k2 !== "space" && !k2.startsWith("punct_")) || (u2 === "・" && k1 !== "space" && !k1.startsWith("punct_"))) {
       const bGapDot = m1.rsb + m2.lsb;
-      const tgtDot = 0.255 + ctxOff * 0.5;
+      const tgtDot = 0.245 + ctxOff * 0.5;
       lockArr[i] = 1;
       w0Arr[i] = bGapDot;
       targetArr[i] = tgtDot;
@@ -644,16 +644,16 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
 
     // Symmetric Wao boundary (`CJK <-> Latin/Digit`):
     // `.ed-optical` disables browser `text-autospace` (which otherwise breaks asymmetrically across `<wbr>`),
-    // and solves exact left/right boundary ink-gap (`~0.155em` for words/acronyms, `~0.105em` for digits+counters).
+    // and solves exact left/right boundary ink-gap (`~0.180em` JLReq quarter-em feel for words/acronyms, `~0.125em` for digits).
     if (lat1 !== lat2) {
       const bGapWao = m1.rsb + m2.lsb;
       const isDigitBoundary = k1 === "digit" || k2 === "digit";
-      const tgtWao = (isDigitBoundary ? 0.105 : 0.155) + ctxOff * 0.5;
+      const tgtWao = (isDigitBoundary ? 0.125 : 0.18) + ctxOff * 0.5;
       lockArr[i] = 1;
       w0Arr[i] = bGapWao;
       targetArr[i] = tgtWao;
-      floorArr[i] = -0.03;
-      ceilArr[i] = 0.16;
+      floorArr[i] = -0.02;
+      ceilArr[i] = 0.18;
       continue;
     }
 
@@ -665,11 +665,12 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
     w0Arr[i] = w0;
 
     // BubbleKern Zero-Kern Zone (Omagari; W3C JLReq):
-    // Standard full-body Kanji + Kanji pairs preserve the font designer's uniform em-grid rhythm (`0em` + `ctxOff`).
+    // Standard full-body Kanji + Kanji pairs preserve the font designer's uniform em-grid rhythm (`0em` unless `tight` or dark/airy).
     if (k1 === "kanji" && k2 === "kanji" && minCl >= 0.045) {
+      const kkOff = tone === "tight" ? ctxOff * 0.6 : Math.max(0, ctxOff * 0.6);
       lockArr[i] = 1;
-      targetArr[i] = w0 + ctxOff * 0.6;
-      floorArr[i] = Math.min(0, ctxOff * 0.6);
+      targetArr[i] = w0 + kkOff;
+      floorArr[i] = Math.min(0, kkOff);
       ceilArr[i] = Math.max(0, ctxOff * 0.8);
       continue;
     }
@@ -677,36 +678,36 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
     // Target HTLS white channel by structural category & Gestalt internal counter
     let tgt = jpRef.refCh + ctxOff;
     if (k1 === "small_kana" || k2 === "small_kana" || k1 === "chouon" || k2 === "chouon") {
-      // Small kana (`っ,ゃ,ゅ,ょ`) & chouon (`ー`) group closer to host kana without colliding
-      tgt = jpRef.refCh * 1.16 + ctxOff;
+      // Small kana (`っ,ゃ,ゅ,ょ`) & chouon (`ー`) group closer to host kana while keeping calm breathing room
+      tgt = jpRef.refCh * 1.24 + ctxOff;
     } else if (k1 !== "kanji" || k2 !== "kanji") {
-      // Open Kana + Kana or Kana + Kanji: preserve breathing room proportional to internal counter
+      // Open Kana + Kana or Kana + Kanji: preserve airy breathing room proportional to internal counter
       const meanCnt = 0.5 * (m1.internalCounter + m2.internalCounter);
-      tgt = Math.max(jpRef.refCh * 1.38, Math.min(jpRef.refCh * 1.62, meanCnt * 0.9)) + ctxOff;
+      tgt = Math.max(jpRef.refCh * 1.46, Math.min(jpRef.refCh * 1.68, meanCnt * 0.94)) + ctxOff;
     }
     targetArr[i] = tgt;
 
-    // iKern Proximity Subsystem: hard non-collision & anti-crowding floor scaled to font's own `refCh`
-    let minAllowedDelta = Math.max(-0.16, 0.075 - minCl);
+    // iKern Proximity Subsystem: non-collision & anti-crowding floor scaled to font's own `refCh`
+    let minAllowedDelta = Math.max(-0.135, 0.09 - minCl);
     // Prevent full-height narrow open kana (`と`, `し`, `ら`, `い`, NOT half-height `small_kana`) from slamming into walls
     const isSmallPair = k1 === "small_kana" || k2 === "small_kana" || k1 === "chouon" || k2 === "chouon";
     const narrow1 = !isSmallPair && m1.bodySpan > 0 && m1.bodySpan < 0.78;
     const narrow2 = !isSmallPair && m2.bodySpan > 0 && m2.bodySpan < 0.78;
     if ((narrow1 && m2.bodySpan >= 0.88) || (narrow2 && m1.bodySpan >= 0.88) || (narrow1 && narrow2)) {
-      const reqBGap = jpRef.refCh * (u1 === u2 ? 0.84 : 0.76);
+      const reqBGap = jpRef.refCh * (u1 === u2 ? 0.88 : 0.80);
       minAllowedDelta = Math.max(minAllowedDelta, reqBGap - bGap);
     }
     floorArr[i] = Math.min(0.065, minAllowedDelta);
     ceilArr[i] = 0.075;
   }
 
-  // Initial pair deltas
+  // Initial pair deltas (calm 0.66 gain avoids over-squeezing already proportional `palt` kana)
   const delta = new Float64Array(nPairs);
   for (let i = 0; i < nPairs; i++) {
     if (lockArr[i]) {
       delta[i] = Number(Math.max(floorArr[i], Math.min(ceilArr[i], targetArr[i] - w0Arr[i])).toFixed(4));
     } else {
-      const raw = (targetArr[i] - w0Arr[i]) * 0.78;
+      const raw = (targetArr[i] - w0Arr[i]) * 0.66;
       delta[i] = Math.max(floorArr[i], Math.min(ceilArr[i], raw));
     }
   }
@@ -732,7 +733,7 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
       }
       if (weight > 0) {
         const eqDelta = pull / weight;
-        const blended = 0.72 * (targetArr[i] - w0Arr[i]) * 0.82 + 0.28 * eqDelta;
+        const blended = 0.72 * (targetArr[i] - w0Arr[i]) * 0.68 + 0.28 * eqDelta;
         next[i] = Math.max(floorArr[i], Math.min(ceilArr[i], blended));
       }
     }
@@ -937,13 +938,13 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
     const m1 = vMargins[i];
     const m2 = vMargins[i + 1];
 
-    // Symmetric vertical Nakaguro (`・`): ensure clean half-width (`二分`) top & bottom gap (~0.24em)
+    // Symmetric vertical Nakaguro (`・`): gentle balanced top & bottom cushion (~0.285em) without over-pulling neighbors
     if ((u1 === "・" && k2 !== "space" && !k2.startsWith("punct_")) || (u2 === "・" && k1 !== "space" && !k1.startsWith("punct_"))) {
       const bGapDot = m1.bsb + m2.tsb;
       lockArr[i] = 1;
       w0Arr[i] = bGapDot;
-      targetArr[i] = 0.245 + ctxOff * 0.5;
-      floorArr[i] = -0.22;
+      targetArr[i] = 0.285 + ctxOff * 0.5;
+      floorArr[i] = -0.15;
       ceilArr[i] = 0.15;
       continue;
     }
@@ -957,13 +958,13 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
       continue;
     }
 
-    // Sideways Latin/multi-digit boundary in vertical column: symmetric top & bottom Wao cushion (~0.145em)
+    // Sideways Latin/multi-digit boundary in vertical column: symmetric top & bottom Wao cushion (~0.165em)
     const sideLat1 = k1.startsWith("latin") || k1 === "digit";
     const sideLat2 = k2.startsWith("latin") || k2 === "digit";
     if (sideLat1 && sideLat2) {
       lockArr[i] = 1;
-      w0Arr[i] = 0.15;
-      targetArr[i] = 0.15;
+      w0Arr[i] = 0.16;
+      targetArr[i] = 0.16;
       floorArr[i] = 0;
       ceilArr[i] = 0;
       continue;
@@ -972,19 +973,19 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
       const bGapV = m1.bsb + m2.tsb;
       lockArr[i] = 1;
       w0Arr[i] = bGapV;
-      targetArr[i] = 0.145 + ctxOff * 0.5;
-      floorArr[i] = -0.04;
-      ceilArr[i] = 0.12;
+      targetArr[i] = 0.165 + ctxOff * 0.5;
+      floorArr[i] = -0.02;
+      ceilArr[i] = 0.14;
       continue;
     }
 
-    // Tatechuyoko (`tcy`) <-> CJK: gentle balanced upright transition
+    // Tatechuyoko (`tcy`) <-> CJK: preserve natural 1em cell breathing room (`floor >= -0.02em` so `12月4日・第38回AI会議` never looks squeezed)
     if (k1 === "tcy" || k2 === "tcy") {
       const bGapTcy = m1.bsb + m2.tsb;
       lockArr[i] = 1;
       w0Arr[i] = bGapTcy;
-      targetArr[i] = Math.max(vRefCh * 1.05, 0.185) + ctxOff * 0.5;
-      floorArr[i] = -0.08;
+      targetArr[i] = Math.max(vRefCh * 1.18, 0.215) + Math.max(0, ctxOff * 0.5);
+      floorArr[i] = -0.02;
       ceilArr[i] = 0.06;
       continue;
     }
@@ -996,23 +997,26 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
 
     // BubbleKern Vertical Zero-Zone: full-height Kanji + full-height Kanji (`vSpan >= 0.70` excludes flat `一,二,三`!)
     if (k1 === "kanji" && k2 === "kanji" && m1.vSpan >= 0.70 && m2.vSpan >= 0.70) {
+      const vkkOff = tone === "tight" ? ctxOff * 0.5 : Math.max(0, ctxOff * 0.5);
       lockArr[i] = 1;
-      targetArr[i] = w0 + ctxOff * 0.5;
-      floorArr[i] = Math.min(0, ctxOff * 0.5);
+      targetArr[i] = w0 + vkkOff;
+      floorArr[i] = Math.min(0, vkkOff);
       ceilArr[i] = Math.max(0, ctxOff * 0.7);
       continue;
     }
 
-    let tgt = vRefCh * 1.18 + ctxOff;
+    // Airy vertical Japanese editorial rhythm (`vert` + `vkna`): refine gently rather than compressing the vertical grid
+    let tgt = vRefCh * 1.48 + ctxOff;
     if (k1 === "small_kana" || k2 === "small_kana") {
-      tgt = vRefCh * 1.05 + ctxOff;
-    } else if (k1 !== "kanji" || k2 !== "kanji") {
       tgt = vRefCh * 1.28 + ctxOff;
+    } else if (k1 !== "kanji" || k2 !== "kanji") {
+      tgt = vRefCh * 1.62 + ctxOff;
     }
     targetArr[i] = tgt;
 
-    // Vertical proximity floor: never let vertical strokes collide (`bGap >= 0.095em`), cap max tighten at `-0.19em`
-    floorArr[i] = Math.min(0.05, Math.max(-0.19, 0.095 - bGap));
+    // Vertical proximity floor: cap regular kana tighten at `-0.065em` (`-0.11em` for `small_kana`) so vertical headings breathe naturally
+    const maxTighten = k1 === "small_kana" || k2 === "small_kana" ? -0.11 : -0.065;
+    floorArr[i] = Math.min(0.05, Math.max(maxTighten, 0.115 - bGap));
     ceilArr[i] = 0.065;
   }
 
@@ -1021,7 +1025,7 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
     if (lockArr[i]) {
       delta[i] = Number(Math.max(floorArr[i], Math.min(ceilArr[i], targetArr[i] - w0Arr[i])).toFixed(4));
     } else {
-      delta[i] = Math.max(floorArr[i], Math.min(ceilArr[i], (targetArr[i] - w0Arr[i]) * 0.72));
+      delta[i] = Math.max(floorArr[i], Math.min(ceilArr[i], (targetArr[i] - w0Arr[i]) * 0.55));
     }
   }
 
@@ -1041,7 +1045,7 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
         wt += 1;
       }
       if (wt > 0) {
-        const blended = 0.70 * (targetArr[i] - w0Arr[i]) * 0.74 + 0.30 * (pull / wt);
+        const blended = 0.70 * (targetArr[i] - w0Arr[i]) * 0.58 + 0.30 * (pull / wt);
         next[i] = Math.max(floorArr[i], Math.min(ceilArr[i], blended));
       }
     }
@@ -1049,15 +1053,14 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
   }
 
   // Exact visual-gap equalization for vertically shallow glyphs (`vSpan < 0.45`, e.g. horizontal stroke `一`, `二`)
-  // Because `"一"` sits slightly above geometric center (`tsb < bsb`), `topRawGap < botRawGap`:
-  // solving `delta = desiredGap - rawGap` tightens the wider bottom gap more than the narrower top gap so `一` centers!
+  // Gently centers `"一"` between its upper and lower neighbors (`-0.06em` tuck instead of `-0.14em` so `"京一美"` stays poised and airy)
   for (let m = 1; m < units.length - 1; m++) {
     if (isVCjk(kinds[m - 1]) && isVCjk(kinds[m]) && isVCjk(kinds[m + 1]) && vMargins[m].vSpan < 0.45) {
       const topRawGap = vMargins[m - 1].bsb + vMargins[m].tsb;
       const botRawGap = vMargins[m].bsb + vMargins[m + 1].tsb;
-      const desiredGap = Math.max(0.32, 0.5 * (topRawGap + botRawGap) - 0.14);
-      if (!lockArr[m - 1]) delta[m - 1] = Math.max(-0.12, Math.min(0.06, desiredGap - topRawGap));
-      if (!lockArr[m]) delta[m] = Math.max(-0.22, Math.min(0.06, desiredGap - botRawGap));
+      const desiredGap = Math.max(0.38, 0.5 * (topRawGap + botRawGap) - 0.06);
+      if (!lockArr[m - 1]) delta[m - 1] = Math.max(-0.07, Math.min(0.06, desiredGap - topRawGap));
+      if (!lockArr[m]) delta[m] = Math.max(-0.13, Math.min(0.06, desiredGap - botRawGap));
     }
   }
 
