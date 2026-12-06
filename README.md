@@ -24,9 +24,13 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/live-demo-banner-dark.png">
       <source media="(prefers-color-scheme: light)" srcset="assets/live-demo-banner-light.png">
-      <img src="assets/live-demo-banner-dark.png" alt="Live Interactive Specimen — Try your own text at jp-editorial-engine.vercel.app" width="100%">
+      <img src="assets/live-demo-banner-light.png" alt="Live Interactive Demo — Open jp-editorial-engine.vercel.app in your browser" width="100%">
     </picture>
   </a>
+</p>
+
+<p align="center">
+  <sub>Live Demo → <a href="https://jp-editorial-engine.vercel.app/">https://jp-editorial-engine.vercel.app/</a></sub>
 </p>
 
 ### 導入すると何が変わるか
@@ -268,6 +272,7 @@ jp-editorial-engine/
 │   ├── audit_spacing.mjs            # 9-invariant 2D scanline optical auditor & 4-stage PNG generator
 │   ├── audit_web.mjs                # Multi-viewport horizontal & vertical-rl Chrome CDP Hakogumi auditor
 │   ├── render_readme_assets.mjs     # Reproducible Headless Chrome Darkroom & Silver Paper README asset renderer
+│   ├── render_banner_pills.mjs      # Reproducible Headless Chrome Pill Live Demo banner renderer
 │   ├── build_pdf.py                 # 1-command Markdown -> pre-kerned Hakogumi PDF + coordinate audit CLI
 │   ├── word_segmenter.py            # Janome POS morphological <wbr> + UAX#14 \u2060 + Wao isolator
 │   ├── audit_typesetting.py         # PyMuPDF 5-point coordinate bbox auditor CLI
@@ -276,7 +281,7 @@ jp-editorial-engine/
     ├── editorial-web.css            # Full-spectrum Web stylesheet (GPOS Metrics, Wao, vertical Hakogumi, tcy)
     ├── editorial-hakogumi.css       # Reference A4 print stylesheet (1L rhythm, Wao & vertical support)
     ├── hero-banner-{dark,light}.png # Masthead monograph header (Darkroom / Silver Paper + hero-banner.png fallback)
-    ├── live-demo-banner-{dark,light}.png # Interactive Specimen Bench clickable README demo banner
+    ├── live-demo-banner-{dark,light}.png # Inverted Editorial Pill clickable README demo banner (Darkroom / Silver Paper)
     ├── specimen-comparison-{dark,light}.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
     ├── spacing-proof-{dark,light}.png # FIG. 02 2D pairwise optical contour & WAO proof plate
     ├── architecture-flow-{dark,light}.png # FIG. 03 Unified Web & Print PDF closed-loop schematic
