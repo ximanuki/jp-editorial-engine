@@ -11,16 +11,309 @@ export interface OpticalKerningOptions {
   latinFontFamily?: string;
   latinScale?: number;
   capsScale?: number;
+  /** `vertical-align` of the Latin run in em of the host font size (so its contour is sampled where CSS draws it). */
+  latinShiftEm?: number;
   paltActive?: boolean;
+  /** Measure the Latin run with proportional figures (`"pnum" 1`), as `.ed-optical .ed-latin` draws it. Default `true`. */
+  proportionalNums?: boolean;
   vpalActive?: boolean;
   preferCanvas?: boolean;
+  /** 0..1 — share of the solved correction to apply (1 = full optical tsume). */
+  strength?: number;
+  /** Overrides for `OPTICAL_MODEL`. */
+  model?: Partial<OpticalModel>;
+  /** Host `font-variation-settings`; when omitted the measuring canvas uses `"opsz" <rendered px>`. */
+  fontVariationSettings?: string;
 }
+
+export interface OpticalModel {
+  depthEm: number;
+  proximityWeight: number;
+  minApproachRatio: number;
+  minProjectionRatio: number;
+  collisionApproachRatio: number;
+  collisionProjectionRatio: number;
+  fullBodyRatio: number;
+  fullBodyStrength: number;
+  narrowBodyEm: number;
+  markMaxInkEm: number;
+  narrowBodyWeight: number;
+  markBodyWeight: number;
+  /** Sidebearing difference (em) from which a glyph counts as set against one edge of its advance… */
+  edgeSetMinEm: number;
+  /** …and from which it fully does. */
+  edgeSetFullEm: number;
+  /** Fixed part of the pause an edge-set glyph keeps on its open side, beyond the tightening floor (em). */
+  edgePauseEm: number;
+  /** Share of a short mark's optical size (square root of its silhouette area) kept as pause. */
+  markPauseRatio: number;
+  /** Share of a tall stroke's ink width kept as pause. */
+  strokePauseRatio: number;
+  /** Ink boxes closer than this share of the font's own box gap, with contours on different rows, are repaired. */
+  interlockReleaseRatio: number;
+  scriptSwitchEm: number;
+  digitSwitchRatio: number;
+  deadbandEm: number;
+  maxTightenEm: number;
+  maxOpenEm: number;
+
+  // ---- 2D contour terms: read only between two formed glyphs whose sides carry raw profiles (`buildOpticalSide`)
+  /** Concavity depth of the envelopes a pair is read through when one ink passes over the other (em). */
+  deepDepthEm: number;
+  /** Same-row approach minus box gap up to which a pair is NOT a vertical bypass (em). */
+  overhangDeadzoneEm: number;
+  /** Bypass beyond the deadzone at which the deep envelopes are used in full (em). */
+  overhangBlendEm: number;
+  /** Share of the bypass by which the box floor is relieved. */
+  overhangGain: number;
+  /** Bypass assumed when the two inks share no row at all (em). */
+  overhangOpenEm: number;
+  /** Added to `minProjectionRatio` for the box floor of two formed glyphs. */
+  projectionBoost: number;
+  /** The true 2D ink distance never drops under this share of the font's own ink clearance. */
+  euclidRatio: number;
+  /** Share of the open-form approach air that also widens the 2D stop. */
+  euclidAirShare: number;
+  /** A glyph fills the face only when its silhouette covers this share of the reference silhouette. */
+  fullBodyAreaRatio: number;
+  /** Body window (em) and share of it kept by a tall narrow stroke of a syllabary. */
+  syllabaryBodyEm: number;
+  syllabaryBodyWeight: number;
+  /** Silhouette density (share of the reference silhouette) under which BOTH glyphs of a pair count as sparse. */
+  sparseThreshold: number;
+  /** Air added to the rhythm target / to the approach floor of a fully sparse pair (em). */
+  sparsityTargetEm: number;
+  sparsityApproachEm: number;
+  /** Vertical coverage (ink height / face height) under which a glyph is a thin bar, and the fade of its cushion. */
+  thinBarCoverage: number;
+  thinBarFade: number;
+  /** Bypass under which a thin bar meets its neighbour head-on (em). */
+  headOnBypassEm: number;
+  /** Cushion a head-on thin bar keeps (em), and the share of it added to the approach floor. */
+  tJunctionEm: number;
+  tJunctionApproachShare: number;
+  /** Ink density of the reference faces above which the face counts as heavy; gain and approach share of the air given back. */
+  heavyStrokeDensity: number;
+  heavyStrokeGain: number;
+  heavyApproachShare: number;
+  /** Centroid-pitch floor: `pitchFloorBase + pitchMinWGain * min(inkW) + pitchMaxWGain * max(inkW)` (em). */
+  pitchFloorBase: number;
+  pitchMinWGain: number;
+  pitchMaxWGain: number;
+  pitchHeavyShare: number;
+  /** Script switch by contour: span (mean - closest distance) under which a boundary is two walls, and its fade (em). */
+  waoWallSpanEm: number;
+  waoWallFadeEm: number;
+  /** Span from which a wedge lets its near point closer, the share of the switch air it keeps, and the gain. */
+  waoWedgeMinEm: number;
+  waoWedgeSwitchRatio: number;
+  waoWedgeGain: number;
+  /** Share of the missing rhythm by which two parallel walls across scripts are opened. */
+  waoOpenStrength: number;
+  waoWedgeCollisionShare: number;
+  /** Only a near point within this distance of the top or bottom of the face makes a wedge (em), and its fade. */
+  waoEdgeReachEm: number;
+  waoEdgeFadeEm: number;
+  /** Lowest collision threshold a wedge can be relieved to (em). */
+  collisionMinEm: number;
+  /** Two formed inks are never left closer than this in 2D (em). */
+  minInkClearanceEm: number;
+}
+
+export declare const OPTICAL_MODEL: Readonly<OpticalModel>;
+
+export interface PairGap {
+  /** Mean distance between the two facing envelopes on the core rows (em). */
+  mean: number;
+  /** Closest 2D approach of the two envelopes on every sampled row (em). */
+  min: number;
+  /** Gap between the horizontal projections of the two inks (em). */
+  proj: number;
+  /** Gap between the two ink boxes (em): from the sides' own sidebearings when given, else `proj`. Set by `solveOpticalGaps`. */
+  box?: number;
+  /** Perceived gap: `(1 - w) * mean + w * closest approach on the core rows`. */
+  gap: number;
+  /** Row of the closest approach inside the face, counted from its first row (the middle of a run of ties). */
+  nearRow?: number;
+  /** Number of rows of the face. */
+  coreRows?: number;
+  /** Same-row approach minus box gap (em): how far one ink passes over the other. Set by `solveOpticalGaps`. */
+  bypass?: number;
+  /** Which rule set the pair. Set by `solveOpticalGaps`. */
+  rule?: "rhythm" | "approach" | "euclid" | "box" | "pitch" | "pause" | "open" | "clearance";
+  /** The terms of the solve (only with `options.trace`). */
+  trace?: Record<string, number>;
+}
+
+export interface OpticalSide {
+  trail: Float64Array | null;
+  lead: Float64Array | null;
+  script?: "cjk" | "latin" | "digit" | "space";
+  lock?: boolean;
+  fullBody?: boolean;
+  kernNext?: number;
+  /** The glyph's own sidebearings: advance edge to ink box (em). */
+  leadInk?: number;
+  trailInk?: number;
+  /** Pause kept on an open side beyond the tightening floor (em) — see `measureEdgePause`. */
+  leadPause?: number;
+  trailPause?: number;
+  /** Raw scanline profiles (advance edge to first ink per row, `Infinity` = no ink). */
+  rawLead?: Float64Array;
+  rawTrail?: Float64Array;
+  /** Envelopes read between two formed glyphs (a narrow stroke with its syllabary body), and those at `deepDepthEm`. */
+  formLead?: Float64Array;
+  formTrail?: Float64Array;
+  deepLead?: Float64Array;
+  deepTrail?: Float64Array;
+  /** Form metrics of the glyph on each side (em, em²): ink box, silhouette and ink area, ink-centre margin. */
+  inkWLead?: number;
+  inkWTrail?: number;
+  inkHLead?: number;
+  inkHTrail?: number;
+  silAreaLead?: number;
+  silAreaTrail?: number;
+  inkAreaLead?: number;
+  inkAreaTrail?: number;
+  cLead?: number;
+  cTrail?: number;
+  /** Silhouette area as a share of the reference silhouette (0..1) and ink height as a share of the face height. */
+  densityLead?: number;
+  densityTrail?: number;
+  vCovLead?: number;
+  vCovTrail?: number;
+}
+
+/** One side of a measured glyph: the raw profile and the glyph's own metrics on that side (em, em²). */
+export interface OpticalSideProfile {
+  white: Float64Array;
+  empty: boolean;
+  adv: number;
+  /** Advance edge to ink box on this side. */
+  bearing: number;
+  fallback: number;
+  inkW: number;
+  inkH: number;
+  /** Silhouette area (counters filled) and true ink area. */
+  silArea: number;
+  inkArea: number;
+  /** Centre of the ink box from the left advance edge, and distance from this side's advance edge to the centre of the ink mass. */
+  inkCenter: number;
+  centroid: number;
+}
+
+export interface OpticalUnitProfile {
+  script: "cjk" | "latin" | "digit" | "space";
+  lock?: boolean;
+  /** `true` for a glyph set on the Japanese body (it may keep a body window and a pause), `false` for Latin and digits. */
+  body?: boolean;
+  lead: OpticalSideProfile | null;
+  trail: OpticalSideProfile | null;
+}
+
+/** A measured line: plain numbers and typed arrays, solvable anywhere by `solveOpticalLine`. */
+export interface OpticalLineGeometry {
+  units: string[];
+  kinds: string[];
+  profiles: OpticalUnitProfile[];
+  referenceProfiles: OpticalUnitProfile[];
+  core: { start: number; end: number } | null;
+  stepEm: number;
+  contextEm: number;
+  leadTrimBaseEm: number;
+  hasAnyCjk: boolean;
+  nativeLatKern: boolean;
+  latFontCss: string;
+}
+
+export interface GlyphEdgeMetrics {
+  /** Advance edge to ink box, left and right (em). */
+  lsb: number;
+  rsb: number;
+  /** Ink box width and height (em). */
+  inkW: number;
+  inkH: number;
+  /** Silhouette area in em² (the ink box when omitted). */
+  inkArea?: number;
+}
+
+export interface OpticalRhythm {
+  targetGap: number;
+  minInk: number;
+  minProj: number;
+  core?: { start: number; end: number } | null;
+  stepEm?: number;
+  /** Mean true 2D ink distance of the reference pairs (present when the sides carry raw profiles). */
+  minEuclid?: number;
+  /** The ideographic face: mean ink box, silhouette and ink area of the reference glyphs. */
+  faceW?: number;
+  faceH?: number;
+  silArea?: number;
+  inkArea?: number;
+  /** Ink area of the reference faces over their ink box: how heavy the strokes are. */
+  fontInkDensity?: number;
+}
+
+export declare function buildSideEnvelope(
+  white: ArrayLike<number>,
+  options?: { depthEm?: number; stepEm?: number; fallbackMin?: number; bodyWhite?: number | null; bodyWeight?: number }
+): Float64Array;
+export declare function measurePairGap(
+  trailEnv: ArrayLike<number>,
+  leadEnv: ArrayLike<number>,
+  proximityWeight?: number,
+  core?: { start: number; end: number } | null
+): PairGap;
+export declare function measureEdgePause(
+  metrics: GlyphEdgeMetrics,
+  model?: Readonly<OpticalModel>
+): { lead: number; trail: number };
+export declare function solveOpticalGaps(
+  sides: OpticalSide[],
+  reference: OpticalRhythm,
+  options?: { contextEm?: number; strength?: number; stepEm?: number; trace?: boolean; model?: Partial<OpticalModel> }
+): { delta: Float64Array; gaps: Array<PairGap | null> };
+export declare function measureReferenceRhythm(
+  referenceSides: Array<Pick<OpticalSide, "trail" | "lead"> & Partial<OpticalSide>>,
+  proximityWeight?: number,
+  core?: { start: number; end: number } | null,
+  stepEm?: number
+): OpticalRhythm;
+/** Closest approach of two facing raw profiles on the rows where both hold ink (em); `Infinity` when they share none. */
+export declare function measureSameRowGap(rawTrail: ArrayLike<number>, rawLead: ArrayLike<number>): number;
+/** True 2D distance between two facing inks (em), from their raw profiles. */
+export declare function measureInkClearance(rawTrail: ArrayLike<number>, rawLead: ArrayLike<number>, stepEm?: number): number;
+/** The kerning at which the 2D distance between two facing inks equals `radius` (em). */
+export declare function measureEuclidStop(
+  rawTrail: ArrayLike<number>,
+  rawLead: ArrayLike<number>,
+  radius: number,
+  stepEm?: number
+): number;
+/** Build one solver side (envelopes, raw profiles, pause, form metrics) from the measured profile of a unit. */
+export declare function buildOpticalSide(
+  profile: OpticalUnitProfile,
+  reference?: OpticalRhythm | null,
+  options?: { model?: Partial<OpticalModel>; stepEm?: number }
+): OpticalSide;
+/** Solve a measured line: pure math, no DOM. */
+export declare function solveOpticalLine(
+  geometry: Pick<OpticalLineGeometry, "profiles" | "referenceProfiles"> & Partial<OpticalLineGeometry>,
+  options?: { model?: Partial<OpticalModel>; strength?: number; trace?: boolean }
+): { delta: Float64Array; gaps: Array<PairGap | null>; sides: OpticalSide[]; reference: OpticalRhythm };
+export declare function ensureFontsForText(fontCss: string, text: string): Promise<void>;
 
 export interface GlyphKerningNode {
   char: string;
   kind: string;
   trackingEm: number;
   measured?: boolean;
+  /** Perceived gap to the next unit after the correction (em) — canvas solver only. */
+  gapEm?: number;
+  /** Closest ink approach to the next unit after the correction (em) — canvas solver only. */
+  inkGapEm?: number;
+  /** First unit only: negative inline-start trim for a one-sided opening bracket at the line start (em). */
+  leadTrimEm?: number;
   fallbackCaps?: Array<{ char: string; trackingEm: number }> | null;
 }
 
@@ -50,6 +343,12 @@ export declare function computeContextualTrackingOffset(
 ): number;
 
 export declare function hasNativeLatinGposKern(fontFamily?: string, fontWeight?: number): boolean;
+
+/** Measure a line on the canvas (raw scanline profiles and form metrics of every unit). `null` without a DOM. */
+export declare function measureOpticalLineGeometry(
+  text: string,
+  options?: OpticalKerningOptions
+): OpticalLineGeometry | null;
 
 export declare function solveCanvasOpticalKerning(
   text: string,

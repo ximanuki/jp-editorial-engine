@@ -118,7 +118,7 @@
   line-break: strict;
   font-kerning: normal;
   font-optical-sizing: auto;
-  font-feature-settings: "palt" 1, "kern" 1, "liga" 1, "calt" 1;
+  font-feature-settings: "palt" 1;
   text-autospace: normal;
   letter-spacing: calc(var(--ed-tone-offset) + var(--ed-irradiation-offset));
   text-align: left;
@@ -128,6 +128,14 @@
 .ed-optical {
   letter-spacing: 0em;
   text-autospace: no-autospace;
+}
+
+/* CJK optical units are single glyphs whose gaps are solved from their real contours.
+   Font pair-kerning between them is switched off so the rendered gap is exactly the solved one:
+   Blink applies a CJK GPOS pair only when both neighbours happen to share one letter-spacing value,
+   which would make the result depend on unrelated deltas. Latin runs keep `font-kerning: normal`. */
+.ed-optical [data-ed-u]:not(.ed-latin):not(.ed-caps):not(.ed-caps-phrase):not(.ed-caps-optical):not(.ed-tcy) {
+  font-kerning: none;
 }
 
 .ed-sr-only {
@@ -157,6 +165,25 @@
   font-optical-sizing: auto;
   font-variant-ligatures: common-ligatures contextual;
   font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+/* Display lines solved by the optical engine set their figures proportionally. A face whose default figures are
+   tabular (every digit on one advance) leaves a hole on both sides of a narrow `1`; the engine measures the same
+   proportional glyphs on its canvas (`"pnum" 1`), so the boundary kerning matches what is drawn. */
+.ed-optical .ed-latin,
+.ed-optical .ed-latin-ch {
+  font-variant-numeric: proportional-nums;
+}
+
+/* A calibrated Latin run is a little larger than 1em and sits on a shifted baseline. With a zero-height inline
+   box it can no longer push its line box taller, so every line keeps the line-height of the Japanese text. */
+.ed-latin,
+.ed-latin-ch,
+.ed-latin-pure,
+.ed-caps,
+.ed-caps-phrase,
+.ed-caps-optical {
+  line-height: 0;
 }
 
 /* Pure-Latin headings (zero CJK on the line): keep exact 100% font size & native word-spacing */
@@ -271,6 +298,8 @@
   text-combine-upright: all;
   -webkit-text-combine: horizontal;
   letter-spacing: 0em !important;
+  text-indent: 0;
+  vertical-align: baseline;
   margin-inline-end: var(--ed-wao-right, 0em);
   font-feature-settings: "tnum" 1, "hwid" 0;
 }

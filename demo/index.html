@@ -743,7 +743,12 @@
       opacity: 0.22;
       pointer-events: none;
       user-select: none;
-      font-feature-settings: "palt" 1, "kern" 1;
+      /* The ghost is the raw browser rendering laid under the solved line: no palt, no tracking, no dark-mode offset */
+      --ed-irradiation-offset: 0em;
+      --ed-tone-offset: 0em;
+      letter-spacing: normal;
+      font-feature-settings: normal;
+      font-kerning: auto;
       transition: opacity var(--dur-toggle) var(--ease-seep), filter var(--dur-toggle) var(--ease-seep), color var(--dur-polarity) var(--ease-dissolve);
     }
 
@@ -773,22 +778,94 @@
       display: inline;
     }
 
-    #bay1-live, #bay1-ghost {
+    #bay1-live, #bay1-ghost, #bay1-raw {
       font-size: var(--bay-size, 54px);
     }
 
-    #bay2-live, #bay2-ghost {
+    #bay2-live, #bay2-ghost, #bay2-raw {
       font-size: var(--bay-size, 50px);
     }
 
-    .loupe-live.is-gothic, .loupe-ghost.is-gothic {
+    .loupe-live.is-gothic, .loupe-ghost.is-gothic, .loupe-raw.is-gothic {
       font-family: var(--font-sans);
       font-weight: 700;
     }
 
-    .loupe-live.is-mincho, .loupe-ghost.is-mincho {
+    .loupe-live.is-mincho, .loupe-ghost.is-mincho, .loupe-raw.is-mincho {
       font-family: var(--font-serif);
       font-weight: 600;
+    }
+
+    /* BEFORE / AFTER pairing inside one bay */
+    .bay-compare {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .bay-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bay-row.is-after {
+      margin-top: 18px;
+      padding-top: 20px;
+      border-top: 1px solid var(--hairline);
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .bay-row-label {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 16px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .bay-row-label .is-fault { color: var(--fault); }
+    .bay-row-label .is-jade { color: var(--jade-text); }
+
+    .loupe-raw-wrap {
+      position: relative;
+      padding: 22px 0;
+      overflow-x: hidden;
+    }
+
+    .loupe-raw-wrap::before,
+    .loupe-raw-wrap::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      border-top: 1px dashed var(--hairline-strong);
+      pointer-events: none;
+      transition: border-color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .loupe-raw-wrap::before { top: 20px; }
+    .loupe-raw-wrap::after { bottom: 20px; }
+
+    /* BEFORE specimens are the genuine browser default: same family / size / weight / line-height as AFTER,
+       every spacing property at its initial value, and none of the engine's custom properties in effect. */
+    .loupe-raw,
+    .wao-half.is-before .wao-sample {
+      --ed-irradiation-offset: 0em;
+      --ed-tone-offset: 0em;
+      letter-spacing: normal;
+      word-spacing: normal;
+      font-feature-settings: normal;
+      font-kerning: auto;
+    }
+
+    .loupe-raw {
+      position: relative;
+      margin: 0;
+      line-height: 1.32;
+      color: var(--ink);
+      transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
     /* Michel Gondry In-Camera Physical Spacer Slugs on solved optical units */
@@ -796,7 +873,9 @@
       position: relative;
     }
 
-    .loupe-live [data-ed-u][data-slug="on"]::after {
+    /* The slug is a ::before: an out-of-flow box placed after the glyph would be carried to the next line
+       when the glyph ends a line, splitting the unit into two fragments and stretching the slug over both. */
+    .loupe-live [data-ed-u][data-slug="on"]::before {
       content: "";
       position: absolute;
       top: 14%;
@@ -813,7 +892,10 @@
       transition: opacity var(--dur-toggle) var(--ease-seep), transform var(--dur-toggle) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .loupe-stage[data-spacers="off"] .loupe-live [data-ed-u][data-slug="on"]::after {
+    /* A unit that ends a line removes white that no glyph follows: its slug would hang in the empty
+       space past the end of the line, so it is not drawn there. */
+    .loupe-stage[data-spacers="off"] .loupe-live [data-ed-u][data-slug="on"]::before,
+    .loupe-live [data-ed-u][data-slug="on"][data-line-end]::before {
       opacity: 0;
       transform: scaleY(0.35);
     }
@@ -886,9 +968,16 @@
     .wao-meta .is-fault { color: var(--fault); }
     .wao-meta .is-jade { color: var(--jade-text); }
 
+    /* ガイド線は、見本の行の箱の外（上下の余白の中）に引く。位置は余白から計算し、余白と別々の数値にしない。
+       見本の字は行の箱の上端いっぱいに載り、行送りの余りは下に出るので、上は広め、下は狭めに離す。
+       320〜1440px の 10 幅と較正スライダーの両端で、線が字のアセンダ・ディセンダに触れないことを実測で確かめてある。
+       余白や見本の字の大きさを変えたら、測り直す。 */
     .wao-line-wrap {
+      --wao-rail-pad: 16px;
+      --wao-rail-above: 7px;
+      --wao-rail-below: 3px;
       position: relative;
-      padding: 16px 0;
+      padding: var(--wao-rail-pad) 0;
       overflow-x: auto;
     }
 
@@ -896,7 +985,7 @@
       content: "";
       position: absolute;
       inset-inline: 0;
-      top: 18px;
+      top: calc(var(--wao-rail-pad) - var(--wao-rail-above) - 1px);
       border-top: 1px dashed var(--hairline-strong);
       pointer-events: none;
     }
@@ -905,15 +994,20 @@
       content: "";
       position: absolute;
       inset-inline: 0;
-      bottom: 18px;
+      bottom: calc(var(--wao-rail-pad) - var(--wao-rail-below) - 1px);
       border-bottom: 1px dashed var(--hairline-strong);
       pointer-events: none;
     }
 
-    .wao-half.is-after .wao-line-wrap::before,
+    .wao-half.is-after .wao-line-wrap::before {
+      border-top-style: solid;
+      border-top-color: var(--jade);
+      opacity: 0.45;
+    }
+
     .wao-half.is-after .wao-line-wrap::after {
-      border-style: solid;
-      border-color: var(--jade);
+      border-bottom-style: solid;
+      border-bottom-color: var(--jade);
       opacity: 0.45;
     }
 
@@ -928,21 +1022,8 @@
       transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .wao-half.is-before .wao-sample {
-      color: var(--ink-secondary);
-    }
-
-    .wao-latin-cal {
-      display: inline-block;
-      font-size: var(--wao-scale, 1.085em);
-      vertical-align: var(--wao-shift, 0.012em);
-      margin-inline: 0.09em;
-      font-kerning: normal;
-      transition: font-size 220ms var(--ease-seep), vertical-align 220ms var(--ease-seep);
-    }
-
-    .wao-box.is-auto-settling .wao-latin-cal {
-      transition: font-size 920ms var(--ease-seep), vertical-align 920ms var(--ease-seep);
+    .wao-sample.ed-heading {
+      text-wrap: nowrap;
     }
 
     /* =========================================================================
@@ -976,11 +1057,18 @@
       border-top: 2px solid var(--jade);
     }
 
+    /* When the name and the badge do not fit on one row, the badge moves to its own row as a whole
+       instead of breaking inside (an orphaned last character at narrow widths). */
     .hako-top {
       display: flex;
+      flex-wrap: wrap;
       align-items: baseline;
       justify-content: space-between;
-      gap: 10px;
+      gap: 2px 10px;
+    }
+
+    .hako-diag .nb {
+      white-space: nowrap;
     }
 
     .hako-name {
@@ -1148,9 +1236,14 @@
       writing-mode: vertical-rl;
       text-orientation: mixed;
       height: 100%;
-      font-family: var(--font-serif);
+      font-family: "Shippori Mincho", "Newsreader", serif;
       color: var(--ink);
       transition: color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .v-inner .ed-tcy {
+      font-family: "Newsreader", "Shippori Mincho", serif;
+      font-size: 0.92em;
     }
 
     .v-h { margin: 0 0 0 24px; font-size: 22px; font-weight: 600; line-height: 1.4; }
@@ -1251,8 +1344,8 @@
       .nav-cell.hide-md { display: none; }
       .scene-band { padding: 44px 24px; }
       .site-footer-band { padding: 0 24px 36px; }
-      #bay1-live, #bay1-ghost { font-size: min(var(--bay-size, 54px), clamp(32px, 4.6vw, 44px)); }
-      #bay2-live, #bay2-ghost { font-size: min(var(--bay-size, 50px), clamp(30px, 4.2vw, 40px)); }
+      #bay1-live, #bay1-ghost, #bay1-raw { font-size: min(var(--bay-size, 54px), clamp(32px, 4.6vw, 44px)); }
+      #bay2-live, #bay2-ghost, #bay2-raw { font-size: min(var(--bay-size, 50px), clamp(30px, 4.2vw, 40px)); }
       .wao-sample { font-size: clamp(20px, 3.1vw, 34px); }
       .vertical-grid, .arch-grid { grid-template-columns: 1fr; }
       .arch-cell + .arch-cell { border-left: 0; border-top: 1px solid var(--hairline); }
@@ -1269,7 +1362,7 @@
       .site-footer-band { padding: 0 16px 32px; }
       .title-frame { padding: 28px 20px; min-height: 300px; gap: 26px; }
       .loupe-bay, .wao-half, .v-card { padding: 20px 16px; }
-      #bay1-live, #bay1-ghost, #bay2-live, #bay2-ghost { font-size: min(var(--bay-size, 54px), 28px); }
+      #bay1-live, #bay1-ghost, #bay1-raw, #bay2-live, #bay2-ghost, #bay2-raw { font-size: min(var(--bay-size, 54px), 28px); }
       .wao-sample { font-size: clamp(13px, 3.55vw, 18px); }
       .ed-btn { max-width: 100%; padding: 10px 14px; font-size: 11px; }
       .control-rail { padding: 12px 14px; }
@@ -1365,7 +1458,7 @@
         </div>
         <div class="metrics-strip">
           <span>OPTICAL SOLVE <strong class="is-jade" id="metric-prologue-ms">— ms</strong></span>
-          <span>WAO SCALE <strong id="metric-wao-auto">108.5%</strong></span>
+          <span>WAO SCALE <strong id="metric-wao-auto">—</strong></span>
           <span>PROSE CANVAS <strong>0 calls</strong></span>
         </div>
       </div>
@@ -1397,7 +1490,7 @@
         <div class="rail-group">
           <button type="button" class="rail-btn" id="btn-font-pillar" aria-pressed="false">書体: LINE Seed JP</button>
           <button type="button" class="rail-btn is-jade" id="btn-spacers" aria-pressed="true">込物スライス: ON</button>
-          <button type="button" class="rail-btn is-jade" id="btn-ghost" aria-pressed="true">素のゴースト: ON</button>
+          <button type="button" class="rail-btn" id="btn-ghost" aria-pressed="false">素のゴースト: OFF</button>
           <label class="rail-slider">
             <span>光学強度</span>
             <input type="range" id="slider-optical" min="0" max="100" value="100" />
@@ -1428,9 +1521,26 @@
               <span>GPOS Intact</span>
             </div>
           </div>
-          <div class="loupe-stage" id="bay1-stage" data-spacers="on" data-ghost="on">
-            <p class="loupe-ghost is-gothic" id="bay1-ghost" aria-hidden="true" style="--bay-size: 54px;"></p>
-            <p class="loupe-live ed-heading is-gothic" id="bay1-live" style="--bay-size: 54px;"></p>
+          <div class="bay-compare">
+            <div class="bay-row is-before" data-testid="bay1-before">
+              <div class="bay-row-label">
+                <span>BEFORE · ブラウザ既定（素の描画）</span>
+                <span class="is-fault">字間はフォントの送り幅のまま</span>
+              </div>
+              <div class="loupe-raw-wrap">
+                <p class="loupe-raw not-prose is-gothic" id="bay1-raw" style="--bay-size: 54px;"></p>
+              </div>
+            </div>
+            <div class="bay-row is-after" data-testid="bay1-after">
+              <div class="bay-row-label">
+                <span>AFTER · 2D 光学カーニング適用</span>
+                <span class="is-jade">輪郭のあいだの白を実測して均す</span>
+              </div>
+              <div class="loupe-stage" id="bay1-stage" data-spacers="on" data-ghost="off">
+                <p class="loupe-ghost is-gothic" id="bay1-ghost" aria-hidden="true" style="--bay-size: 54px;"></p>
+                <p class="loupe-live ed-heading is-gothic" id="bay1-live" style="--bay-size: 54px;"></p>
+              </div>
+            </div>
           </div>
           <div class="bay-foot">
             <div class="delta-list" id="bay1-deltas"></div>
@@ -1449,9 +1559,26 @@
               <span>GPOS Intact</span>
             </div>
           </div>
-          <div class="loupe-stage" id="bay2-stage" data-spacers="on" data-ghost="on">
-            <p class="loupe-ghost is-mincho" id="bay2-ghost" aria-hidden="true" style="--bay-size: 50px;"></p>
-            <p class="loupe-live ed-heading is-mincho" id="bay2-live" style="--bay-size: 50px;"></p>
+          <div class="bay-compare">
+            <div class="bay-row is-before" data-testid="bay2-before">
+              <div class="bay-row-label">
+                <span>BEFORE · ブラウザ既定（素の描画）</span>
+                <span class="is-fault">字間はフォントの送り幅のまま</span>
+              </div>
+              <div class="loupe-raw-wrap">
+                <p class="loupe-raw not-prose is-mincho" id="bay2-raw" style="--bay-size: 50px;"></p>
+              </div>
+            </div>
+            <div class="bay-row is-after" data-testid="bay2-after">
+              <div class="bay-row-label">
+                <span>AFTER · 2D 光学カーニング適用</span>
+                <span class="is-jade">輪郭のあいだの白を実測して均す</span>
+              </div>
+              <div class="loupe-stage" id="bay2-stage" data-spacers="on" data-ghost="off">
+                <p class="loupe-ghost is-mincho" id="bay2-ghost" aria-hidden="true" style="--bay-size: 50px;"></p>
+                <p class="loupe-live ed-heading is-mincho" id="bay2-live" style="--bay-size: 50px;"></p>
+              </div>
+            </div>
           </div>
           <div class="bay-foot">
             <div class="delta-list" id="bay2-deltas"></div>
@@ -1471,7 +1598,7 @@
           <h2 class="folio-title is-serif">和文と欧文のフォントを、ひとつの骨格に揃える</h2>
         </div>
         <p class="folio-desc ed-prose">
-          和文に対して小さく沈んで見えがちな欧文フォントのサイズ比・ベースライン・和欧間アキを自動算出。欧文内部の GPOS カーニングや合字は100%保持します。
+          和文書体が内蔵する従属欧文を基準に、組み合わせる欧文フォントのサイズ比とベースラインを実測で合わせ、和欧の境界と仮名まわりのアキを輪郭から解きます。欧文内部の GPOS カーニングや合字は100%保持します。
         </p>
       </div>
 
@@ -1486,13 +1613,13 @@
         <div class="rail-group">
           <label class="rail-slider">
             <span>欧文スケール</span>
-            <input type="range" id="slider-wao-scale" min="95" max="120" step="0.5" value="108.5" />
-            <strong id="val-wao-scale">108.5%</strong>
+            <input type="range" id="slider-wao-scale" min="90" max="120" step="0.1" value="100" />
+            <strong id="val-wao-scale">100.0%</strong>
           </label>
           <label class="rail-slider">
             <span>ベースライン</span>
-            <input type="range" id="slider-wao-shift" min="-0.04" max="0.06" step="0.002" value="0.012" />
-            <strong id="val-wao-shift">+0.012em</strong>
+            <input type="range" id="slider-wao-shift" min="-0.04" max="0.06" step="0.001" value="0" />
+            <strong id="val-wao-shift">+0.000em</strong>
           </label>
           <button type="button" class="rail-btn is-jade" id="btn-wao-auto" aria-pressed="true">Auto較正に戻す</button>
         </div>
@@ -1501,8 +1628,8 @@
       <div class="wao-box" id="wao-box">
         <div class="wao-half is-before">
           <div class="wao-meta">
-            <span>BEFORE · 未較正（ブラウザ既定 100% / 0.000em）</span>
-            <span class="is-fault">欧文が小さくベースラインが沈む</span>
+            <span>BEFORE · ブラウザ既定（素の描画）</span>
+            <span class="is-fault">和欧の境界が詰まり、仮名まわりが空く</span>
           </div>
           <div class="wao-line-wrap">
             <p class="wao-sample" id="wao-before"></p>
@@ -1511,11 +1638,11 @@
 
         <div class="wao-half is-after">
           <div class="wao-meta">
-            <span id="wao-after-meta">AFTER · 自動和欧較正（Newsreader 108.5% / +0.012em）</span>
-            <span class="is-jade">視覚重心・キャップハイト一致</span>
+            <span id="wao-after-meta">AFTER · 自動和欧較正 ＋ 2D 光学カーニング</span>
+            <span class="is-jade">サイズ比・ベースライン・字間を実測から整合</span>
           </div>
           <div class="wao-line-wrap">
-            <p class="wao-sample" id="wao-after"></p>
+            <p class="wao-sample ed-heading" id="wao-after"></p>
           </div>
         </div>
       </div>
@@ -1576,7 +1703,7 @@
         <article class="hako-card is-engine">
           <div class="hako-top">
             <span class="hako-name">jp-editorial-engine v3.0</span>
-            <span class="hako-diag">語中分断 0 / canvas 0回</span>
+            <span class="hako-diag"><span class="nb">語中分断 0 /</span> <span class="nb">canvas 0回</span></span>
           </div>
           <div class="hako-body" id="prose-engine"></div>
           <p class="hako-note ed-prose">複合語を守りつつ最小語境界で折り返し、微細追い込みで14行前後を端正な箱に収めます。</p>
@@ -1639,7 +1766,7 @@
         <article class="v-card is-engine" data-v-overflow="off">
           <div class="hako-top">
             <span class="hako-name">jp-editorial-engine v3.0</span>
-            <span class="hako-diag" style="color: var(--jade-text);">天地箱組み・2D垂直光学・自動縦中横</span>
+            <span class="hako-diag" style="color: var(--jade-text);"><span class="nb">天地箱組み・</span><span class="nb">2D垂直光学・</span><span class="nb">自動縦中横</span></span>
           </div>
           <div class="v-stage-frame" data-reg="on">
             <span class="v-reg is-top" aria-hidden="true">天</span>
@@ -1802,19 +1929,58 @@
     let opticalRatio = 1.0;
     let currentArticleIdx = 0;
     let currentWaoIdx = 0;
-    let autoWaoScalePct = 108.5;
-    let autoWaoShiftEm = 0.012;
+    let autoWaoScalePct = 100;
+    let autoWaoShiftEm = 0;
+    let waoAutoCal = null;
+    let waoSeq = 0;
     let vTcyOn = true;
 
     const bay1Stage = document.getElementById("bay1-stage");
     const bay1Ghost = document.getElementById("bay1-ghost");
     const bay1Live = document.getElementById("bay1-live");
+    const bay1Raw = document.getElementById("bay1-raw");
     const bay1Ms = document.getElementById("bay1-ms");
     const bay1Deltas = document.getElementById("bay1-deltas");
 
     const bay2Stage = document.getElementById("bay2-stage");
     const bay2Ghost = document.getElementById("bay2-ghost");
     const bay2Live = document.getElementById("bay2-live");
+    const bay2Raw = document.getElementById("bay2-raw");
+
+    // Font pairs of the two specimen pillars. The Latin of the gothic pillar is LINE Seed JP's own Latin.
+    const PILLAR_FONTS = {
+      gothic: { jp: "LINE Seed JP", latin: "LINE Seed JP" },
+      mincho: { jp: "Shippori Mincho", latin: "Newsreader" },
+    };
+    const pairCalCache = new Map();
+
+    // Measured Japanese x Latin calibration for one pillar at the size it is rendered (the optical size matters).
+    async function getPairCalibration(pillar, weight, sizePx) {
+      const px = Math.max(8, Math.round(sizePx));
+      const key = `${pillar}|${weight}|${px}`;
+      if (pairCalCache.has(key)) return pairCalCache.get(key);
+      let cal = null;
+      try {
+        cal = await autoCalibrateWao({
+          target: document.createElement("span"),
+          jpFont: PILLAR_FONTS[pillar].jp,
+          latinFont: PILLAR_FONTS[pillar].latin,
+          fontWeight: weight,
+          fontSizePx: px,
+        });
+      } catch {}
+      pairCalCache.set(key, cal);
+      return cal;
+    }
+
+    function applyCalibration(el, cal, { scale = cal?.scale ?? 1, shiftEm = cal?.baselineShiftEm ?? 0 } = {}) {
+      const capsRatio = cal?.scale ? cal.capsScale / cal.scale : 0.96;
+      el.style.setProperty("--ed-latin-scale", String(Number(scale.toFixed(4))));
+      el.style.setProperty("--ed-latin-shift", `${Number(shiftEm.toFixed(4))}em`);
+      el.style.setProperty("--ed-latin-word-space", `${cal?.wordSpaceAdjustEm ?? 0}em`);
+      el.style.setProperty("--ed-caps-scale", String(Number((scale * capsRatio).toFixed(4))));
+      el.style.setProperty("--ed-caps-tracking", `${cal?.capsTrackingEm ?? 0.045}em`);
+    }
     const bay2Ms = document.getElementById("bay2-ms");
     const bay2Deltas = document.getElementById("bay2-deltas");
 
@@ -1833,6 +1999,23 @@
         } else {
           u.removeAttribute("data-slug");
         }
+      });
+      markLineEnds(el);
+    }
+
+    /* Mark the unit that ends each rendered line (the next unit starts lower, or there is none). */
+    function markLineEnds(el) {
+      const units = Array.from(el.querySelectorAll("[data-ed-u]"));
+      const boxes = units.map((u) => {
+        const rects = u.getClientRects();
+        return rects.length ? { top: rects[0].top, height: rects[0].height } : null;
+      });
+      units.forEach((u, i) => {
+        let j = i + 1;
+        while (j < units.length && !boxes[j]) j++;
+        const endsLine = !boxes[i] || j >= units.length || boxes[j].top > boxes[i].top + boxes[i].height * 0.5;
+        if (endsLine) u.setAttribute("data-line-end", "");
+        else u.removeAttribute("data-line-end");
       });
     }
 
@@ -2231,6 +2414,8 @@
     function syncAllGhosts() {
       syncGhostLines(bay1Live, bay1Ghost, document.getElementById("input-heading").value || " ");
       syncGhostLines(bay2Live, bay2Ghost, currentBay2Text || " ");
+      markLineEnds(bay1Live);
+      markLineEnds(bay2Live);
     }
 
     const BAY1_ALL_META = () => [
@@ -2256,12 +2441,23 @@
       } = options;
       const token = nextSeq(liveEl);
       const canAnimate = animate && !prefersReducedMotion();
+      const rawEl = liveEl === bay1Live ? bay1Raw : (liveEl === bay2Live ? bay2Raw : null);
+      const rawHost = rawEl ? rawEl.parentElement : null;
 
       let liveCloneEntry = null;
       let ghostCloneEntry = null;
+      let rawCloneEntry = null;
       let startH = null;
+      let rawStartH = null;
 
       if (canAnimate && stageEl) {
+        if (rawEl) {
+          rawStartH = captureAndResetHeight(rawHost);
+          rawCloneEntry = spawnDissolveClone(rawEl, rawHost, { zIndex: 2 });
+          clearDissolveClones(rawHost, [rawCloneEntry?.clone]);
+          cancelElementMotion(rawEl);
+          rawEl.style.opacity = "0";
+        }
         startH = captureAndResetHeight(stageEl);
         liveCloneEntry = spawnDissolveClone(liveEl, stageEl, { zIndex: 2 });
         if (stageEl.getAttribute("data-ghost") !== "off" && ghostEl.childNodes.length) {
@@ -2279,29 +2475,43 @@
         clearHeightGlide(stageEl);
         cancelElementMotion(liveEl);
         cancelElementMotion(ghostEl);
+        if (rawEl) {
+          clearDissolveClones(rawHost);
+          clearHeightGlide(rawHost);
+          cancelElementMotion(rawEl);
+        }
         cancelMetaEls.forEach(cancelElementMotion);
         Array.from(deltaEl.querySelectorAll(".delta-chip")).forEach(cancelElementMotion);
       }
 
       if (typeof commitDom === "function") commitDom();
 
+      // BEFORE: one plain text node, no markup, no engine
+      if (rawEl) rawEl.textContent = text;
+
       const isDark = isBandDark(liveEl);
       liveEl.innerHTML = formatOpticalHeadingHtml(text, { fontSizePx: sizePx, fontWeight: weight, darkMode: isDark });
       if (!canAnimate) {
         syncGhostLines(liveEl, ghostEl, text);
       }
-      const t0 = performance.now();
+      let t0 = performance.now();
       try {
+        const pillar = liveEl.classList.contains("is-gothic") ? "gothic" : "mincho";
+        const cal = await getPairCalibration(pillar, weight, parseFloat(getComputedStyle(liveEl).fontSize) || sizePx);
+        if (isCurrentSeq(liveEl, token)) applyCalibration(liveEl, cal);
+        t0 = performance.now();
         await hydrateOpticalElements(liveEl);
       } finally {
         if (isCurrentSeq(liveEl, token)) {
           liveEl.style.removeProperty("opacity");
           ghostEl.style.removeProperty("opacity");
+          if (rawEl) rawEl.style.removeProperty("opacity");
         }
       }
       if (!isCurrentSeq(liveEl, token)) {
         removeCloneEntry(stageEl, liveCloneEntry);
         removeCloneEntry(stageEl, ghostCloneEntry);
+        removeCloneEntry(rawHost, rawCloneEntry);
         return null;
       }
 
@@ -2315,6 +2525,26 @@
       if (canAnimate) {
         if (stageEl && startH !== null) {
           glideContainerHeight(stageEl, startH, { duration: DUR_HEIGHT, easing: EASE_SEEP });
+        }
+        if (rawEl) {
+          if (rawStartH !== null) glideContainerHeight(rawHost, rawStartH, { duration: DUR_HEIGHT, easing: EASE_SEEP });
+          if (rawCloneEntry) {
+            fadeOutCloneEntry(rawHost, rawCloneEntry, {
+              duration: DUR_DISSOLVE_OUT,
+              blurPx: 3.5,
+              yPx: -1.5,
+              easing: EASE_DISSOLVE_OUT,
+            });
+          }
+          emergeElement(rawEl, {
+            duration: DUR_DISSOLVE_IN,
+            delay: DELAY_DISSOLVE_IN,
+            yPx: 2.5,
+            blurPx: 3.5,
+            fromOpacity: 0,
+            toOpacity: 1,
+            easing: EASE_DISSOLVE_IN,
+          });
         }
         // True overlapping film lap-dissolve (outgoing & incoming run concurrently -> zero blank void!)
         if (liveCloneEntry) {
@@ -2402,13 +2632,64 @@
       snapshotAndMorph(el, 1.0, 54);
     }
 
-    function renderWao({ animate = false } = {}) {
+    function waoLabel(scalePct, shiftEm) {
+      return `${scalePct.toFixed(1)}% / ${shiftEm >= 0 ? "+" : ""}${shiftEm.toFixed(3)}em`;
+    }
+
+    function readWaoSliders() {
+      return {
+        scalePct: parseFloat(document.getElementById("slider-wao-scale").value),
+        shiftEm: parseFloat(document.getElementById("slider-wao-shift").value),
+      };
+    }
+
+    function isWaoAuto() {
+      const { scalePct, shiftEm } = readWaoSliders();
+      return Math.abs(scalePct - autoWaoScalePct) < 0.05 && Math.abs(shiftEm - autoWaoShiftEm) < 0.0005;
+    }
+
+    // Reflect the slider values in the labels and in the calibration custom properties of the AFTER line
+    function applyWaoVars() {
+      const { scalePct, shiftEm } = readWaoSliders();
+      const auto = isWaoAuto();
+      document.getElementById("val-wao-scale").textContent = `${scalePct.toFixed(1)}%`;
+      document.getElementById("val-wao-shift").textContent = `${shiftEm >= 0 ? "+" : ""}${shiftEm.toFixed(3)}em`;
+      document.getElementById("wao-after-meta").textContent =
+        `AFTER · ${auto ? "自動和欧較正" : "手動較正"} ＋ 2D 光学カーニング（Newsreader ${waoLabel(scalePct, shiftEm)}）`;
+      applyCalibration(document.getElementById("wao-after"), waoAutoCal, { scale: scalePct / 100, shiftEm });
+      const autoBtn = document.getElementById("btn-wao-auto");
+      if (autoBtn) {
+        autoBtn.classList.toggle("is-jade", auto);
+        autoBtn.setAttribute("aria-pressed", String(auto));
+      }
+    }
+
+    // Measure the Shippori Mincho x Newsreader pair at the size the AFTER line is rendered.
+    // While the sliders sit on the automatic values they follow the new measurement.
+    async function refreshWaoAutoCalibration() {
+      const afterEl = document.getElementById("wao-after");
+      const wasAuto = waoAutoCal === null || isWaoAuto();
+      const cal = await getPairCalibration("mincho", 600, parseFloat(getComputedStyle(afterEl).fontSize) || 32);
+      if (!cal) return;
+      waoAutoCal = cal;
+      autoWaoScalePct = Number((cal.scale * 100).toFixed(1));
+      autoWaoShiftEm = Number((cal.baselineShiftEm || 0).toFixed(3));
+      document.getElementById("metric-wao-auto").textContent = `${autoWaoScalePct.toFixed(1)}%`;
+      if (wasAuto) {
+        document.getElementById("slider-wao-scale").value = String(autoWaoScalePct);
+        document.getElementById("slider-wao-shift").value = String(autoWaoShiftEm);
+      }
+    }
+
+    async function renderWao({ animate = false } = {}) {
       const p = WAO_PRESETS[currentWaoIdx];
+      const text = `${p.pre}${p.lat}${p.suf}`;
       const beforeEl = document.getElementById("wao-before");
       const afterEl = document.getElementById("wao-after");
       const beforeHost = beforeEl.parentElement;
       const afterHost = afterEl.parentElement;
       const canAnimate = animate && !prefersReducedMotion();
+      const token = ++waoSeq;
 
       let beforeClone = null;
       let afterClone = null;
@@ -2424,9 +2705,37 @@
 
       cancelElementMotion(beforeEl);
       cancelElementMotion(afterEl);
-      beforeEl.innerHTML = `<span>${p.pre}</span><span>${p.lat}</span><span>${p.suf}</span>`;
-      afterEl.innerHTML = `<span>${p.pre}</span><span class="wao-latin-cal">${p.lat}</span><span>${p.suf}</span>`;
-      updateWaoVars();
+      if (canAnimate) {
+        // Mask the incoming lines only while the AFTER line is being solved; the outgoing clones stay on top
+        beforeEl.style.opacity = "0";
+        afterEl.style.opacity = "0";
+      }
+
+      // BEFORE: one plain text node — the browser's own rendering of the font stack, nothing else
+      beforeEl.textContent = text;
+      // AFTER: the same string through the engine (calibrated Latin run + pairwise optical gaps)
+      afterEl.innerHTML = formatOpticalHeadingHtml(text, {
+        fontSizePx: parseFloat(getComputedStyle(afterEl).fontSize) || 32,
+        fontWeight: 600,
+        darkMode: isBandDark(afterEl),
+      });
+      try {
+        await refreshWaoAutoCalibration();
+        if (token === waoSeq) {
+          applyWaoVars();
+          await hydrateOpticalElements(afterEl);
+        }
+      } finally {
+        if (token === waoSeq) {
+          beforeEl.style.removeProperty("opacity");
+          afterEl.style.removeProperty("opacity");
+        }
+      }
+      if (token !== waoSeq) {
+        removeCloneEntry(beforeHost, beforeClone);
+        removeCloneEntry(afterHost, afterClone);
+        return;
+      }
 
       if (canAnimate) {
         if (beforeClone) fadeOutCloneEntry(beforeHost, beforeClone, { duration: DUR_DISSOLVE_OUT, blurPx: 3.5, yPx: -1.5 });
@@ -2436,22 +2745,14 @@
       }
     }
 
+    // Slider moved: new size / baseline for the Latin run, then the Japanese | Latin gaps are solved again
+    let waoSolveFrame = 0;
     function updateWaoVars() {
-      const scalePct = parseFloat(document.getElementById("slider-wao-scale").value);
-      const shiftEm = parseFloat(document.getElementById("slider-wao-shift").value);
-      document.getElementById("val-wao-scale").textContent = `${scalePct.toFixed(1)}%`;
-      document.getElementById("val-wao-shift").textContent = `${shiftEm >= 0 ? "+" : ""}${shiftEm.toFixed(3)}em`;
-      document.getElementById("wao-after-meta").textContent =
-        `AFTER · 自動和欧較正（Newsreader ${scalePct.toFixed(1)}% / ${shiftEm >= 0 ? "+" : ""}${shiftEm.toFixed(3)}em）`;
-      const box = document.getElementById("wao-box");
-      box.style.setProperty("--wao-scale", `${(scalePct / 100).toFixed(4)}em`);
-      box.style.setProperty("--wao-shift", `${shiftEm.toFixed(4)}em`);
-      const isAuto = Math.abs(scalePct - autoWaoScalePct) < 0.05 && Math.abs(shiftEm - autoWaoShiftEm) < 0.0005;
-      const autoBtn = document.getElementById("btn-wao-auto");
-      if (autoBtn) {
-        autoBtn.classList.toggle("is-jade", isAuto);
-        autoBtn.setAttribute("aria-pressed", String(isAuto));
-      }
+      applyWaoVars();
+      cancelAnimationFrame(waoSolveFrame);
+      waoSolveFrame = requestAnimationFrame(() => {
+        hydrateOpticalElements(document.getElementById("wao-after"));
+      });
     }
 
     function detectFractures() {
@@ -2630,10 +2931,13 @@
         bay2Live.classList.toggle("is-mincho", !isGothic);
         bay2Ghost.classList.toggle("is-gothic", isGothic);
         bay2Ghost.classList.toggle("is-mincho", !isGothic);
+        bay2Raw.classList.toggle("is-gothic", isGothic);
+        bay2Raw.classList.toggle("is-mincho", !isGothic);
       };
       const sz = getBay2FontSize();
       bay2Live.style.setProperty("--bay-size", `${sz}px`);
       bay2Ghost.style.setProperty("--bay-size", `${sz}px`);
+      bay2Raw.style.setProperty("--bay-size", `${sz}px`);
       return hydrateBay(bay2Ghost, bay2Live, bay2Ms, bay2Deltas, text || " ", sz, isGothic ? 700 : 600, {
         animate,
         stageEl: bay2Stage,
@@ -2651,6 +2955,8 @@
       await hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, headingVal, sz, currentPillar === "gothic" ? 700 : 600);
       if (!isCurrentSeq(document.documentElement, polToken)) return;
       await syncCounterpointBay({ animate: false });
+      if (!isCurrentSeq(document.documentElement, polToken)) return;
+      await renderWao();
       if (!isCurrentSeq(document.documentElement, polToken)) return;
       await renderVertical();
       if (!isCurrentSeq(document.documentElement, polToken)) return;
@@ -2679,17 +2985,6 @@
       syncSurfaceThemes(document.documentElement.getAttribute("data-polarity") || "cinematic");
       formatUiProseDescriptions();
       if (document.fonts?.ready) await document.fonts.ready;
-      try {
-        const cal = await autoCalibrateWao({ jpFont: "Shippori Mincho", latinFont: "Newsreader", fontWeight: 600 });
-        if (cal?.scale && cal.scale > 0.95 && cal.scale < 1.25) {
-          autoWaoScalePct = Number((cal.scale * 100).toFixed(1));
-          autoWaoShiftEm = Number((cal.baselineShiftEm || 0.012).toFixed(3));
-          document.getElementById("slider-wao-scale").value = String(autoWaoScalePct);
-          document.getElementById("slider-wao-shift").value = String(autoWaoShiftEm);
-          document.getElementById("metric-wao-auto").textContent = `${autoWaoScalePct}%`;
-        }
-      } catch {}
-
       await hydratePrologue();
       await hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, document.getElementById("input-heading").value, 54, 700);
       await syncCounterpointBay({
@@ -2698,7 +2993,7 @@
         sceneLabel: HEADING_PRESETS.lp.counterScene,
         animate: false,
       });
-      renderWao();
+      await renderWao();
       renderProse();
       await renderVertical();
       document.querySelectorAll(UI_PROSE_SELECTOR).forEach((p) => { delete p._edFitDim; });
@@ -2779,6 +3074,8 @@
         bay1Live.classList.toggle("is-mincho", !isGothic);
         bay1Ghost.classList.toggle("is-gothic", isGothic);
         bay1Ghost.classList.toggle("is-mincho", !isGothic);
+        bay1Raw.classList.toggle("is-gothic", isGothic);
+        bay1Raw.classList.toggle("is-mincho", !isGothic);
       };
       const sz = Number(document.getElementById("slider-fontsize").value);
       hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, document.getElementById("input-heading").value || " ", sz, isGothic ? 700 : 600, {
@@ -2870,15 +3167,27 @@
       syncAllGhosts();
     });
 
+    let sizeSolveTimer = null;
     document.getElementById("slider-fontsize").addEventListener("input", (e) => {
       const sz = Number(e.target.value);
       const sz2 = getBay2FontSize(sz);
       document.getElementById("val-fontsize").textContent = `${sz}px`;
       bay1Live.style.setProperty("--bay-size", `${sz}px`);
       bay1Ghost.style.setProperty("--bay-size", `${sz}px`);
+      bay1Raw.style.setProperty("--bay-size", `${sz}px`);
       bay2Live.style.setProperty("--bay-size", `${sz2}px`);
       bay2Ghost.style.setProperty("--bay-size", `${sz2}px`);
+      bay2Raw.style.setProperty("--bay-size", `${sz2}px`);
       syncAllGhosts();
+      // The optical size and the size-dependent offsets change with the body size: solve again once the drag settles
+      clearTimeout(sizeSolveTimer);
+      sizeSolveTimer = setTimeout(() => {
+        hydrateBay(bay1Ghost, bay1Live, bay1Ms, bay1Deltas, document.getElementById("input-heading").value || " ", sz, currentPillar === "gothic" ? 700 : 600, {
+          animate: false,
+          stageEl: bay1Stage,
+        });
+        syncCounterpointBay({ animate: false });
+      }, 160);
     });
 
     document.querySelectorAll("[data-wao-preset]").forEach((btn) => {
@@ -2894,19 +3203,12 @@
       });
     });
 
-    let waoAutoTimer = null;
     document.getElementById("slider-wao-scale").addEventListener("input", updateWaoVars);
     document.getElementById("slider-wao-shift").addEventListener("input", updateWaoVars);
     document.getElementById("btn-wao-auto").addEventListener("click", () => {
-      const box = document.getElementById("wao-box");
-      if (!prefersReducedMotion()) {
-        clearTimeout(waoAutoTimer);
-        box.classList.add("is-auto-settling");
-        waoAutoTimer = setTimeout(() => box.classList.remove("is-auto-settling"), 980);
-      }
       document.getElementById("slider-wao-scale").value = String(autoWaoScalePct);
       document.getElementById("slider-wao-shift").value = String(autoWaoShiftEm);
-      updateWaoVars();
+      renderWao({ animate: true });
     });
 
     let colFitTimer = null;
@@ -2985,11 +3287,27 @@
       e.target.setAttribute("aria-pressed", String(next === "on"));
     });
 
+    /* Line ends move whenever the headline reflows (font swap, auto-fit size, container width): re-mark them then. */
+    if (typeof ResizeObserver === "function") {
+      const lineEndObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) markLineEnds(entry.target);
+      });
+      lineEndObserver.observe(bay1Live);
+      lineEndObserver.observe(bay2Live);
+    }
+    if (document.fonts && typeof document.fonts.addEventListener === "function") {
+      document.fonts.addEventListener("loadingdone", () => {
+        markLineEnds(bay1Live);
+        markLineEnds(bay2Live);
+      });
+    }
+
     window.addEventListener("resize", () => requestAnimationFrame(() => {
       fitProseParagraphs(document);
       detectFractures();
       syncAllGhosts();
       syncVerticalStages({ resetScroll: true });
+      renderWao();
     }));
     boot();
   </script>

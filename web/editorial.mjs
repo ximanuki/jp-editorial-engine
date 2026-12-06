@@ -30,6 +30,13 @@ export {
   normalizeJapaneseKana,
   splitGraphemes,
   tokenizeOpticalUnits,
+  OPTICAL_MODEL,
+  buildSideEnvelope,
+  measurePairGap,
+  solveOpticalGaps,
+  measureReferenceRhythm,
+  measureEdgePause,
+  ensureFontsForText,
 } from "./optical-kerning.mjs";
 
 export {

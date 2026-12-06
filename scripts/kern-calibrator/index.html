@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ja" data-polarity="paper">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kerning Calibration Studio — jp-editorial-engine</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0c0b'/%3E%3Crect x='15' y='5' width='2' height='22' fill='%2336a58d'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp@5.3.2/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp@5.3.2/700.css" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Shippori+Mincho:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/assets/editorial-web.css" />
+  <link rel="stylesheet" href="/studio/studio.css" />
+</head>
+<body>
+  <header class="studio-header">
+    <div class="header-brand">
+      <span class="jade-sq" aria-hidden="true"></span>
+      <span class="brand-title">jp-editorial-engine</span>
+      <span class="brand-sep">/</span>
+      <span class="brand-sub">Kerning Calibrator</span>
+    </div>
+
+    <div class="header-controls">
+      <div class="seg-group" role="group" aria-label="書体切替">
+        <button type="button" class="seg-btn is-active" id="btn-tf-mincho" data-typeface="mincho">
+          Shippori × Newsreader
+        </button>
+        <button type="button" class="seg-btn" id="btn-tf-gothic" data-typeface="gothic">
+          LINE Seed JP
+        </button>
+      </div>
+
+      <label class="size-control" for="font-size-range">
+        <span class="ctrl-label">SIZE</span>
+        <input type="range" id="font-size-range" min="36" max="84" step="2" value="56" />
+        <span class="mono-val" id="font-size-val">56px</span>
+      </label>
+
+      <div class="seg-group" role="group" aria-label="表面切替">
+        <button type="button" class="seg-btn is-active" id="btn-pol-paper" data-polarity="paper">Paper</button>
+        <button type="button" class="seg-btn" id="btn-pol-dark" data-polarity="darkroom">Darkroom</button>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="ghost-btn" id="btn-copy-md" title="調整ペアのMarkdown表をコピー">Copy MD</button>
+      <button type="button" class="ghost-btn" id="btn-copy-json" title="Ground-Truth JSONをコピー">Copy JSON</button>
+      <button type="button" class="primary-btn" id="btn-save" title="ファイルへ保存 (⌘S)">
+        保存（Picot へ渡す）
+      </button>
+      <span class="save-status" id="save-status" aria-live="polite"></span>
+    </div>
+  </header>
+
+  <div class="studio-body">
+    <aside class="playlist-sidebar" aria-label="標本プレイリスト">
+      <div class="sidebar-head">
+        <span class="sidebar-title">SPECIMENS</span>
+        <span class="sidebar-progress" id="sidebar-progress">0 / 18</span>
+      </div>
+
+      <div class="playlist-scroll" id="playlist-container"></div>
+
+      <form class="custom-add-form" id="custom-add-form">
+        <label class="sr-only" for="custom-text-input">自由入力の文言を追加</label>
+        <input
+          type="text"
+          id="custom-text-input"
+          class="custom-input"
+          placeholder="自由入力の文言を追加…"
+          autocomplete="off"
+        />
+        <button type="submit" class="custom-add-btn" id="btn-add-custom">追加</button>
+      </form>
+    </aside>
+
+    <main class="bench-main">
+      <div class="bench-toolbar">
+        <div class="toolbar-left">
+          <div class="seg-group mode-group" role="group" aria-label="比較モード">
+            <button type="button" class="seg-btn" id="btn-mode-raw" data-mode="raw">
+              BEFORE (素) <kbd>⇧Space</kbd>
+            </button>
+            <button type="button" class="seg-btn" id="btn-mode-engine" data-mode="engine">
+              ENGINE <kbd>Space</kbd>
+            </button>
+            <button type="button" class="seg-btn is-active" id="btn-mode-ideal" data-mode="ideal">
+              MY IDEAL
+            </button>
+          </div>
+
+          <div class="step-picker">
+            <span class="ctrl-label">微</span>
+            <select id="select-fine-step" aria-label="微調整ステップ">
+              <option value="5">5</option>
+              <option value="10" selected>10</option>
+              <option value="20">20</option>
+            </select>
+            <span class="ctrl-label">粗</span>
+            <select id="select-coarse-step" aria-label="粗調整ステップ">
+              <option value="25">25</option>
+              <option value="50" selected>50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <button type="button" class="tool-btn" id="btn-select-all" title="全文字を選択して全体トラッキング (⌘A)">全選択 (⌘A)</button>
+          <span class="tool-sep" aria-hidden="true"></span>
+          <button type="button" class="tool-btn" id="btn-undo" title="元に戻す (⌘Z)" disabled>戻す</button>
+          <button type="button" class="tool-btn" id="btn-redo" title="やり直す (⇧⌘Z)" disabled>やり直す</button>
+          <span class="tool-sep" aria-hidden="true"></span>
+          <button type="button" class="tool-btn" id="btn-from-zero" title="全ペアを 0em から組み直す">素(0)から組む</button>
+          <button type="button" class="tool-btn" id="btn-reset-specimen" title="この文言を ENGINE 値へ戻す">文言リセット</button>
+          <button type="button" class="approve-btn" id="btn-approve" title="調整なしで確定（residual = 0 の正解として記録）">
+            このままOK（調整なし確定）
+          </button>
+        </div>
+      </div>
+
+      <section class="stage-section" aria-label="カーニングステージ">
+        <div class="stage-meta-bar">
+          <div class="stage-meta-left" id="stage-meta-left">MINCHO · 56px</div>
+          <div class="stage-meta-right">
+            <span class="mode-badge" id="stage-mode-badge">MY IDEAL</span>
+          </div>
+        </div>
+
+        <div class="stage-canvas" id="stage-canvas" tabindex="0" role="application" aria-label="カーニング調整エリア">
+          <div class="stage-stack" id="stage-stack">
+            <div class="specimen-raw is-mincho" id="stage-raw" aria-hidden="true"></div>
+            <div class="specimen-live ed-heading is-mincho" id="stage-live"></div>
+          </div>
+          <div class="hover-caret" id="hover-caret" aria-hidden="true"></div>
+          <div class="active-caret" id="active-caret" aria-hidden="true">
+            <div class="caret-tag" id="caret-tag"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="hud-section" aria-label="アクティブペア情報">
+        <div class="hud-pair-id">
+          <div class="hud-pair-glyphs" id="hud-pair-glyphs">— | —</div>
+          <div class="hud-pair-sub" id="hud-pair-sub">Pair 0 / 0</div>
+        </div>
+
+        <div class="hud-metrics">
+          <div class="metric-cell">
+            <span class="metric-label">ENGINE</span>
+            <span class="metric-val" id="hud-engine-val">0</span>
+            <span class="metric-em" id="hud-engine-em">0.000em</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">調整後</span>
+            <span class="metric-val" id="hud-tomo-val">0</span>
+            <span class="metric-em" id="hud-tomo-em">0.000em</span>
+          </div>
+          <div class="metric-cell is-delta">
+            <span class="metric-label">差分</span>
+            <span class="metric-val" id="hud-residual-val">0</span>
+            <span class="metric-em" id="hud-residual-em">0.000em</span>
+          </div>
+          <div class="metric-cell is-geo">
+            <span class="metric-label">GEOMETRY</span>
+            <span class="metric-geo-line" id="hud-geo-line">gap — · app — · ref —</span>
+          </div>
+        </div>
+
+        <div class="hud-nudge-group">
+          <button type="button" class="nudge-btn" id="btn-nudge-cminus" data-nudge="coarse-minus">-50</button>
+          <button type="button" class="nudge-btn" id="btn-nudge-fminus" data-nudge="fine-minus">-10</button>
+          <button type="button" class="nudge-btn" id="btn-nudge-fplus" data-nudge="fine-plus">+10</button>
+          <button type="button" class="nudge-btn" id="btn-nudge-cplus" data-nudge="coarse-plus">+50</button>
+          <button type="button" class="nudge-reset-btn" id="btn-reset-pair" title="このペアを ENGINE 値へ戻す (⌥0)">
+            このペアをリセット
+          </button>
+        </div>
+      </section>
+
+      <section class="strip-section" aria-label="全ペア一覧">
+        <div class="strip-head">
+          <span class="strip-title">PAIR DELTA STRIP</span>
+          <span class="strip-summary" id="strip-summary">調整済み 0 組</span>
+        </div>
+        <div class="pair-strip" id="pair-strip"></div>
+      </section>
+
+      <footer class="bench-footer">
+        <div class="note-row">
+          <label class="note-label" for="specimen-note">MEMO</label>
+          <input
+            type="text"
+            id="specimen-note"
+            class="note-input"
+            placeholder="この文言・書体の所感や気づき（例：濁点まわりが近い、欧文前をもう少し開けたい等）"
+            autocomplete="off"
+          />
+        </div>
+        <div class="shortcut-bar" aria-label="キーボードショートカット">
+          <span><kbd>←</kbd><kbd>→</kbd> ペア移動</span>
+          <span><kbd>⌘A</kbd> 全選択</span>
+          <span><kbd>⇧←→</kbd> / ドラッグ 範囲選択</span>
+          <span><kbd>⌥←</kbd><kbd>⌥→</kbd> ±微調整</span>
+          <span><kbd>⇧⌥←</kbd><kbd>⇧⌥→</kbd> ±粗調整</span>
+          <span><kbd>⌥0</kbd> リセット</span>
+          <span><kbd>Space</kbd> ENGINE比較</span>
+          <span><kbd>⇧Space</kbd> BEFORE(素)</span>
+          <span><kbd>⌘Z</kbd>/<kbd>⇧⌘Z</kbd> 戻す/やり直す</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> 文言切替</span>
+          <span><kbd>⌘S</kbd> 保存</span>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script type="module" src="/studio/studio.mjs"></script>
+</body>
+</html>

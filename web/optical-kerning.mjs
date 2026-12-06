@@ -1,28 +1,24 @@
 /**
- * optical-kerning.mjs — Research-Backed Asymmetric Optical Letter-Spacing Engine (v3.0)
+ * optical-kerning.mjs — Pairwise Optical Letter-Spacing Engine (v3.1)
  *
- * Grounded in primary typographic algorithms & browser text-shaping architecture:
  *   1. Native Latin Metrics & GPOS `kern` / `liga` Preservation (Butterick; Glyphs; W3C CSS Text 3):
  *      - Mixed/lowercase English words (`Official`, `Typography`, `Next.js`) are NEVER split into
- *        per-character `<span>` boxes with differing `letter-spacing` (which severs Blink/HarfBuzz
- *        shaping runs and destroys the type designer's GPOS `kern` table and asymmetric `n`/`o` sidebearings).
- *      - ALL CAPS runs (`WAVE`, `HIGH`, `LT`, `AI`) use a single `.ed-caps` container (`+0.055em` tracking +
- *        `font-kerning: normal`), preserving HarfBuzz GPOS diagonal kerning (`W+A`, `A+V`, `L+T`) while
- *        opening straight vertical stems (`H+I`). Pair-level overhang fallback runs ONLY when `<canvas>`
- *        proves the font lacks native GPOS kerning (`hasNativeLatinGposKern === false`).
- *   2. HT Letterspacer 3-Stage Polygon Model for Japanese & Wao Transitions (Torresi `htls/engine.py`):
- *      - Uses a DOM-attached hidden `<canvas>` so OpenType `"palt" 1` (`XPlacement` + `XAdvance`) matches
- *        live DOM glyph rendering to `< 0.001em`.
- *      - Clips scanlines to the font's ideographic reference zone (`zoneMargins` from `"国"/"東"`), clamps
- *        concavity penetration at `18%` of zone height (`setDepth`), and closes open counters at `45°`
- *        (`diagonize`) to compute perceived white area without 8%/92% bounding-spur artifacts.
- *   3. BubbleKern Zero-Zone & iKern Proximity + Triad Equilibrium (Omagari; Marini; Pelli/Bouma):
- *      - Keeps well-proportioned Kanji-Kanji pairs anchored at `0em` (BubbleKern zero-kern principle).
- *      - Protects open Kana personal space & narrow-kana-to-dense-kanji walls (`しい`, `とひ`, `と和` under
- *        over-tight `palt`) while tightening unkerned white holes (`ちょ`, `ょっ`, `って`, `ー`, `palt=0` kana)
- *        across coupled 3-character triplets.
- *   4. W3C JLReq Responsive Hakogumi Micro-Fitter (`fitProseParagraphs` / `observeProseHakogumi`):
+ *        per-character `<span>` boxes (which would sever Blink/HarfBuzz shaping runs and destroy the type
+ *        designer's GPOS `kern` table). ALL CAPS runs (`WAVE`, `AI`) stay one `.ed-caps` container.
+ *        A pair-level fallback runs ONLY when `<canvas>` proves the font lacks native GPOS kerning.
+ *   2. One pairwise rule for every other boundary (kanji, kana, Latin edge, digit, comma, bracket):
+ *      - Each glyph side is a per-scanline white profile read from the real rendered pixels on a DOM-attached
+ *        hidden `<canvas>` (same font, weight, `palt` and optical size as the page).
+ *      - A glyph owns the white of its own concavities up to a fixed depth and open scanlines close at 45°
+ *        (HT Letterspacer `setDepth` + `diagonize`, evaluated on the FACING contours of the actual pair).
+ *      - Perceived gap = blend of mean area and closest approach. The target is the font's own rhythm,
+ *        measured on its full-face ideographs — no category targets and no character or pair tables.
+ *      - Tsume only removes excess white and stops at the font's own kanji ink gap (2D approach and
+ *        horizontal projection); white is added only where the font left a real collision.
+ *      - Small marks keep part of their designed half-em body, so a comma still reads as a pause.
+ *   3. W3C JLReq Responsive Hakogumi Micro-Fitter (`fitProseParagraphs` / `observeProseHakogumi`):
  *      - Eliminates narrow-column mobile justification stretch while capping squeeze within crowding-safe bounds.
+ *   The vertical solver (`solveVerticalCanvasOpticalKerning`) still uses the earlier per-glyph margin model.
  */
 
 const _GRAPHEME_SEG =
@@ -233,8 +229,34 @@ export function hasNativeLatinGposKern(fontFamily, fontWeight = 600) {
   return hasKern;
 }
 
-function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
-  const cacheKey = `raw|${fontCss}|${featureSettings}|${unit}`;
+/**
+ * Load every webfont slice needed to draw `text` in `fontCss` (unicode-range subsets load lazily, and a
+ * `<canvas>` silently draws the fallback face until they arrive). Clears stale glyph measurements when a
+ * new face arrives.
+ */
+export async function ensureFontsForText(fontCss, text) {
+  if (typeof document === "undefined" || !document.fonts || typeof document.fonts.load !== "function") return;
+  try {
+    const before = document.fonts.status === "loaded" ? countLoadedFaces() : -1;
+    await document.fonts.load(fontCss, text);
+    if (before !== countLoadedFaces()) {
+      _GLYPH_CACHE.clear();
+      _GPOS_CACHE.clear();
+      _V_ADV_CACHE.clear();
+    }
+  } catch {
+    // An unparsable font shorthand only means there is nothing to wait for
+  }
+}
+
+function countLoadedFaces() {
+  let n = 0;
+  for (const face of document.fonts) if (face.status === "loaded") n++;
+  return n;
+}
+
+function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettings = "normal") {
+  const cacheKey = `raw|${fontCss}|${featureSettings}|${variationSettings}|${unit}`;
   if (_GLYPH_CACHE.has(cacheKey)) return _GLYPH_CACHE.get(cacheKey);
 
   const env = getAttachedCanvasCtx();
@@ -242,6 +264,9 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
   const { canvas, ctx } = env;
 
   canvas.style.fontFeatureSettings = featureSettings;
+  // A `<canvas>` draws variable fonts at the optical size of its own raster size (`S` px); the caller passes
+  // the `opsz` of the size the DOM really renders so sidebearings and heights match the page.
+  canvas.style.fontVariationSettings = variationSettings;
   ctx.clearRect(0, 0, CW, CH);
   ctx.font = fontCss;
   ctx.fontKerning = "normal";
@@ -264,6 +289,9 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
   let lFull = 1e6;
   let rFull = -1e6;
   const counters = [];
+  let inkPx = 0;
+  let silPx = 0;
+  let massMid = 0;
 
   for (let y = 0; y < CH; y++) {
     const row = y * CW * 4;
@@ -272,9 +300,11 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
     let prevInk = false;
     let segEnd = -1;
     let maxRunGap = 0;
+    let rowInk = 0;
     for (let x = 0; x < CW; x++) {
       const ink = img[row + x * 4 + 3] > 42;
       if (ink) {
+        rowInk++;
         if (lx < 0) lx = x;
         rx = x;
         if (y < colTop[x]) colTop[x] = y;
@@ -301,6 +331,11 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
       if (le < lFull) lFull = le;
       if (re > rFull) rFull = re;
       if (maxRunGap > 0.03) counters.push(maxRunGap);
+      // Ink mass of the row (for the true ink area) and its span (for the silhouette, counters filled);
+      // each row's midpoint weighted by its ink mass gives the horizontal centre of the glyph's ink
+      inkPx += rowInk;
+      silPx += rx + 1 - lx;
+      massMid += rowInk * (lx + rx + 1) * 0.5;
     }
   }
 
@@ -323,6 +358,9 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
       fullR,
       colTop,
       colBot,
+      inkArea: 0,
+      silArea: 0,
+      inkCx: Math.max(0.25, adv) * 0.5,
       empty: true,
     };
     _GLYPH_CACHE.set(cacheKey, emptyRes);
@@ -349,175 +387,830 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings) {
     fullR,
     colTop,
     colBot,
+    inkArea: inkPx / (S * S),
+    silArea: silPx / (S * S),
+    inkCx: (massMid / Math.max(1, inkPx) - OX) / S,
     empty: false,
   };
   _GLYPH_CACHE.set(cacheKey, raw);
   return raw;
 }
 
+// ---------------------------------------------------------------------------
+// 2. Pairwise Optical Gap Model (pure math — no DOM, no character tables)
+// ---------------------------------------------------------------------------
+//
+// Every boundary between two adjacent units is solved by ONE rule, whatever the glyphs are
+// (kanji, kana, Latin capitals or lowercase, digits, commas, brackets):
+//
+//   1. Each glyph side is a per-scanline "white" profile measured from real pixels: the distance from
+//      the advance edge to the first ink on that scanline (`Infinity` where the scanline has no ink).
+//   2. A glyph owns the white inside its own concavities only up to `depthEm` from its outermost ink,
+//      and open scanlines are closed at 45° (a 2D proximity envelope — HT Letterspacer's `setDepth` +
+//      `diagonize`, but evaluated on the FACING contours of the actual pair instead of one glyph at a time).
+//   3. The perceived gap of a pair is a blend of AREA (mean distance between the two facing envelopes)
+//      and PROXIMITY (their closest approach): `G = (1 - w) * mean + w * min`.
+//   4. The target is the font's own rhythm: the mean `G` of its full-face ideographs at natural metrics.
+//      `delta = target - G`, so dense kanji pairs solve to ~0 by themselves while sparse kana, diagonals,
+//      bars, lowercase x-height shapes and the dead half of full-width punctuation close up — and pairs
+//      that the font left too tight (a capital stem against a kanji wall) open.
+//   5. The closest approach never drops below a fixed share of the font's own kanji ink gap.
+//
+// Ink narrower than half an em keeps part of the half-em body the type designer set it in: a small mark
+// (a comma, a full stop, a middle dot) most of all, so it still reads as a pause after tightening, and a tall
+// narrow stroke (a bracket, a one-stem kana) a smaller share, so runs of narrow glyphs do not bunch up tighter
+// than the wide glyphs around them. The body is derived from the ink's position inside the glyph's own
+// advance, not from a character list.
+//
+// A glyph set against one edge of its advance (one sidebearing far wider than the other: a comma, a full
+// stop, either side of a bracket pair) carries a designed pause on its open side. Tsume removes the dead part
+// of that white but keeps a pause there: the tightening floor plus a share of the glyph's own ink width, so a
+// larger mark keeps a larger pause and the outside of a bracket stays wider than its inside. Which glyphs
+// these are is read from their sidebearings, not from a character list.
+
+export const OPTICAL_MODEL = Object.freeze({
+  // Perception
+  depthEm: 0.15, // how far a glyph owns the white inside its own concavities
+  proximityWeight: 0.6, // share of closest approach (vs mean area) in the perceived gap
+  // Tightening stops here (shares of the font's own kanji ink gap)
+  minApproachRatio: 1.0,
+  minProjectionRatio: 0.85,
+  // Opening happens only below here: a pair the font left closer than this is a collision
+  collisionApproachRatio: 0.6,
+  collisionProjectionRatio: 0.45,
+  // Glyphs that fill the ideographic face are already spaced by the em grid
+  fullBodyRatio: 0.9,
+  fullBodyStrength: 0.3,
+  // Ink narrower than half an em keeps part of the half-em body it was designed in: a small mark
+  // (no taller than `markMaxInkEm`: the pause after a comma) keeps `markBodyWeight` of it, a tall narrow
+  // stroke (a bracket, a one-stem kana) keeps `narrowBodyWeight`
+  narrowBodyEm: 0.5,
+  markMaxInkEm: 0.36,
+  markBodyWeight: 0.55,
+  narrowBodyWeight: 0.4,
+  // A glyph set against one edge of its advance (sidebearings differing by `edgeSetMinEm`, fully so from
+  // `edgeSetFullEm`) keeps a pause on its open side: the tightening floor plus `edgePauseEm` plus a share
+  // of its own ink — `markPauseRatio` of the optical size of a short mark (the square root of its
+  // silhouette area: a full stop's ring is a larger mark than a comma's teardrop, so it keeps the longer
+  // pause), `strokePauseRatio` of the ink width of a tall stroke (the outside of a bracket)
+  edgeSetMinEm: 0.25,
+  edgeSetFullEm: 0.45,
+  edgePauseEm: 0.08,
+  markPauseRatio: 0.8,
+  strokePauseRatio: 0.35,
+  // Ink boxes the font left nearly overlapping (under `collisionProjectionRatio` of its own box gap) while
+  // the contours pass each other on different rows (a voicing mark above a crossbar) are brought back to
+  // that box gap; the repair fades out up to this share, and wider pairs are left as the font set them
+  interlockReleaseRatio: 0.55,
+  // Extra air where the script changes (Japanese | Latin word); digits belong to the Japanese phrase
+  scriptSwitchEm: 0.035,
+  digitSwitchRatio: 0.4,
+  deadbandEm: 0.006,
+  maxTightenEm: 0.8,
+  maxOpenEm: 0.22,
+
+  // ---- 2D contour terms. They are read only between two formed glyphs whose sides carry their raw
+  // ---- scanline profiles and form metrics (see `buildOpticalSide`); without them the rules above stand alone.
+  // Vertical bypass. When the closest approach of two inks on the rows they SHARE is wider than the gap of
+  // their ink boxes by more than `overhangDeadzoneEm`, one glyph tucks under or over the other: the pair is
+  // then read through envelopes `deepDepthEm` deep (fully so `overhangBlendEm` past the deadzone) and the box
+  // floor is relieved by `overhangGain` of the bypass. Inks that share no row count as `overhangOpenEm`.
+  deepDepthEm: 0.34,
+  overhangDeadzoneEm: 0.215,
+  overhangBlendEm: 0.16,
+  overhangGain: 0.62,
+  overhangOpenEm: 0.45,
+  // The box floor of two formed glyphs sits this much above `minProjectionRatio`
+  projectionBoost: 0.05,
+  // True 2D distance between the two inks: never under this share of the font's own ink clearance
+  euclidRatio: 1.1,
+  euclidAirShare: 0.8,
+  // A glyph fills the ideographic face only when its silhouette covers this share of the reference silhouette
+  fullBodyAreaRatio: 0.72,
+  // A tall narrow stroke of a syllabary (ink narrower than `syllabaryBodyEm`) keeps this share of that body
+  syllabaryBodyEm: 0.53,
+  syllabaryBodyWeight: 0.4,
+  // Two silhouettes that are BOTH sparser than `sparseThreshold` of the reference silhouette keep more air
+  sparseThreshold: 0.42,
+  sparsityTargetEm: 0.044,
+  sparsityApproachEm: 0.035,
+  // A bar thinner than `thinBarCoverage` of the face height that meets its neighbour head-on (bypass under
+  // `headOnBypassEm`) keeps a cushion of up to `tJunctionEm`
+  thinBarCoverage: 0.28,
+  thinBarFade: 0.15,
+  headOnBypassEm: 0.1,
+  tJunctionEm: 0.055,
+  tJunctionApproachShare: 0.8,
+  // In a face whose reference ideographs are inked more densely than `heavyStrokeDensity`, sparse glyphs get
+  // back `heavyStrokeGain` of the excess (the heavy reference pair lost that air to its stroke weight)
+  heavyStrokeDensity: 0.42,
+  heavyStrokeGain: 0.4,
+  heavyApproachShare: 0.85,
+  // The ink centres of two formed glyphs of one script are never closer than this cadence
+  pitchFloorBase: 0.38,
+  pitchMinWGain: 0.32,
+  pitchMaxWGain: 0.22,
+  pitchHeavyShare: 0.8,
+  // Script switch by contour. A boundary whose mean and closest envelope distances differ by less than
+  // `waoWallSpanEm` is two parallel walls (fading out over `waoWallFadeEm`): it keeps the whole switch air and
+  // is opened towards the rhythm by `waoOpenStrength`. A wedge keeps `waoWedgeSwitchRatio` of the air, and
+  // every em of span beyond `waoWedgeMinEm` lets its near point `waoWedgeGain` closer. Only a boundary whose
+  // near point lies within `waoEdgeReachEm` of the top or the bottom of the face is a wedge (fully so
+  // `waoEdgeFadeEm` nearer): a bowl that comes closest inside the face keeps the air of a wall.
+  waoWallSpanEm: 0.15,
+  waoWallFadeEm: 0.07,
+  waoWedgeMinEm: 0.13,
+  waoWedgeSwitchRatio: 0.25,
+  waoWedgeGain: 1.45,
+  waoOpenStrength: 0.82,
+  waoWedgeCollisionShare: 0.8,
+  waoEdgeReachEm: 0.24,
+  waoEdgeFadeEm: 0.12,
+  collisionMinEm: 0.03,
+  // Two formed inks are never left closer than this in 2D (0.08em once the output's 0.004em dead zone is taken off)
+  minInkClearanceEm: 0.084,
+});
+
 /**
- * Compute HT Letterspacer (`htls/engine.py`) zone-clipped, depth-clamped (`depthRatio`),
- * `45°` diagonized effective sidebearings (`effLead`, `effTrail`) on a rasterized glyph.
+ * Close a per-scanline white profile into the glyph's own territory envelope.
+ * @param {ArrayLike<number>} white  distance from the advance edge to the first ink per scanline (`Infinity` = no ink)
+ * @param {object} opts  `depthEm`, `stepEm` (horizontal em per scanline at 45°), `fallbackMin` (used when the band holds no ink),
+ *                       `bodyWhite` + `bodyWeight` (small-mark body territory)
  */
-function computeHTLSMargins(raw, zTop, zBot, depthRatio = 0.18, scale = 1.0) {
-  if (!raw || raw.empty) {
-    return {
-      effLead: 0.14 * scale,
-      effTrail: 0.14 * scale,
-      lsb: 0.12 * scale,
-      rsb: 0.12 * scale,
-      bodySpan: 0,
-      internalCounter: 0.12 * scale,
-      adv: (raw ? raw.adv : 0.25) * scale,
-      raw,
-      scale,
-    };
+export function buildSideEnvelope(white, opts = {}) {
+  const { depthEm = OPTICAL_MODEL.depthEm, stepEm = 1 / 120, fallbackMin = 0, bodyWhite = null, bodyWeight = 0 } = opts;
+  const n = white.length;
+  let min = Infinity;
+  for (let i = 0; i < n; i++) if (white[i] < min) min = white[i];
+  if (!Number.isFinite(min)) min = fallbackMin;
+  const cap = min + depthEm;
+  const env = new Float64Array(n);
+  for (let i = 0; i < n; i++) env[i] = white[i] < cap ? white[i] : cap;
+  for (let i = 1; i < n; i++) if (env[i] > env[i - 1] + stepEm) env[i] = env[i - 1] + stepEm;
+  for (let i = n - 2; i >= 0; i--) if (env[i] > env[i + 1] + stepEm) env[i] = env[i + 1] + stepEm;
+  if (bodyWhite !== null && bodyWeight > 0) {
+    for (let i = 0; i < n; i++) env[i] = (1 - bodyWeight) * env[i] + bodyWeight * Math.min(bodyWhite, env[i]);
   }
-  const z0 = Math.max(0, Math.min(CH - 1, zTop));
-  const z1 = Math.max(z0, Math.min(CH - 1, zBot));
+  return env;
+}
 
-  let lExt = 1e6;
-  let rExt = -1e6;
-  for (let y = z0; y <= z1; y++) {
-    if (raw.fullL[y] < lExt) lExt = raw.fullL[y];
-    if (raw.fullR[y] > rExt) rExt = raw.fullR[y];
-  }
-  if (lExt > 1e5) {
-    lExt = raw.lFull;
-    rExt = raw.rFull;
-  }
-
-  const zoneH = Math.max(0.25, (z1 - z0) / S);
-  const depth = zoneH * depthRatio;
-  const maxDL = lExt + depth;
-  const minDR = rExt - depth;
-  const n = z1 - z0 + 1;
-  const mL = new Float32Array(n);
-  const mR = new Float32Array(n);
-
+/**
+ * Perceived gap between a trailing envelope and the following leading envelope.
+ * Returns `{ mean, min, proj, gap, nearRow, coreRows }` — `mean` is the area term, `min` the closest 2D approach
+ * of the two envelopes, `proj` the gap between their horizontal projections (the two ink boxes), all in em and
+ * linear in any kerning added to the pair; `nearRow` is the row of the closest approach inside the face (counted
+ * from its first row, the middle of a run of ties) and `coreRows` the number of rows of the face.
+ * `core` (`{ start, end }` row indices) limits the area term to the ideographic face when the envelopes also
+ * cover the rows above and below it.
+ */
+export function measurePairGap(trailEnv, leadEnv, proximityWeight = OPTICAL_MODEL.proximityWeight, core = null) {
+  const n = Math.min(trailEnv.length, leadEnv.length);
+  if (n === 0) return { mean: 0, min: 0, proj: 0, gap: 0 };
+  // The AREA term is read on the core rows (the ideographic face); collisions are read on every row, so the
+  // arm of a corner bracket or a descender outside the face still counts as ink that must not be run into.
+  const c0 = core ? Math.max(0, Math.min(n - 1, core.start)) : 0;
+  const c1 = core ? Math.max(c0 + 1, Math.min(n, core.end)) : n;
+  let sum = 0;
+  let coreMin = Infinity;
+  let first = c0;
+  let last = c0;
+  let min = Infinity;
+  let minTrail = Infinity;
+  let minLead = Infinity;
   for (let i = 0; i < n; i++) {
-    const y = z0 + i;
-    mL[i] = Math.min(raw.fullL[y], maxDL);
-    mR[i] = Math.max(raw.fullR[y], minDR);
+    const d = trailEnv[i] + leadEnv[i];
+    if (i >= c0 && i < c1) {
+      sum += d;
+      if (d < coreMin - 1e-9) {
+        coreMin = d;
+        first = i;
+        last = i;
+      } else if (d <= coreMin + 1e-9) {
+        last = i;
+      }
+    }
+    if (d < min) min = d;
+    if (trailEnv[i] < minTrail) minTrail = trailEnv[i];
+    if (leadEnv[i] < minLead) minLead = leadEnv[i];
   }
-
-  // HTLetterspacer `diagonize`: close open counters at 45 degrees (1px horizontal per 1px vertical)
-  const stepEm = 1 / S;
-  for (let i = 0; i < n - 1; i++) {
-    if (mL[i + 1] - mL[i] > stepEm) mL[i + 1] = mL[i] + stepEm;
-    if (mR[i + 1] - mR[i] < -stepEm) mR[i + 1] = mR[i] - stepEm;
-  }
-  for (let i = n - 2; i >= 0; i--) {
-    if (mL[i] - mL[i + 1] > stepEm) mL[i] = mL[i + 1] + stepEm;
-    if (mR[i] - mR[i + 1] < -stepEm) mR[i] = mR[i + 1] - stepEm;
-  }
-
-  let sumCavL = 0;
-  let sumCavR = 0;
-  for (let i = 0; i < n; i++) {
-    sumCavL += Math.max(0, mL[i] - lExt);
-    sumCavR += Math.max(0, rExt - mR[i]);
-  }
-  const cavL = sumCavL / n;
-  const cavR = sumCavR / n;
-
-  // HTLetterspacer `distanceL / distanceR`: subtract out-of-zone overhang protrusion
-  const distL = Math.max(0, lExt - raw.lFull);
-  const distR = Math.max(0, raw.rFull - rExt);
-
-  const effLead = (lExt - distL + cavL) * scale;
-  const effTrail = (raw.adv - rExt - distR + cavR) * scale;
-
+  const mean = sum / (c1 - c0);
   return {
-    effLead,
-    effTrail,
-    lsb: raw.lsb * scale,
-    rsb: raw.rsb * scale,
-    bodySpan: raw.bodySpan * scale,
-    internalCounter: raw.internalCounter * scale,
-    adv: raw.adv * scale,
-    raw,
-    scale,
+    mean,
+    min,
+    proj: minTrail + minLead,
+    gap: (1 - proximityWeight) * mean + proximityWeight * coreMin,
+    nearRow: (first + last) * 0.5 - c0,
+    coreRows: c1 - c0,
   };
 }
 
-function getJpReferenceMetrics(jpFontCss, jpFeatures) {
-  const key = `jpref|${jpFontCss}|${jpFeatures}`;
-  if (_GLYPH_CACHE.has(key)) return _GLYPH_CACHE.get(key);
+/**
+ * The pause an edge-set glyph keeps on its open side, from its own metrics alone (em): `lsb` / `rsb`
+ * (advance edge to ink box), `inkW`, `inkH` and `inkArea` (silhouette area in em², the ink box when omitted).
+ * Returns `{ lead, trail }` — the extra white kept beyond the tightening floor on that side; both are 0 for a
+ * glyph that sits in the middle of its advance.
+ */
+export function measureEdgePause(metrics, model = OPTICAL_MODEL) {
+  const { lsb = 0, rsb = 0, inkW = 0, inkH = 0, inkArea = inkW * inkH } = metrics || {};
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  const edge = clamp01((Math.abs(rsb - lsb) - model.edgeSetMinEm) / Math.max(1e-6, model.edgeSetFullEm - model.edgeSetMinEm));
+  if (!(edge > 0) || !(inkW > 0)) return { lead: 0, trail: 0 };
+  const tall = clamp01((inkH - model.markMaxInkEm) / Math.max(1e-6, model.narrowBodyEm - model.markMaxInkEm));
+  const asMark = model.markPauseRatio * Math.sqrt(Math.max(0, inkArea));
+  const asStroke = model.strokePauseRatio * inkW;
+  const pause = edge * (model.edgePauseEm + asMark + (asStroke - asMark) * tall);
+  return rsb > lsb ? { lead: 0, trail: pause } : { lead: pause, trail: 0 };
+}
 
-  const r1 = rasterizeGlyphScanlines("国", jpFontCss, jpFeatures);
-  const r2 = rasterizeGlyphScanlines("東", jpFontCss, jpFeatures);
-  if (!r1 || !r2) {
-    return { zTop: BASE_Y - 96, zBot: BASE_Y + 8, refCh: 0.19 };
+/**
+ * Solve the kerning of every boundary in a line from side envelopes alone.
+ *
+ * @param {Array<{trail: Float64Array|null, lead: Float64Array|null, script?: string, lock?: boolean, fullBody?: boolean, kernNext?: number,
+ *        leadInk?: number, trailInk?: number, leadPause?: number, trailPause?: number}>} sides
+ *        `script` is `"cjk" | "latin" | "digit" | "space"`; `lock` freezes both boundaries of the unit at 0;
+ *        `fullBody` marks a glyph whose ink fills the ideographic face; `leadInk` / `trailInk` are the glyph's
+ *        own sidebearings (advance edge to ink box) and `leadPause` / `trailPause` the pause it keeps on an
+ *        open side (see `measureEdgePause`). Sides built by `buildOpticalSide` also carry the raw scanline
+ *        profiles (`rawLead` / `rawTrail`), the envelopes read between two formed glyphs (`formLead` /
+ *        `formTrail`, and `deepLead` / `deepTrail` for a vertical bypass) and the form metrics
+ *        (`densityLead|Trail`, `vCovLead|Trail`, `inkWLead|Trail`, `inkHLead|Trail`, `cLead|cTrail`) that the 2D
+ *        contour terms read; sides without them are solved by the envelope rules alone.
+ * @param {{targetGap: number, minInk: number, minProj: number, minEuclid?: number, fontInkDensity?: number, stepEm?: number,
+ *        core?: {start:number,end:number}|null}} reference  the font's own rhythm (see `measureReferenceRhythm`)
+ * @param {object} [options]  `contextEm` (tone / irradiation / size offset), `strength` (0..1), `stepEm` (em per scanline) and model overrides
+ * @returns {{delta: Float64Array, gaps: Array<{mean:number,min:number,proj:number,box:number,gap:number,bypass:number}|null>}}
+ */
+export function solveOpticalGaps(sides, reference, options = {}) {
+  const model = { ...OPTICAL_MODEL, ...(options.model || {}) };
+  const contextEm = options.contextEm || 0;
+  const strength = options.strength ?? 1;
+  const stepEm = options.stepEm || reference.stepEm || 1 / 120;
+  const core = reference.core || null;
+  const pw = model.proximityWeight;
+  const nPairs = Math.max(0, sides.length - 1);
+  const delta = new Float64Array(nPairs);
+  const gaps = new Array(nPairs).fill(null);
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+  for (let i = 0; i < nPairs; i++) {
+    const a = sides[i];
+    const b = sides[i + 1];
+    if (!a || !b || a.lock || b.lock || !a.trail || !b.lead) continue;
+    const aWest = a.script === "latin" || a.script === "digit";
+    const bWest = b.script === "latin" || b.script === "digit";
+    if (aWest && bWest) continue;
+
+    // The pause of an edge-set glyph. Two glyphs hugging the same edge (a full stop before a closing
+    // bracket, a bracket inside a bracket) are one cluster and set solid; an open side that faces another
+    // open side (a closing bracket before an opening one) keeps ONE pause, the larger.
+    const pauseA = b.trailPause > 0 ? 0 : a.trailPause || 0;
+    const pauseB = a.leadPause > 0 ? 0 : b.leadPause || 0;
+    const pause = Math.max(pauseA, pauseB);
+
+    // The 2D contour terms below need the raw scanline profiles of both facing sides. They are read only
+    // between two formed glyphs: a glyph that carries a pause on either side, or whose ink is no larger than
+    // a mark both ways, keeps the rule it already had (its body and its pause set the gap), and so does the
+    // glyph beside it.
+    const hasRaw = Boolean(a.rawTrail && b.rawLead);
+    const edgeFree = !(a.leadPause > 0 || a.trailPause > 0 || b.leadPause > 0 || b.trailPause > 0);
+    const smallA = a.inkWTrail <= model.markMaxInkEm && a.inkHTrail <= model.markMaxInkEm;
+    const smallB = b.inkWLead <= model.markMaxInkEm && b.inkHLead <= model.markMaxInkEm;
+    const formed = hasRaw && edgeFree && !smallA && !smallB;
+
+    // Between two formed glyphs a narrow stroke is read with the body it keeps among letterforms
+    // (`formTrail` / `formLead`, see `buildOpticalSide`); beside a mark it keeps the envelope it always had.
+    const trailEnv = formed && a.formTrail ? a.formTrail : a.trail;
+    const leadEnv = formed && b.formLead ? b.formLead : b.lead;
+    const kern = a.kernNext || 0;
+    const gStd = measurePairGap(trailEnv, leadEnv, pw, core);
+    gStd.mean += kern;
+    gStd.min += kern;
+    gStd.proj += kern;
+    gStd.gap += kern;
+    // The gap between the two ink boxes: from the glyphs' own sidebearings when the sides carry them (a
+    // body-blended envelope reads narrow ink nearer to its body edge than it is), else the envelope projection
+    const hasInk = Number.isFinite(a.trailInk) && Number.isFinite(b.leadInk);
+    const box = hasInk ? a.trailInk + b.leadInk + kern : gStd.proj;
+
+    // 1. Vertical bypass. When the facing inks sit on different rows (the closest approach on shared rows
+    //    is far wider than the gap between the ink boxes) one glyph can tuck into the empty quadrant of the
+    //    other: the pair is read through deeper envelopes and the box floor is relieved by the bypass.
+    let rawBypass = 0;
+    if (formed) {
+      const sameRow = measureSameRowGap(a.rawTrail, b.rawLead);
+      rawBypass = Number.isFinite(sameRow) ? sameRow + kern - box : model.overhangOpenEm;
+    }
+    const bypass = Math.max(0, rawBypass - model.overhangDeadzoneEm);
+    const beta = clamp01(bypass / Math.max(1e-6, model.overhangBlendEm));
+    const g = { mean: gStd.mean, min: gStd.min, proj: gStd.proj, gap: gStd.gap, box, bypass: rawBypass };
+    if (beta > 0 && a.deepTrail && b.deepLead) {
+      const gDeep = measurePairGap(a.deepTrail, b.deepLead, pw, core);
+      g.mean += beta * (gDeep.mean + kern - gStd.mean);
+      g.min += beta * (gDeep.min + kern - gStd.min);
+      g.gap += beta * (gDeep.gap + kern - gStd.gap);
+    }
+    gaps[i] = g;
+
+    // 2. Script switch. The air kept where the script changes follows the shape of the boundary: two
+    //    parallel walls (a stem beside a full-face glyph) keep all of it and may be opened up to the rhythm,
+    //    an open wedge (a diagonal whose foot is the only near point) keeps a share and lets the foot closer.
+    let extra = 0;
+    let wedgeRelief = 0;
+    let wallOpen = 0;
+    if (aWest !== bWest) {
+      const digitSide = (aWest ? a.script : b.script) === "digit";
+      extra = model.scriptSwitchEm * (digitSide ? model.digitSwitchRatio : 1);
+      if (formed) {
+        const wedgeSpan = gStd.mean - gStd.min;
+        const wallness = clamp01((model.waoWallSpanEm - wedgeSpan) / Math.max(1e-6, model.waoWallFadeEm));
+        // A wedge has its near point at the edge of the face (a foot, the tip of an arm) with open air
+        // beyond it. A bowl whose near point sits inside the face is flanked by ink above and below: it is
+        // no wedge, however much its mean and closest distances differ.
+        const edgeEm = Math.min(gStd.nearRow, gStd.coreRows - 1 - gStd.nearRow) * stepEm;
+        const edge = clamp01((model.waoEdgeReachEm - edgeEm) / Math.max(1e-6, model.waoEdgeFadeEm));
+        extra *= 1 - edge * (1 - model.waoWedgeSwitchRatio) * (1 - wallness);
+        wedgeRelief = edge * model.waoWedgeGain * Math.max(0, wedgeSpan - model.waoWedgeMinEm);
+        wallOpen = wallness * Math.max(0, (reference.targetGap + extra - gStd.gap - model.deadbandEm) * model.waoOpenStrength);
+      }
+    }
+
+    // 3. Open forms (same script, formed glyphs). Two sparse silhouettes carry their own counter air and are
+    //    not set as close as two full faces; a thin bar that points head-on into its neighbour keeps a
+    //    cushion; and in a heavy face (ink density of the reference faces above heavyStrokeDensity) sparse
+    //    glyphs get back the air that the heavy reference pair lost to its stroke weight.
+    let openAir = 0;
+    let approachAir = 0;
+    let heavyAir = 0;
+    const shaped = formed && aWest === bWest && Number.isFinite(a.densityTrail) && Number.isFinite(b.densityLead);
+    if (shaped) {
+      const maxDensity = Math.max(a.densityTrail, b.densityLead);
+      const minDensity = Math.min(a.densityTrail, b.densityLead);
+      const mutualSparse = clamp01((model.sparseThreshold - maxDensity) / Math.max(0.05, model.sparseThreshold));
+      const minCover = Math.min(a.vCovTrail, b.vCovLead);
+      const headOn = minCover < model.thinBarCoverage && rawBypass < model.headOnBypassEm;
+      const barAir = headOn ? model.tJunctionEm * clamp01((model.thinBarCoverage - minCover) / Math.max(1e-6, model.thinBarFade)) : 0;
+      const heavyExcess = Math.max(0, (reference.fontInkDensity || 0) - model.heavyStrokeDensity);
+      heavyAir = clamp01(1 - 0.5 * (maxDensity + minDensity)) * heavyExcess * model.heavyStrokeGain;
+      openAir = mutualSparse * model.sparsityTargetEm + barAir + heavyAir;
+      approachAir = mutualSparse * model.sparsityApproachEm + model.tJunctionApproachShare * barAir + model.heavyApproachShare * heavyAir;
+    }
+
+    // 4. Tsume removes excess white: the perceived gap is pulled DOWN to the font's own rhythm, never up.
+    let tighten = Math.min(0, reference.targetGap + extra + openAir - g.gap + model.deadbandEm);
+    if (a.fullBody && b.fullBody) tighten *= model.fullBodyStrength;
+    tighten *= strength;
+    const wanted = tighten;
+
+    // ...and stops at the first of these floors:
+    // (a) the closest approach of the two envelopes reaches the font's own ink gap
+    const stopApproach = model.minApproachRatio * reference.minInk + extra + approachAir - wedgeRelief - g.min;
+    // (b) the true 2D distance between the two inks reaches the font's own ink clearance (two parallel
+    //     diagonals are closer than any single scanline shows)
+    let stopEuclid = -Infinity;
+    if (formed && reference.minEuclid > 0) {
+      const radius = model.euclidRatio * reference.minEuclid + extra + model.euclidAirShare * approachAir - wedgeRelief;
+      if (radius > 0) stopEuclid = measureEuclidStop(a.rawTrail, b.rawLead, radius, stepEm) - kern;
+    }
+    // (c) the two ink boxes reach the font's own box gap, relieved by the vertical bypass
+    const projRatio = model.minProjectionRatio + (formed ? model.projectionBoost : 0);
+    const stopProj = projRatio * reference.minProj - model.overhangGain * bypass + extra - gStd.proj;
+    // (d) the ink centres of two formed glyphs of one script keep a cadence that grows with their widths
+    let stopPitch = -Infinity;
+    if (shaped && Number.isFinite(a.cTrail) && Number.isFinite(b.cLead)) {
+      const wMin = Math.min(a.inkWTrail, b.inkWLead);
+      const wMax = Math.max(a.inkWTrail, b.inkWLead);
+      const minPitch = model.pitchFloorBase + model.pitchMinWGain * wMin + model.pitchMaxWGain * wMax + model.pitchHeavyShare * heavyAir;
+      stopPitch = minPitch - (a.cTrail + b.cLead + kern);
+    }
+    // (e) the pause of an edge-set glyph
+    const stopPause = pause > 0 ? model.minProjectionRatio * reference.minProj + extra + pause - box : -Infinity;
+    const stop = Math.max(stopApproach, stopEuclid, stopProj, stopPitch, stopPause);
+    if (tighten < stop) tighten = Math.min(0, stop);
+
+    // White is only ADDED where the font left a real collision: two contours facing each other too closely
+    // (a capital stem against an ideograph wall), or two ink boxes nearly overlapping...
+    const collideInk = Math.max(
+      model.collisionMinEm,
+      model.collisionApproachRatio * reference.minInk - model.waoWedgeCollisionShare * wedgeRelief
+    );
+    const collideBox = model.collisionProjectionRatio * reference.minProj;
+    // ...including the near miss the closest approach cannot see: the contours pass each other on different
+    // rows (so the approach reads the pair as clear) while the boxes are far closer than the font sets its
+    // own ideographs. Such a pair is brought back to that box gap; the repair fades out towards
+    // `interlockReleaseRatio`, so pairs the font merely set snug are left alone.
+    const apart = clamp01((gStd.min - extra - collideInk) / Math.max(1e-6, model.minApproachRatio * reference.minInk - collideInk));
+    const releaseBox = model.interlockReleaseRatio * reference.minProj;
+    const near = clamp01((releaseBox - box) / Math.max(1e-6, releaseBox - collideBox));
+    const interlock = apart * near * Math.max(0, reference.minProj - box);
+    // ...and where a script switch sets two parallel walls closer than the rhythm of the line (`wallOpen`)
+    const open = Math.max(0, collideInk + extra - gStd.min, collideBox + extra - gStd.proj, interlock, wallOpen) * strength;
+    let d = (open > 0 ? open : tighten) + contextEm;
+    // ...and two formed inks are never left closer than `minInkClearanceEm` in 2D, whether the font set them
+    // so or the context offset would
+    let clearance = -Infinity;
+    if (formed && model.minInkClearanceEm > 0) {
+      clearance = measureEuclidStop(a.rawTrail, b.rawLead, model.minInkClearanceEm, stepEm) - kern;
+      if (clearance > 0) clearance *= strength;
+    }
+    const cleared = d < clearance;
+    if (cleared) d = clearance;
+    delta[i] = Math.max(-model.maxTightenEm, Math.min(model.maxOpenEm, d));
+    // Which rule set the pair (for calibration tools): the rhythm target, one of the floors, or an opening
+    if (cleared) g.rule = "clearance";
+    else if (open > 0) g.rule = "open";
+    else if (!(wanted < stop)) g.rule = "rhythm";
+    else if (stop === stopPause) g.rule = "pause";
+    else if (stop === stopPitch) g.rule = "pitch";
+    else if (stop === stopEuclid) g.rule = "euclid";
+    else if (stop === stopProj) g.rule = "box";
+    else g.rule = "approach";
+    if (options.trace) {
+      g.trace = { wanted, stopApproach, stopEuclid, stopProj, stopPitch, stopPause, extra, openAir, approachAir, heavyAir, wedgeRelief, wallOpen, open, beta };
+    }
   }
-  const rawTop = Math.round((r1.yMin + r2.yMin) / 2);
-  const rawBot = Math.round((r1.yMax + r2.yMax) / 2);
-  const trim = Math.round((rawBot - rawTop) * 0.06);
-  const zTop = rawTop + trim;
-  const zBot = rawBot - trim;
+  return { delta, gaps };
+}
 
-  const m1 = computeHTLSMargins(r1, zTop, zBot, 0.18, 1.0);
-  const m2 = computeHTLSMargins(r2, zTop, zBot, 0.18, 1.0);
-  const refCh = 0.5 * (m1.effTrail + m2.effLead + (m2.effTrail + m1.effLead));
-  const res = { zTop, zBot, refCh };
+/**
+ * The font's own rhythm: mean perceived gap and mean closest ink approach over every ordered pair of
+ * reference side envelopes (full-face ideographs at natural metrics). Sides that also carry their raw
+ * scanline profiles and form metrics (see `buildOpticalSide`) add the font's own 2D ink clearance
+ * (`minEuclid`), its ideographic face (`faceW`, `faceH`, `silArea`, `inkArea`) and the ink density of that
+ * face (`fontInkDensity`: how heavy the strokes are).
+ */
+export function measureReferenceRhythm(referenceSides, proximityWeight = OPTICAL_MODEL.proximityWeight, core = null, stepEm = 1 / 120) {
+  let sumGap = 0;
+  let sumMin = 0;
+  let sumProj = 0;
+  let count = 0;
+  let sumEuclid = 0;
+  let countEuclid = 0;
+  for (const a of referenceSides) {
+    for (const b of referenceSides) {
+      if (!a.trail || !b.lead) continue;
+      const g = measurePairGap(a.trail, b.lead, proximityWeight, core);
+      sumGap += g.gap;
+      sumMin += g.min;
+      sumProj += g.proj;
+      count++;
+      if (a.rawTrail && b.rawLead) {
+        const c = measureInkClearance(a.rawTrail, b.rawLead, stepEm);
+        if (Number.isFinite(c)) {
+          sumEuclid += c;
+          countEuclid++;
+        }
+      }
+    }
+  }
+  if (!count) return { targetGap: 0.2, minInk: 0.1, minProj: 0.09, core, stepEm };
+  const res = { targetGap: sumGap / count, minInk: sumMin / count, minProj: sumProj / count, core, stepEm };
+  if (countEuclid) res.minEuclid = sumEuclid / countEuclid;
+  let faces = 0;
+  let faceW = 0;
+  let faceH = 0;
+  let silArea = 0;
+  let inkArea = 0;
+  for (const s of referenceSides) {
+    if (!(s.inkWLead > 0) || !(s.inkHLead > 0) || !(s.silAreaLead > 0)) continue;
+    faces++;
+    faceW += s.inkWLead;
+    faceH += s.inkHLead;
+    silArea += s.silAreaLead;
+    inkArea += s.inkAreaLead || 0;
+  }
+  if (faces) {
+    res.faceW = faceW / faces;
+    res.faceH = faceH / faces;
+    res.silArea = silArea / faces;
+    res.inkArea = inkArea / faces;
+    res.fontInkDensity = res.inkArea / Math.max(0.25, res.faceW * res.faceH);
+  }
+  return res;
+}
+
+/**
+ * Closest approach of two facing raw scanline profiles on the rows where BOTH hold ink (em); `Infinity` when
+ * the two inks share no row.
+ */
+export function measureSameRowGap(rawTrail, rawLead) {
+  const n = Math.min(rawTrail.length, rawLead.length);
+  let min = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = rawTrail[i] + rawLead[i];
+    if (d < min) min = d;
+  }
+  return min;
+}
+
+/**
+ * True 2D distance between two facing inks (em), from their raw scanline profiles: the smallest distance
+ * between the trailing ink edge on one row and the leading ink edge on another. Rows are `stepEm` apart.
+ * Negative when the inks overlap on a shared row; `Infinity` when either side holds no ink.
+ */
+export function measureInkClearance(rawTrail, rawLead, stepEm = 1 / 120) {
+  const n = Math.min(rawTrail.length, rawLead.length);
+  let best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const wt = rawTrail[i];
+    if (!(wt < Infinity)) continue;
+    for (let j = 0; j < n; j++) {
+      const wl = rawLead[j];
+      if (!(wl < Infinity)) continue;
+      const dy = (i - j) * stepEm;
+      if (dy >= best || -dy >= best) continue;
+      const dx = wt + wl;
+      const d = i === j ? dx : Math.hypot(dx > 0 ? dx : 0, dy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * The kerning at which the 2D distance between two facing inks equals `radius` (em): any smaller value
+ * brings a point of one ink inside a disc of that radius around a point of the other. `-Infinity` when the
+ * two inks can never come that close.
+ */
+export function measureEuclidStop(rawTrail, rawLead, radius, stepEm = 1 / 120) {
+  const n = Math.min(rawTrail.length, rawLead.length);
+  const span = Math.ceil(radius / stepEm);
+  const r2 = radius * radius;
+  let best = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const wt = rawTrail[i];
+    if (!(wt < Infinity)) continue;
+    const j1 = Math.min(n - 1, i + span);
+    for (let j = Math.max(0, i - span); j <= j1; j++) {
+      const wl = rawLead[j];
+      if (!(wl < Infinity)) continue;
+      const dy = (i - j) * stepEm;
+      const h2 = r2 - dy * dy;
+      if (h2 <= 0) continue;
+      const v = Math.sqrt(h2) - (wt + wl);
+      if (v > best) best = v;
+    }
+  }
+  return best;
+}
+
+/**
+ * Build one solver side from the measured profile of a unit (see `measureOpticalLineGeometry`): the two
+ * territory envelopes at the standard and the deep concavity depth, the raw scanline profiles, the ink
+ * sidebearings, the pause of an edge-set glyph, and the form metrics the 2D terms of `solveOpticalGaps`
+ * read (silhouette density, vertical coverage, ink width and height, ink-centre margins).
+ * `reference` (from `measureReferenceRhythm`) may be `null` while the reference sides themselves are built.
+ */
+export function buildOpticalSide(profile, reference = null, options = {}) {
+  const model = { ...OPTICAL_MODEL, ...(options.model || {}) };
+  const stepEm = options.stepEm || 1 / 120;
+  const script = (profile && profile.script) || "cjk";
+  if (!profile || profile.lock || !profile.lead || !profile.trail) return { lock: true, script, trail: null, lead: null };
+  const L = profile.lead;
+  const T = profile.trail;
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  const inked = !L.empty && !T.empty;
+  const body = Boolean(profile.body);
+  // The pause an edge-set glyph (a comma, a full stop, a bracket) keeps on its open side
+  const pause =
+    body && inked
+      ? measureEdgePause({ lsb: L.bearing, rsb: T.bearing, inkW: L.inkW, inkH: L.inkH, inkArea: L.silArea }, model)
+      : { lead: 0, trail: 0 };
+  const edgeSet = pause.lead > 0 || pause.trail > 0;
+
+  // Narrow ink keeps part of the body window of its own advance that holds it. Beside a mark every narrow
+  // glyph keeps the half-em window (`narrowBodyEm`), a small mark most of it and a tall stroke less.
+  // Between two formed glyphs (`asForm`) a tall narrow stroke of a syllabary keeps `syllabaryBodyWeight` of a
+  // slightly wider window (`syllabaryBodyEm`), so runs of narrow glyphs do not bunch up.
+  const asMark = (s) => edgeSet || s.inkH <= model.markMaxInkEm;
+  const envelope = (s, which, depthEm, asForm) => {
+    let bodyWhite = null;
+    let bodyWeight = 0;
+    if (body && !s.empty) {
+      const formRule = asForm && !asMark(s);
+      const bodyEm = formRule ? model.syllabaryBodyEm : model.narrowBodyEm;
+      if (s.inkW < bodyEm) {
+        const win = Math.min(s.adv, bodyEm);
+        const winLeft = Math.max(0, Math.min(s.adv - win, s.inkCenter - win * 0.5));
+        bodyWhite = which === "trail" ? s.adv - (winLeft + win) : winLeft;
+        if (formRule) {
+          bodyWeight = model.syllabaryBodyWeight;
+        } else {
+          const tall = clamp01((s.inkH - model.markMaxInkEm) / Math.max(1e-6, model.narrowBodyEm - model.markMaxInkEm));
+          bodyWeight = model.markBodyWeight + (model.narrowBodyWeight - model.markBodyWeight) * tall;
+        }
+      }
+    }
+    return buildSideEnvelope(s.white, { depthEm, stepEm, fallbackMin: s.fallback, bodyWhite, bodyWeight });
+  };
+
+  const side = {
+    script,
+    lead: envelope(L, "lead", model.depthEm, false),
+    trail: envelope(T, "trail", model.depthEm, false),
+    leadInk: L.empty ? undefined : L.bearing,
+    trailInk: T.empty ? undefined : T.bearing,
+  };
+  if (body && !L.empty && !asMark(L)) side.formLead = envelope(L, "lead", model.depthEm, true);
+  if (body && !T.empty && !asMark(T)) side.formTrail = envelope(T, "trail", model.depthEm, true);
+  if (body) {
+    side.leadPause = pause.lead;
+    side.trailPause = pause.trail;
+  }
+  if (!L.empty) {
+    side.deepLead = envelope(L, "lead", model.deepDepthEm, true);
+    side.rawLead = L.white;
+    side.inkWLead = L.inkW;
+    side.inkHLead = L.inkH;
+    side.silAreaLead = L.silArea;
+    side.inkAreaLead = L.inkArea;
+    side.cLead = L.centroid;
+  }
+  if (!T.empty) {
+    side.deepTrail = envelope(T, "trail", model.deepDepthEm, true);
+    side.rawTrail = T.white;
+    side.inkWTrail = T.inkW;
+    side.inkHTrail = T.inkH;
+    side.silAreaTrail = T.silArea;
+    side.inkAreaTrail = T.inkArea;
+    side.cTrail = T.centroid;
+  }
+  if (reference && reference.silArea > 0 && reference.faceH > 0) {
+    if (!L.empty) {
+      side.densityLead = clamp01(L.silArea / reference.silArea);
+      side.vCovLead = L.inkH / reference.faceH;
+    }
+    if (!T.empty) {
+      side.densityTrail = clamp01(T.silArea / reference.silArea);
+      side.vCovTrail = T.inkH / reference.faceH;
+    }
+  }
+  if (body) {
+    // A glyph fills the ideographic face only when its SILHOUETTE does: a rounded kana can span the face
+    // both ways while its curved corners leave a third of it empty
+    const faceW = reference && reference.faceW > 0 ? reference.faceW : 0.9;
+    const faceH = reference && reference.faceH > 0 ? reference.faceH : 0.9;
+    const faceArea = reference && reference.silArea > 0 ? reference.silArea * model.fullBodyAreaRatio : 0;
+    side.fullBody = inked && L.inkW >= faceW * model.fullBodyRatio && L.inkH >= faceH * model.fullBodyRatio && L.silArea >= faceArea;
+  }
+  return side;
+}
+
+const _REFERENCE_MEMO = new WeakMap();
+
+/**
+ * Solve a measured line (see `measureOpticalLineGeometry`). Pure math, no DOM: the font's own rhythm from
+ * the reference profiles, one side per unit, then `solveOpticalGaps`.
+ * @returns {{delta: Float64Array, gaps: Array<object|null>, sides: object[], reference: object}}
+ */
+export function solveOpticalLine(geometry, options = {}) {
+  const model = { ...OPTICAL_MODEL, ...(options.model || {}) };
+  const stepEm = geometry.stepEm || 1 / 120;
+  const refProfiles = geometry.referenceProfiles || [];
+  const modelKey = JSON.stringify(model);
+  let memo = _REFERENCE_MEMO.get(refProfiles);
+  if (!memo || memo.key !== modelKey) {
+    const refSides = refProfiles.map((p) => buildOpticalSide(p, null, { model, stepEm }));
+    memo = { key: modelKey, reference: measureReferenceRhythm(refSides, model.proximityWeight, geometry.core || null, stepEm) };
+    _REFERENCE_MEMO.set(refProfiles, memo);
+  }
+  const reference = memo.reference;
+  const sides = geometry.profiles.map((p) => buildOpticalSide(p, reference, { model, stepEm }));
+  const { delta, gaps } = solveOpticalGaps(sides, reference, {
+    contextEm: geometry.contextEm || 0,
+    strength: options.strength ?? 1,
+    model,
+    stepEm,
+    trace: options.trace,
+  });
+  return { delta, gaps, sides, reference };
+}
+
+// ---------------------------------------------------------------------------
+// 3. Canvas Glue: real pixel profiles -> side envelopes -> solved line
+// ---------------------------------------------------------------------------
+
+const REFERENCE_IDEOGRAPHS = ["国", "東", "永", "書"];
+
+function getJpReferenceBand(jpFontCss, jpFeatures, jpVariation = "normal") {
+  const key = `jpband|${jpFontCss}|${jpFeatures}|${jpVariation}`;
+  if (_GLYPH_CACHE.has(key)) return _GLYPH_CACHE.get(key);
+  const r1 = rasterizeGlyphScanlines("国", jpFontCss, jpFeatures, jpVariation);
+  const r2 = rasterizeGlyphScanlines("東", jpFontCss, jpFeatures, jpVariation);
+  let res;
+  if (!r1 || !r2 || r1.empty || r2.empty) {
+    res = { zTop: BASE_Y - 96, zBot: BASE_Y + 8 };
+  } else {
+    const rawTop = Math.round((r1.yMin + r2.yMin) / 2);
+    const rawBot = Math.round((r1.yMax + r2.yMax) / 2);
+    const trim = Math.round((rawBot - rawTop) * 0.06);
+    res = { zTop: rawTop + trim, zBot: rawBot - trim };
+  }
+  Object.assign(res, extendBand(res.zTop, res.zBot));
   _GLYPH_CACHE.set(key, res);
   return res;
 }
 
-function minScanlineClearanceEm(m1, m2) {
-  const r1 = m1.raw;
-  const r2 = m2.raw;
-  if (!r1 || !r2 || r1.empty || r2.empty) return m1.rsb + m2.lsb;
-  let minCl = 1e6;
-  // Map y scanlines if scales differ slightly (e.g. Wao boundary)
-  for (let y = 0; y < CH; y++) {
-    if (r1.fullR[y] > -1e5) {
-      const y2 = m2.scale === m1.scale ? y : Math.round(BASE_Y - (BASE_Y - y) / (m2.scale / m1.scale));
-      if (y2 >= 0 && y2 < CH && r2.fullL[y2] < 1e5) {
-        const cl = (r1.adv - r1.fullR[y]) * m1.scale + r2.fullL[y2] * m2.scale;
-        if (cl < minCl) minCl = cl;
-      }
-    }
-  }
-  return minCl > 1e5 ? m1.rsb + m2.lsb : minCl;
+// The sampled rows: the core band `zTop..zBot` (the ideographic face, where the rhythm is read) widened to
+// `xTop..xBot` so ink above and below the face (bracket arms, ascenders, descenders) is seen by the collision terms.
+function extendBand(zTop, zBot, marginEm = 0.2) {
+  const m = Math.round(marginEm * S);
+  const xTop = Math.max(0, zTop - m);
+  const xBot = Math.min(CH - 1, zBot + m);
+  return { xTop, xBot, core: { start: zTop - xTop, end: zBot - xTop + 1 } };
 }
 
 /**
- * Emergency BubbleKern / HTLetterspacer overhang kerning ONLY for broken/free ALL CAPS fonts
- * that lack native OpenType GPOS kerning (`hasNativeLatinGposKern === false`).
+ * One side of a rasterized glyph on the host line's scanline band: the raw white profile (advance edge to
+ * the first ink per row, `Infinity` where the row holds no ink) and the glyph's own metrics on that side.
+ * `scale` and `shiftEm` place a Latin glyph exactly as CSS does (`font-size` ratio and `vertical-align`).
+ */
+function measureSideProfile(raw, band, side, scale = 1, shiftEm = 0) {
+  const top = band.xTop ?? band.zTop;
+  const n = (band.xBot ?? band.zBot) - top + 1;
+  const white = new Float64Array(n).fill(Infinity);
+  if (!raw || raw.empty) {
+    const adv = raw ? raw.adv * scale : 0.25;
+    return { white, empty: true, adv, bearing: adv * 0.5, fallback: adv * 0.5, inkW: 0, inkH: 0, silArea: 0, inkArea: 0, inkCenter: adv * 0.5, centroid: adv * 0.5 };
+  }
+  for (let i = 0; i < n; i++) {
+    const y = top + i;
+    const ys = scale === 1 && shiftEm === 0 ? y : Math.round(BASE_Y - (BASE_Y - y - shiftEm * S) / scale);
+    if (ys < 0 || ys >= CH) continue;
+    if (raw.fullL[ys] > 1e5) continue;
+    white[i] = (side === "trail" ? raw.adv - raw.fullR[ys] : raw.fullL[ys]) * scale;
+  }
+  return {
+    white,
+    empty: false,
+    adv: raw.adv * scale,
+    bearing: (side === "trail" ? raw.adv - raw.rFull : raw.lFull) * scale,
+    fallback: (side === "trail" ? raw.rsb : raw.lsb) * scale,
+    inkW: raw.bodySpan * scale,
+    inkH: raw.vSpan * scale,
+    silArea: raw.silArea * scale * scale,
+    inkArea: raw.inkArea * scale * scale,
+    inkCenter: (raw.lFull + raw.rFull) * 0.5 * scale,
+    centroid: (side === "trail" ? raw.adv - raw.inkCx : raw.inkCx) * scale,
+  };
+}
+
+// The measured profiles of the reference ideographs of a face (the font's own rhythm is read from them)
+function getReferenceProfiles(jpFontCss, jpFeatures, jpVariation, band) {
+  const key = `jpref|${jpFontCss}|${jpFeatures}|${jpVariation}`;
+  if (_GLYPH_CACHE.has(key)) return _GLYPH_CACHE.get(key);
+  const profiles = [];
+  for (const ch of REFERENCE_IDEOGRAPHS) {
+    const raw = rasterizeGlyphScanlines(ch, jpFontCss, jpFeatures, jpVariation);
+    if (!raw || raw.empty) continue;
+    profiles.push({ script: "cjk", body: true, lead: measureSideProfile(raw, band, "lead"), trail: measureSideProfile(raw, band, "trail") });
+  }
+  _GLYPH_CACHE.set(key, profiles);
+  return profiles;
+}
+
+function scriptOfKind(kind) {
+  if (kind === "space") return "space";
+  if (kind === "digit") return "digit";
+  if (kind.startsWith("latin")) return "latin";
+  return "cjk";
+}
+
+/**
+ * Emergency pair kerning ONLY for ALL CAPS fonts that lack native OpenType GPOS kerning
+ * (`hasNativeLatinGposKern === false`): the same pairwise gap model, referenced to the font's own `H|H`.
  */
 function solveFallbackCapsOverhang(capsWord, latFontCss, capsTracking = 0.055) {
   const chars = Array.from(capsWord);
   if (chars.length <= 1) return chars.map((c) => ({ char: c, trackingEm: 0 }));
-
   const feat = '"kern" 0';
   const refH = rasterizeGlyphScanlines("H", latFontCss, feat);
-  const zTop = refH ? refH.yMin + 2 : BASE_Y - 84;
-  const zBot = refH ? refH.yMax - 2 : BASE_Y;
-  const ms = chars.map((ch) => computeHTLSMargins(rasterizeGlyphScanlines(ch, latFontCss, feat), zTop, zBot, 0.15, 1.0));
-  const mH = computeHTLSMargins(refH, zTop, zBot, 0.15, 1.0);
-  const targetCapW = mH.effTrail + mH.effLead + capsTracking;
-
-  return chars.map((ch, idx) => {
-    if (idx === chars.length - 1) return { char: ch, trackingEm: 0 };
-    const a = ms[idx];
-    const b = ms[idx + 1];
-    const minCl = minScanlineClearanceEm(a, b);
-    const bGap = a.rsb + b.lsb;
-    const interlock = Math.max(0, minCl - bGap);
-    const w0 = a.effTrail + b.effLead - interlock * 0.45;
-    // Only tuck genuine diagonal/crossbar overhangs (`WA`, `AV`, `LT`), otherwise apply uniform capsTracking
-    const rawDelta = interlock > 0.08 ? Math.max(-0.08, Math.min(capsTracking, targetCapW - w0)) : capsTracking;
-    return { char: ch, trackingEm: Number(rawDelta.toFixed(4)) };
-  });
+  const band = refH && !refH.empty ? { zTop: refH.yMin + 2, zBot: refH.yMax - 2 } : { zTop: BASE_Y - 84, zBot: BASE_Y };
+  Object.assign(band, extendBand(band.zTop, band.zBot, 0));
+  const envelopeOf = (raw, side) => {
+    const p = measureSideProfile(raw, band, side);
+    return buildSideEnvelope(p.white, { depthEm: OPTICAL_MODEL.depthEm, stepEm: 1 / S, fallbackMin: p.fallback });
+  };
+  const sideOf = (ch) => {
+    const raw = ch === "H" ? refH : rasterizeGlyphScanlines(ch, latFontCss, feat);
+    return { trail: envelopeOf(raw, "trail"), lead: envelopeOf(raw, "lead"), script: "cjk" };
+  };
+  const hSide = sideOf("H");
+  const ref = measureReferenceRhythm([hSide], OPTICAL_MODEL.proximityWeight, band.core);
+  const { delta } = solveOpticalGaps(chars.map(sideOf), ref, { model: { maxOpenEm: 0, maxTightenEm: 0.12, minApproachRatio: 0.4 } });
+  return chars.map((ch, idx) => ({
+    char: ch,
+    trackingEm: idx === chars.length - 1 ? 0 : Number((capsTracking + delta[idx]).toFixed(4)),
+  }));
 }
 
 /**
- * Solve optical letter-spacing across a string using:
- *   - Unbroken Native Metrics + GPOS `kern`/`liga` on Latin words (`Official`, `Typography`, `WAVE`)
- *   - HT Letterspacer 2D Polygon + BubbleKern Zero-Zone + iKern Triad Equilibrium on Japanese & Wao boundaries
+ * Measure a line on the canvas: tokenize it and read, for every unit, the raw scanline profile and the form
+ * metrics of its two sides from the real rendered pixels (same font, weight, `palt` and optical size as the
+ * page; a Latin unit is read from its first and last glyph, scaled and shifted as CSS places it). The result
+ * holds plain numbers and typed arrays only, so `solveOpticalLine` can solve it anywhere (and a calibration
+ * tool can store it). Returns `null` without a DOM.
  */
-export function solveCanvasOpticalKerning(rawText, options = {}) {
+export function measureOpticalLineGeometry(rawText, options = {}) {
   const {
     fontSizePx = 32,
     fontWeight = 600,
@@ -526,31 +1219,33 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
     fontFamily = "sans-serif",
     latinFontFamily = "",
     latinScale = 1,
+    latinShiftEm = 0,
     paltActive = true,
+    proportionalNums = true,
   } = options;
 
-  if (isCursiveFontFamily(fontFamily)) {
-    return [{ char: normalizeJapaneseKana(rawText), kind: "cursive_locked", trackingEm: 0, measured: true }];
-  }
-
   const units = tokenizeOpticalUnits(rawText, { fontFamily, direction: "horizontal" });
-  if (units.length === 0) return [];
-
   const env = getAttachedCanvasCtx();
-  if (!env) {
-    return solveOpticalKerning(rawText, { ...options, preferCanvas: false });
-  }
+  if (!env) return null;
 
   const resolvedJp = resolveCanvasFont(fontFamily);
   const resolvedLat = resolveCanvasFont(latinFontFamily || fontFamily);
   const jpFontCss = `${fontWeight} ${S}px ${resolvedJp}`;
   const latFontCss = `${fontWeight} ${S}px ${resolvedLat}`;
-  const jpFeatures = paltActive ? '"palt" 1, "kern" 1' : '"palt" 0, "kern" 1';
-  const latFeatures = '"kern" 1, "liga" 1, "calt" 1';
+  const jpFeatures = paltActive ? '"palt" 1, "kern" 0' : '"palt" 0, "kern" 0';
+  // The Latin run is drawn with the features the page sets on it: `.ed-optical .ed-latin` asks for
+  // proportional figures (a face whose default figures are tabular has other sidebearings on every digit)
+  const latFeatures = proportionalNums ? '"kern" 1, "liga" 1, "calt" 1, "pnum" 1' : '"kern" 1, "liga" 1, "calt" 1';
   const nativeLatKern = hasNativeLatinGposKern(resolvedLat, fontWeight);
 
-  const jpRef = getJpReferenceMetrics(jpFontCss, jpFeatures);
-  const ctxOff = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
+  // `font-optical-sizing: auto` maps `opsz` to the rendered px size; an explicit host setting wins
+  const hostVariation = options.fontVariationSettings && options.fontVariationSettings !== "normal" ? options.fontVariationSettings : "";
+  const opszOf = (px) => hostVariation || `"opsz" ${Math.max(1, Math.round(px))}`;
+  const jpVariation = opszOf(fontSizePx);
+
+  const band = getJpReferenceBand(jpFontCss, jpFeatures, jpVariation);
+  const referenceProfiles = getReferenceProfiles(jpFontCss, jpFeatures, jpVariation, band);
+  const contextEm = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
 
   const kinds = units.map((u) => classifyChar(u));
   const hasAnyCjk = kinds.some((k) =>
@@ -558,211 +1253,105 @@ export function solveCanvasOpticalKerning(rawText, options = {}) {
   );
   const effectiveLatScale = hasAnyCjk ? latinScale : 1.0;
   const effectiveCapsScale = hasAnyCjk ? (options.capsScale || Math.min(1.0, latinScale * 0.95)) : 1.0;
+  const effectiveShift = hasAnyCjk ? latinShiftEm : 0;
 
-  const margins = units.map((u, idx) => {
+  let firstRaw = null;
+  const profiles = units.map((u, idx) => {
     const k = kinds[idx];
-    const isLat = k.startsWith("latin") || k === "digit";
-    if (isLat) {
+    const script = scriptOfKind(k);
+    if (script === "space") return { lock: true, script, lead: null, trail: null };
+    if (script === "latin" || script === "digit") {
       const unitScale = k === "latin_caps_cjk" ? effectiveCapsScale : effectiveLatScale;
       const gList = splitGraphemes(u.replace(/\u2060/g, ""));
       const firstCh = gList[0] || u[0];
       const lastCh = gList[gList.length - 1] || u[u.length - 1];
-      const rawFirst = rasterizeGlyphScanlines(firstCh, latFontCss, latFeatures);
-      const rawLast = firstCh === lastCh ? rawFirst : rasterizeGlyphScanlines(lastCh, latFontCss, latFeatures);
-      const mFirst = computeHTLSMargins(rawFirst, jpRef.zTop, jpRef.zBot, 0.15, unitScale);
-      const mLast = firstCh === lastCh ? mFirst : computeHTLSMargins(rawLast, jpRef.zTop, jpRef.zBot, 0.15, unitScale);
+      const latVariation = opszOf(fontSizePx * unitScale);
+      const rawFirst = rasterizeGlyphScanlines(firstCh, latFontCss, latFeatures, latVariation);
+      const rawLast = firstCh === lastCh ? rawFirst : rasterizeGlyphScanlines(lastCh, latFontCss, latFeatures, latVariation);
+      if (idx === 0) firstRaw = null;
+      // Latin and digits are proportional: their sidebearings already are the body the designer gave them
       return {
-        ...mFirst,
-        effTrail: mLast.effTrail,
-        rsb: mLast.rsb,
-        lastRaw: rawLast,
+        script,
+        body: false,
+        lead: measureSideProfile(rawFirst, band, "lead", unitScale, effectiveShift),
+        trail: measureSideProfile(rawLast, band, "trail", unitScale, effectiveShift),
       };
     }
-    const rawG = rasterizeGlyphScanlines(u, jpFontCss, jpFeatures);
-    return computeHTLSMargins(rawG, jpRef.zTop, jpRef.zBot, 0.18, 1.0);
+    const rawG = rasterizeGlyphScanlines(u, jpFontCss, jpFeatures, jpVariation);
+    if (idx === 0) firstRaw = rawG;
+    return { script, body: true, lead: measureSideProfile(rawG, band, "lead"), trail: measureSideProfile(rawG, band, "trail") };
   });
 
+  // Line-start trim: a first glyph whose ink sits entirely in the far half of a full-width body
+  // (an opening bracket in a font without `palt`) drops that blank half so the line starts on ink.
+  const leadTrimBaseEm =
+    firstRaw && !firstRaw.empty && firstRaw.adv >= 0.75 && firstRaw.lFull >= firstRaw.adv * 0.5 - 0.03 ? firstRaw.adv * 0.5 : 0;
+
+  return {
+    units,
+    kinds,
+    profiles,
+    referenceProfiles,
+    core: band.core,
+    stepEm: 1 / S,
+    contextEm,
+    leadTrimBaseEm,
+    hasAnyCjk,
+    nativeLatKern,
+    latFontCss,
+  };
+}
+
+/**
+ * Solve optical letter-spacing across a string:
+ *   - Latin words and ALL CAPS runs stay single unbroken units (native metrics + GPOS `kern` / `liga`).
+ *   - Every other boundary (CJK | CJK, CJK | Latin, CJK | punctuation) is solved by the pairwise optical gap model
+ *     from the real rendered contours of the two facing glyphs.
+ */
+export function solveCanvasOpticalKerning(rawText, options = {}) {
+  const { fontFamily = "sans-serif", strength = 1 } = options;
+
+  if (isCursiveFontFamily(fontFamily)) {
+    return [{ char: normalizeJapaneseKana(rawText), kind: "cursive_locked", trackingEm: 0, measured: true }];
+  }
+
+  if (tokenizeOpticalUnits(rawText, { fontFamily, direction: "horizontal" }).length === 0) return [];
+
+  const geometry = measureOpticalLineGeometry(rawText, options);
+  if (!geometry) {
+    return solveOpticalKerning(rawText, { ...options, preferCanvas: false });
+  }
+
+  const { units, kinds, hasAnyCjk, nativeLatKern, latFontCss } = geometry;
+  const { delta, gaps } = solveOpticalLine(geometry, { model: options.model, strength });
   const nPairs = Math.max(0, units.length - 1);
-  const w0Arr = new Float64Array(nPairs);
-  const targetArr = new Float64Array(nPairs);
-  const floorArr = new Float64Array(nPairs);
-  const ceilArr = new Float64Array(nPairs);
-  const lockArr = new Uint8Array(nPairs);
-
-  const isCjkContent = (k) =>
-    k === "kanji" || k === "hiragana" || k === "katakana" || k === "small_kana" || k === "chouon";
-
-  for (let i = 0; i < nPairs; i++) {
-    const u1 = units[i];
-    const u2 = units[i + 1];
-    const k1 = kinds[i];
-    const k2 = kinds[i + 1];
-    const m1 = margins[i];
-    const m2 = margins[i + 1];
-
-    // Symmetric JLReq half-width Nakaguro (`・`): restore balanced ~0.25em (`二分` 0.50em body) optical cushion on both sides
-    // when `"palt" 1` over-trims `・` down to ~0.29em, or gently trim fullwidth `・` when `palt=0`.
-    if ((u1 === "・" && k2 !== "space" && !k2.startsWith("punct_")) || (u2 === "・" && k1 !== "space" && !k1.startsWith("punct_"))) {
-      const bGapDot = m1.rsb + m2.lsb;
-      const tgtDot = 0.245 + ctxOff * 0.5;
-      lockArr[i] = 1;
-      w0Arr[i] = bGapDot;
-      targetArr[i] = tgtDot;
-      floorArr[i] = -0.10;
-      ceilArr[i] = 0.16;
-      continue;
-    }
-
-    // Spaces & other brackets/punctuation: lock at 0em (`text-spacing-trim: trim-start` & word-space handle these)
-    if (
-      k1 === "space" ||
-      k2 === "space" ||
-      k1.startsWith("punct_") ||
-      k2.startsWith("punct_") ||
-      k1 === "other" ||
-      k2 === "other"
-    ) {
-      lockArr[i] = 1;
-      w0Arr[i] = m1.effTrail + m2.effLead;
-      targetArr[i] = w0Arr[i];
-      floorArr[i] = 0;
-      ceilArr[i] = 0;
-      continue;
-    }
-
-    // Latin <-> Latin (contiguous words already grouped; adjacent distinct units stay locked)
-    const lat1 = k1.startsWith("latin") || k1 === "digit";
-    const lat2 = k2.startsWith("latin") || k2 === "digit";
-    if (lat1 && lat2) {
-      lockArr[i] = 1;
-      w0Arr[i] = m1.effTrail + m2.effLead;
-      targetArr[i] = w0Arr[i];
-      floorArr[i] = 0;
-      ceilArr[i] = 0;
-      continue;
-    }
-
-    // Symmetric Wao boundary (`CJK <-> Latin/Digit`):
-    // `.ed-optical` disables browser `text-autospace` (which otherwise breaks asymmetrically across `<wbr>`),
-    // and solves exact left/right boundary ink-gap (`~0.180em` JLReq quarter-em feel for words/acronyms, `~0.125em` for digits).
-    if (lat1 !== lat2) {
-      const bGapWao = m1.rsb + m2.lsb;
-      const isDigitBoundary = k1 === "digit" || k2 === "digit";
-      const tgtWao = (isDigitBoundary ? 0.125 : 0.18) + ctxOff * 0.5;
-      lockArr[i] = 1;
-      w0Arr[i] = bGapWao;
-      targetArr[i] = tgtWao;
-      floorArr[i] = -0.02;
-      ceilArr[i] = 0.18;
-      continue;
-    }
-
-    // Pure CJK pair (`kanji`, `hiragana`, `katakana`, `small_kana`, `chouon`)
-    const minCl = minScanlineClearanceEm(m1, m2);
-    const bGap = m1.rsb + m2.lsb;
-    const interlock = Math.max(0, minCl - bGap);
-    const w0 = m1.effTrail + m2.effLead - interlock * 0.35;
-    w0Arr[i] = w0;
-
-    // BubbleKern Zero-Kern Zone (Omagari; W3C JLReq):
-    // Standard full-body Kanji + Kanji pairs preserve the font designer's uniform em-grid rhythm (`0em` unless `tight` or dark/airy).
-    if (k1 === "kanji" && k2 === "kanji" && minCl >= 0.045) {
-      const kkOff = tone === "tight" ? ctxOff * 0.6 : Math.max(0, ctxOff * 0.6);
-      lockArr[i] = 1;
-      targetArr[i] = w0 + kkOff;
-      floorArr[i] = Math.min(0, kkOff);
-      ceilArr[i] = Math.max(0, ctxOff * 0.8);
-      continue;
-    }
-
-    // Target HTLS white channel by structural category & Gestalt internal counter
-    let tgt = jpRef.refCh + ctxOff;
-    if (k1 === "small_kana" || k2 === "small_kana" || k1 === "chouon" || k2 === "chouon") {
-      // Small kana (`っ,ゃ,ゅ,ょ`) & chouon (`ー`) group closer to host kana while keeping calm breathing room
-      tgt = jpRef.refCh * 1.24 + ctxOff;
-    } else if (k1 !== "kanji" || k2 !== "kanji") {
-      // Open Kana + Kana or Kana + Kanji: preserve airy breathing room proportional to internal counter
-      const meanCnt = 0.5 * (m1.internalCounter + m2.internalCounter);
-      tgt = Math.max(jpRef.refCh * 1.46, Math.min(jpRef.refCh * 1.68, meanCnt * 0.94)) + ctxOff;
-    }
-    targetArr[i] = tgt;
-
-    // iKern Proximity Subsystem: non-collision & anti-crowding floor scaled to font's own `refCh`
-    let minAllowedDelta = Math.max(-0.135, 0.09 - minCl);
-    // Prevent full-height narrow open kana (`と`, `し`, `ら`, `い`, NOT half-height `small_kana`) from slamming into walls
-    const isSmallPair = k1 === "small_kana" || k2 === "small_kana" || k1 === "chouon" || k2 === "chouon";
-    const narrow1 = !isSmallPair && m1.bodySpan > 0 && m1.bodySpan < 0.78;
-    const narrow2 = !isSmallPair && m2.bodySpan > 0 && m2.bodySpan < 0.78;
-    if ((narrow1 && m2.bodySpan >= 0.88) || (narrow2 && m1.bodySpan >= 0.88) || (narrow1 && narrow2)) {
-      const reqBGap = jpRef.refCh * (u1 === u2 ? 0.88 : 0.80);
-      minAllowedDelta = Math.max(minAllowedDelta, reqBGap - bGap);
-    }
-    floorArr[i] = Math.min(0.065, minAllowedDelta);
-    ceilArr[i] = 0.075;
-  }
-
-  // Initial pair deltas (calm 0.66 gain avoids over-squeezing already proportional `palt` kana)
-  const delta = new Float64Array(nPairs);
-  for (let i = 0; i < nPairs; i++) {
-    if (lockArr[i]) {
-      delta[i] = Number(Math.max(floorArr[i], Math.min(ceilArr[i], targetArr[i] - w0Arr[i])).toFixed(4));
-    } else {
-      const raw = (targetArr[i] - w0Arr[i]) * 0.66;
-      delta[i] = Math.max(floorArr[i], Math.min(ceilArr[i], raw));
-    }
-  }
-
-  // Coupled 3-Character Equilibrium Pass (iKern Readability / Ch 2-6: 8 Jacobi iterations)
-  for (let iter = 0; iter < 8; iter++) {
-    const next = new Float64Array(delta);
-    for (let i = 0; i < nPairs; i++) {
-      if (lockArr[i]) continue;
-      let pull = 0;
-      let weight = 0;
-      if (i > 0 && isCjkContent(kinds[i - 1]) && isCjkContent(kinds[i]) && isCjkContent(kinds[i + 1])) {
-        const wLeft = w0Arr[i - 1] + delta[i - 1];
-        const desired = (wLeft / Math.max(0.1, targetArr[i - 1])) * targetArr[i] - w0Arr[i];
-        pull += desired;
-        weight += 1;
-      }
-      if (i + 1 < nPairs && isCjkContent(kinds[i]) && isCjkContent(kinds[i + 1]) && isCjkContent(kinds[i + 2])) {
-        const wRight = w0Arr[i + 1] + delta[i + 1];
-        const desired = (wRight / Math.max(0.1, targetArr[i + 1])) * targetArr[i] - w0Arr[i];
-        pull += desired;
-        weight += 1;
-      }
-      if (weight > 0) {
-        const eqDelta = pull / weight;
-        const blended = 0.72 * (targetArr[i] - w0Arr[i]) * 0.68 + 0.28 * eqDelta;
-        next[i] = Math.max(floorArr[i], Math.min(ceilArr[i], blended));
-      }
-    }
-    delta.set(next);
-  }
+  const leadTrimEm = geometry.leadTrimBaseEm ? -Number((geometry.leadTrimBaseEm * strength).toFixed(4)) : 0;
 
   return units.map((u, idx) => {
     const k = kinds[idx];
     const tr = idx < nPairs ? Number(delta[idx].toFixed(4)) : 0;
     const effectiveKind = k === "latin_caps_cjk" && !hasAnyCjk ? "latin_caps_phrase" : k;
-    if ((effectiveKind === "latin_caps_cjk" || effectiveKind === "latin_caps_phrase") && !nativeLatKern && !u.includes(" ")) {
-      return {
-        char: u,
-        kind: effectiveKind,
-        trackingEm: tr,
-        measured: true,
-        fallbackCaps: solveFallbackCapsOverhang(u, latFontCss, 0.042),
-      };
-    }
-    return {
+    const node = {
       char: u,
       kind: effectiveKind,
       trackingEm: Math.abs(tr) >= 0.004 ? tr : 0,
       measured: true,
     };
+    if (idx < nPairs && gaps[idx]) {
+      node.gapEm = Number((gaps[idx].gap + tr).toFixed(4));
+      node.inkGapEm = Number((gaps[idx].min + tr).toFixed(4));
+    }
+    if (idx === 0 && leadTrimEm) node.leadTrimEm = leadTrimEm;
+    if ((effectiveKind === "latin_caps_cjk" || effectiveKind === "latin_caps_phrase") && !nativeLatKern && !u.includes(" ")) {
+      node.trackingEm = tr;
+      node.fallbackCaps = solveFallbackCapsOverhang(u, latFontCss, 0.042);
+    }
+    return node;
   });
 }
 
 export const measureCanvasOpticalKerning = solveCanvasOpticalKerning;
+
 
 const VERTICAL_TCY_UNIT_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 let _V_PROBE_EL = null;
@@ -858,6 +1447,7 @@ function computeVerticalHTLSMargins(raw, x0, x1, vAdv, refEmTop, refEmBot, depth
     tsb,
     bsb,
     vSpan,
+    hSpan: raw.bodySpan,
     vAdv,
   };
 }
@@ -938,8 +1528,14 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
     const m1 = vMargins[i];
     const m2 = vMargins[i + 1];
 
-    // Symmetric vertical Nakaguro (`・`): gentle balanced top & bottom cushion (~0.285em) without over-pulling neighbors
-    if ((u1 === "・" && k2 !== "space" && !k2.startsWith("punct_")) || (u2 === "・" && k1 !== "space" && !k1.startsWith("punct_"))) {
+    // A small mark that floats in the middle of its own body (ink no larger than `markMaxInkEm` both ways, equal
+    // white above and below — the geometry of a middle dot): gentle balanced cushion (~0.285em) on both sides
+    const isCenteredMark = (m) =>
+      m.hSpan !== undefined &&
+      m.vSpan <= OPTICAL_MODEL.markMaxInkEm &&
+      m.hSpan <= OPTICAL_MODEL.markMaxInkEm &&
+      Math.abs(m.tsb - m.bsb) <= 0.12 * m.vAdv;
+    if ((isCenteredMark(m1) && k2 !== "space" && !k2.startsWith("punct_")) || (isCenteredMark(m2) && k1 !== "space" && !k1.startsWith("punct_"))) {
       const bGapDot = m1.bsb + m2.tsb;
       lockArr[i] = 1;
       w0Arr[i] = bGapDot;
@@ -1104,16 +1700,24 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const latFsPx = parseFloat(latCs.fontSize) || fsPx;
     const latScale = latFsPx / fsPx;
     const capsScale = capsProbe ? (parseFloat(getComputedStyle(capsProbe).fontSize) || fsPx) / fsPx : Math.min(1.0, latScale * 0.95);
+    // `vertical-align` of the Latin run resolves to px: the solver places Latin contours on the same scanlines as the DOM
+    const latShiftPx = latProbe ? parseFloat(latCs.verticalAlign) : 0;
+    const latShiftEm = Number.isFinite(latShiftPx) ? latShiftPx / fsPx : 0;
     const fw = parseInt(cs.fontWeight, 10) || 600;
     const isDark =
       host.classList.contains("ed-on-dark") || Boolean(host.closest(".dark, [data-theme='dark']"));
     const tone = host.getAttribute("data-ed-tone") || "neutral";
     const paltActive = cs.fontFeatureSettings.includes("palt");
     const vpalActive = cs.fontFeatureSettings.includes("vpal");
+    // Figures are measured as the page sets them (proportional on `.ed-optical .ed-latin`)
+    const proportionalNums = latProbe ? String(latCs.fontVariantNumeric || "").includes("proportional-nums") : true;
 
     const unitEls = Array.from(visualRoot.querySelectorAll("[data-ed-u]"));
     if (unitEls.length >= 2) {
       const text = unitEls.map((el) => el.textContent || "").join("");
+      // Unicode-range webfont slices load lazily: make sure every glyph of this line is real before measuring pixels
+      await ensureFontsForText(`${fw} ${fsPx}px ${cs.fontFamily}`, text);
+      if (latProbe) await ensureFontsForText(`${fw} ${latFsPx}px ${latCs.fontFamily}`, text);
       const solved = isVertical
         ? solveVerticalCanvasOpticalKerning(text, {
             fontSizePx: fsPx,
@@ -1131,8 +1735,11 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             fontFamily: cs.fontFamily,
             latinFontFamily: latCs.fontFamily,
             latinScale: latScale,
+            latinShiftEm: latShiftEm,
             capsScale,
             paltActive,
+            proportionalNums,
+            fontVariationSettings: cs.fontVariationSettings,
           });
       if (solved.length === unitEls.length) {
         for (let i = 0; i < solved.length; i++) {
@@ -1155,6 +1762,10 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             el.style.letterSpacing = `${s.trackingEm}em`;
           } else {
             el.style.removeProperty("letter-spacing");
+          }
+          if (i === 0) {
+            if (s.leadTrimEm) el.style.marginInlineStart = `${s.leadTrimEm}em`;
+            else el.style.removeProperty("margin-inline-start");
           }
         }
         optEl.setAttribute("data-ed-hydrated", isVertical ? "htls-vertical-canvas" : "htls-canvas");
@@ -1198,19 +1809,16 @@ export function solveOpticalKerning(rawText, options = {}) {
   if (units.length === 0) return [];
   const ctxOff = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
 
-  // Neutral SSR output (both horizontal & vertical): zero character-name lists;
-  // Latin/Kanji untouched (`0em`), small kana gently tucked (`-0.04em`) until `<canvas>` hydration runs!
+  // Neutral SSR output (both horizontal & vertical): without pixels there is no geometry to solve, so no pair is
+  // moved by what character it is. Only the context offset (size / weight / tone / dark mode — the same for every
+  // glyph) is applied between Japanese glyphs until `<canvas>` hydration solves the real contours.
+  const isJp = (k) => k === "kanji" || k === "hiragana" || k === "katakana" || k === "small_kana" || k === "chouon";
   return units.map((u, idx) => {
     const clean = u.replace(/[\u2060\u00a0 ]/g, "");
     const k1 = direction === "vertical" && VERTICAL_TCY_UNIT_RE.test(clean) && !u.includes(" ") ? "tcy" : classifyChar(u);
     if (idx === units.length - 1) return { char: u, kind: k1, trackingEm: 0, measured: false };
     const k2 = classifyChar(units[idx + 1]);
-    let tr = 0;
-    if (k1 === "small_kana" || k2 === "small_kana") {
-      if (k1 !== "kanji" || k2 === "small_kana") tr = -0.04;
-    } else if ((k1 === "hiragana" || k1 === "katakana") && (k2 === "hiragana" || k2 === "katakana" || k2 === "kanji")) {
-      tr = Number(ctxOff.toFixed(4));
-    }
+    const tr = isJp(k1) && isJp(k2) ? Number(ctxOff.toFixed(4)) : 0;
     return { char: u, kind: k1, trackingEm: tr, measured: false };
   });
 }

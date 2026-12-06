@@ -9,6 +9,9 @@
     "url": "https://github.com/ximanuki/jp-editorial-engine.git"
   },
   "type": "module",
+  "scripts": {
+    "test": "node --test tests/"
+  },
   "bin": {
     "jp-editorial-audit-web": "./scripts/audit_web.mjs",
     "jp-editorial-calibrate": "./scripts/calibrate_fonts.mjs",
