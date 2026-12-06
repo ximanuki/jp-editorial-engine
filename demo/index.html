@@ -747,6 +747,7 @@
       opacity: 0.22;
       pointer-events: none;
       user-select: none;
+      z-index: 0;
       /* The ghost is the raw browser rendering laid under the solved line: no palt, no tracking, no dark-mode offset */
       --ed-irradiation-offset: 0em;
       --ed-tone-offset: 0em;
@@ -768,6 +769,7 @@
 
     .loupe-live {
       position: relative;
+      z-index: 2;
       margin: 0;
       line-height: 1.32;
       white-space: normal;
@@ -872,23 +874,22 @@
       transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    /* Michel Gondry In-Camera Physical Spacer Slugs on solved optical units */
-    .loupe-live [data-ed-u][data-slug="on"] {
-      position: relative;
+    /* Physical optical spacer slices positioned in a dedicated stage overlay from live glyph ink bounds
+       so every slice sits dead-center in the inter-glyph channel without overlapping adjacent glyph ink. */
+    .loupe-slices {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      user-select: none;
+      z-index: 1;
     }
 
-    /* The slug is a ::before: an out-of-flow box placed after the glyph would be carried to the next line
-       when the glyph ends a line, splitting the unit into two fragments and stretching the slug over both. */
-    .loupe-live [data-ed-u][data-slug="on"]::before {
-      content: "";
+    .loupe-slice {
       position: absolute;
-      top: 14%;
-      bottom: 14%;
-      right: -1px;
-      width: var(--slug-w, 5px);
       background: var(--jade-soft);
       border-top: 1px solid var(--jade);
       border-bottom: 1px solid var(--jade);
+      box-sizing: border-box;
       pointer-events: none;
       opacity: 1;
       transform: scaleY(1);
@@ -896,10 +897,7 @@
       transition: opacity var(--dur-toggle) var(--ease-seep), transform var(--dur-toggle) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve), border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    /* A unit that ends a line removes white that no glyph follows: its slug would hang in the empty
-       space past the end of the line, so it is not drawn there. */
-    .loupe-stage[data-spacers="off"] .loupe-live [data-ed-u][data-slug="on"]::before,
-    .loupe-live [data-ed-u][data-slug="on"][data-line-end]::before {
+    .loupe-stage[data-spacers="off"] .loupe-slices .loupe-slice {
       opacity: 0;
       transform: scaleY(0.35);
     }
@@ -1493,15 +1491,15 @@
         </div>
         <div class="rail-group">
           <button type="button" class="rail-btn" id="btn-font-pillar" aria-pressed="false">書体: LINE Seed JP</button>
-          <button type="button" class="rail-btn is-jade" id="btn-spacers" aria-pressed="true">込物スライス: ON</button>
-          <button type="button" class="rail-btn" id="btn-ghost" aria-pressed="false">素のゴースト: OFF</button>
+          <button type="button" class="rail-btn is-jade" id="btn-spacers" aria-pressed="true">字間ハイライト: ON</button>
+          <button type="button" class="rail-btn" id="btn-ghost" aria-pressed="false">補正前を重ねる: OFF</button>
           <label class="rail-slider">
-            <span>光学強度</span>
+            <span>補正の強さ</span>
             <input type="range" id="slider-optical" min="0" max="100" value="100" />
             <strong id="val-optical">100%</strong>
           </label>
           <label class="rail-slider">
-            <span>級数</span>
+            <span>文字サイズ</span>
             <input type="range" id="slider-fontsize" min="36" max="80" value="54" />
             <strong id="val-fontsize">54px</strong>
           </label>
@@ -1541,6 +1539,7 @@
                 <span class="is-jade">輪郭のあいだの白を実測して均す</span>
               </div>
               <div class="loupe-stage" id="bay1-stage" data-spacers="on" data-ghost="off">
+                <div class="loupe-slices" id="bay1-slices" aria-hidden="true"></div>
                 <p class="loupe-ghost is-gothic" id="bay1-ghost" aria-hidden="true" style="--bay-size: 54px;"></p>
                 <p class="loupe-live ed-heading is-gothic" id="bay1-live" style="--bay-size: 54px;"></p>
               </div>
@@ -1548,7 +1547,7 @@
           </div>
           <div class="bay-foot">
             <div class="delta-list" id="bay1-deltas"></div>
-            <span style="font-family: var(--font-mono); font-size: 11px;">JADE = PHYSICAL OPTICAL SLICE</span>
+            <span style="font-family: var(--font-mono); font-size: 11px;">JADE = 補正した字間</span>
           </div>
         </article>
 
@@ -1579,6 +1578,7 @@
                 <span class="is-jade">輪郭のあいだの白を実測して均す</span>
               </div>
               <div class="loupe-stage" id="bay2-stage" data-spacers="on" data-ghost="off">
+                <div class="loupe-slices" id="bay2-slices" aria-hidden="true"></div>
                 <p class="loupe-ghost is-mincho" id="bay2-ghost" aria-hidden="true" style="--bay-size: 50px;"></p>
                 <p class="loupe-live ed-heading is-mincho" id="bay2-live" style="--bay-size: 50px;"></p>
               </div>
@@ -1734,11 +1734,11 @@
         <div class="rail-group">
           <span class="rail-tag">VERTICAL SPREAD</span>
           <button type="button" class="rail-btn is-jade" id="btn-v-tcy" aria-pressed="true">自動縦中横: ON</button>
-          <button type="button" class="rail-btn is-jade" id="btn-v-reg" aria-pressed="true">天地見当線: ON</button>
+          <button type="button" class="rail-btn is-jade" id="btn-v-reg" aria-pressed="true">上下ガイド線: ON</button>
         </div>
         <div class="rail-group">
           <label class="rail-slider">
-            <span>行長（段高）</span>
+            <span>縦の高さ</span>
             <input type="range" id="slider-v-height" min="360" max="520" step="10" value="440" style="width: 140px;" />
             <strong id="val-v-height">440px</strong>
           </label>
@@ -1988,6 +1988,197 @@
     const bay2Ms = document.getElementById("bay2-ms");
     const bay2Deltas = document.getElementById("bay2-deltas");
 
+    const sliceInkCache = new Map();
+    let sliceCanvas = null;
+    let sliceCtx = null;
+
+    function getSliceCanvasCtx() {
+      if (!sliceCanvas || !sliceCanvas.isConnected) {
+        sliceCanvas = document.createElement("canvas");
+        sliceCanvas.width = 400;
+        sliceCanvas.height = 160;
+        sliceCanvas.setAttribute("aria-hidden", "true");
+        sliceCanvas.style.cssText =
+          "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;visibility:hidden;pointer-events:none;";
+        document.body.appendChild(sliceCanvas);
+        sliceCtx = sliceCanvas.getContext("2d");
+      }
+      return { canvas: sliceCanvas, ctx: sliceCtx };
+    }
+
+    function measureGlyphTextMetrics(cs, str) {
+      const font = cs.font || `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const key = `${font}|${cs.fontFeatureSettings}|${cs.fontVariationSettings}|${cs.fontVariantNumeric}|${cs.fontKerning}|${str}`;
+      const cached = sliceInkCache.get(key);
+      if (cached) return cached;
+      const { canvas, ctx } = getSliceCanvasCtx();
+      canvas.style.fontFeatureSettings = cs.fontFeatureSettings;
+      canvas.style.fontVariationSettings = cs.fontVariationSettings;
+      canvas.style.fontVariantNumeric = cs.fontVariantNumeric;
+      ctx.font = font;
+      ctx.fontKerning = cs.fontKerning || "normal";
+      const m = ctx.measureText(str);
+      const res = {
+        width: m.width,
+        inkLeft: Number.isFinite(m.actualBoundingBoxLeft) ? -m.actualBoundingBoxLeft : 0,
+        inkRight:
+          Number.isFinite(m.actualBoundingBoxRight) && m.actualBoundingBoxRight > 0
+            ? m.actualBoundingBoxRight
+            : m.width,
+        actAsc: Number.isFinite(m.actualBoundingBoxAscent) ? m.actualBoundingBoxAscent : 0,
+        actDesc: Number.isFinite(m.actualBoundingBoxDescent) ? m.actualBoundingBoxDescent : 0,
+        fontAsc: Number.isFinite(m.fontBoundingBoxAscent) ? m.fontBoundingBoxAscent : 0,
+        fontDesc: Number.isFinite(m.fontBoundingBoxDescent) ? m.fontBoundingBoxDescent : 0,
+      };
+      sliceInkCache.set(key, res);
+      return res;
+    }
+
+    function measureUnitInkBounds(el, rect, stageLeft) {
+      const cs = getComputedStyle(el);
+      const raw = (el.textContent || "").replace(/\u2060/g, "");
+      const chars = Array.from(raw);
+      const rL = rect.left - stageLeft;
+      const rR = rect.right - stageLeft;
+      if (chars.length <= 1) {
+        const m = measureGlyphTextMetrics(cs, raw || " ");
+        return { leftInkX: rL + m.inkLeft, rightInkX: rL + m.inkRight };
+      }
+      const mFirst = measureGlyphTextMetrics(cs, chars[0]);
+      const mLast = measureGlyphTextMetrics(cs, chars[chars.length - 1]);
+      const rsb = Math.max(0, mLast.width - mLast.inkRight);
+      const trailingLs = Math.max(0, parseFloat(cs.letterSpacing) || 0);
+      return { leftInkX: rL + mFirst.inkLeft, rightInkX: rR - trailingLs - rsb };
+    }
+
+    function measureLineFaceBand(liveEl, sampleRect, stageTop) {
+      const cs = getComputedStyle(liveEl);
+      const ref = measureGlyphTextMetrics(cs, "国");
+      const relTop = sampleRect.top - stageTop;
+      const fontSpan = ref.fontAsc + ref.fontDesc;
+      const actSpan = ref.actAsc + ref.actDesc;
+      if (fontSpan > 0 && actSpan > 0) {
+        const baselineOffset = sampleRect.height * (ref.fontAsc / fontSpan);
+        const pad = actSpan * 0.03;
+        return {
+          top: relTop + baselineOffset - ref.actAsc + pad,
+          height: Math.max(4, actSpan - pad * 2),
+        };
+      }
+      return {
+        top: relTop + sampleRect.height * 0.14,
+        height: Math.max(4, sampleRect.height * 0.72),
+      };
+    }
+
+    function isLatinUnit(u) {
+      return (
+        u.classList.contains("ed-latin") ||
+        u.classList.contains("ed-caps") ||
+        u.classList.contains("ed-caps-phrase") ||
+        u.classList.contains("ed-caps-optical")
+      );
+    }
+
+    function renderSpacerSlices(liveEl) {
+      const stage = liveEl?.closest?.(".loupe-stage");
+      const slicesEl = stage?.querySelector?.(".loupe-slices");
+      if (!stage || !slicesEl) return;
+
+      const stageRect = stage.getBoundingClientRect();
+      if (stageRect.width <= 0) {
+        slicesEl.textContent = "";
+        return;
+      }
+
+      const units = Array.from(liveEl.querySelectorAll("[data-ed-u]"));
+      const unitRects = units.map((u) =>
+        Array.from(u.getClientRects()).filter((r) => r.width > 0 && r.height > 0)
+      );
+
+      const liveFs = parseFloat(getComputedStyle(liveEl).fontSize) || 54;
+      const lineThresh = liveFs * 0.55;
+
+      // Group units by visual line so every slice on the same line shares one exact CJK face band
+      const lines = [];
+      for (let i = 0; i < units.length; i++) {
+        const rects = unitRects[i];
+        if (!rects.length) continue;
+        const rLast = rects[rects.length - 1];
+        let line = lines.find((ln) => Math.abs(ln.top - rLast.top) <= lineThresh);
+        if (!line) {
+          line = { top: rLast.top, refRect: rLast, hasCjkRef: !isLatinUnit(units[i]) };
+          lines.push(line);
+        } else if (!line.hasCjkRef && !isLatinUnit(units[i])) {
+          line.refRect = rLast;
+          line.hasCjkRef = true;
+        }
+      }
+      for (const ln of lines) {
+        ln.band = measureLineFaceBand(liveEl, ln.refRect, stageRect.top);
+      }
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < units.length - 1; i++) {
+        const u = units[i];
+        const nu = units[i + 1];
+        if (u.getAttribute("data-slug") !== "on" || u.hasAttribute("data-line-end")) continue;
+        const rects1 = unitRects[i];
+        const rects2 = unitRects[i + 1];
+        if (!rects1.length || !rects2.length) continue;
+
+        const r1 = rects1[rects1.length - 1];
+        const r2 = rects2[0];
+        if (Math.abs(r2.top - r1.top) > Math.max(r1.height, r2.height) * 0.55) continue;
+
+        const ink1 = measureUnitInkBounds(u, r1, stageRect.left);
+        const ink2 = measureUnitInkBounds(nu, r2, stageRect.left);
+        const gapLeft = ink1.rightInkX;
+        const gapRight = ink2.leftInkX;
+        const clearW = gapRight - gapLeft;
+        const midX = (gapLeft + gapRight) / 2;
+
+        const mag = parseFloat(u.dataset.activeMag || "0") || 0;
+        const rawW = Math.max(3, mag * liveFs * 0.92);
+        let sliceW;
+        if (clearW >= 3) {
+          const pad = Math.min(1.0, clearW * 0.14);
+          const maxW = Math.max(2, clearW - pad * 2);
+          sliceW = Math.min(rawW, maxW);
+        } else {
+          sliceW = 2;
+        }
+        const sliceLeft = midX - sliceW / 2;
+
+        const line = lines.find((ln) => Math.abs(ln.top - r1.top) <= lineThresh);
+        const band = line ? line.band : measureLineFaceBand(liveEl, r1, stageRect.top);
+
+        const slice = document.createElement("span");
+        slice.className = "loupe-slice";
+        slice.dataset.unitIdx = String(i);
+        slice.style.left = `${sliceLeft.toFixed(2)}px`;
+        slice.style.top = `${band.top.toFixed(2)}px`;
+        slice.style.width = `${sliceW.toFixed(2)}px`;
+        slice.style.height = `${band.height.toFixed(2)}px`;
+        frag.appendChild(slice);
+      }
+
+      slicesEl.replaceChildren(frag);
+    }
+
+    const sliceSyncRafs = new WeakMap();
+    function scheduleSliceSync(liveEl) {
+      if (!liveEl) return;
+      const prev = sliceSyncRafs.get(liveEl);
+      if (prev) cancelAnimationFrame(prev);
+      const id = requestAnimationFrame(() => {
+        sliceSyncRafs.delete(liveEl);
+        markLineEnds(liveEl);
+        renderSpacerSlices(liveEl);
+      });
+      sliceSyncRafs.set(liveEl, id);
+    }
+
     function snapshotAndMorph(el, ratio, fontSizePx = 54) {
       el.querySelectorAll("[data-ed-u]").forEach((u) => {
         if (!u.dataset.solvedLs) u.dataset.solvedLs = String(parseFloat(u.style.letterSpacing || "0") || 0);
@@ -1999,12 +2190,14 @@
         const mag = Math.max(Math.abs(ls), Math.abs(wr));
         if (mag >= 0.022) {
           u.setAttribute("data-slug", "on");
-          u.style.setProperty("--slug-w", `${Math.max(4, Math.round(mag * fontSizePx * 1.15))}px`);
+          u.dataset.activeMag = String(mag);
         } else {
           u.removeAttribute("data-slug");
+          delete u.dataset.activeMag;
         }
       });
       markLineEnds(el);
+      renderSpacerSlices(el);
     }
 
     /* Mark the unit that ends each rendered line (the next unit starts lower, or there is none). */
@@ -2420,6 +2613,8 @@
       syncGhostLines(bay2Live, bay2Ghost, currentBay2Text || " ");
       markLineEnds(bay1Live);
       markLineEnds(bay2Live);
+      renderSpacerSlices(bay1Live);
+      renderSpacerSlices(bay2Live);
     }
 
     const BAY1_ALL_META = () => [
@@ -2447,9 +2642,11 @@
       const canAnimate = animate && !prefersReducedMotion();
       const rawEl = liveEl === bay1Live ? bay1Raw : (liveEl === bay2Live ? bay2Raw : null);
       const rawHost = rawEl ? rawEl.parentElement : null;
+      const slicesEl = stageEl ? stageEl.querySelector(".loupe-slices") : null;
 
       let liveCloneEntry = null;
       let ghostCloneEntry = null;
+      let slicesCloneEntry = null;
       let rawCloneEntry = null;
       let startH = null;
       let rawStartH = null;
@@ -2464,20 +2661,26 @@
         }
         startH = captureAndResetHeight(stageEl);
         liveCloneEntry = spawnDissolveClone(liveEl, stageEl, { zIndex: 2 });
-        if (stageEl.getAttribute("data-ghost") !== "off" && ghostEl.childNodes.length) {
-          ghostCloneEntry = spawnDissolveClone(ghostEl, stageEl, { zIndex: 1 });
+        if (slicesEl && stageEl.getAttribute("data-spacers") !== "off" && slicesEl.childNodes.length) {
+          slicesCloneEntry = spawnDissolveClone(slicesEl, stageEl, { zIndex: 1 });
         }
-        clearDissolveClones(stageEl, [liveCloneEntry?.clone, ghostCloneEntry?.clone]);
+        if (stageEl.getAttribute("data-ghost") !== "off" && ghostEl.childNodes.length) {
+          ghostCloneEntry = spawnDissolveClone(ghostEl, stageEl, { zIndex: 0 });
+        }
+        clearDissolveClones(stageEl, [liveCloneEntry?.clone, slicesCloneEntry?.clone, ghostCloneEntry?.clone]);
         cancelElementMotion(liveEl);
+        cancelElementMotion(slicesEl);
         cancelElementMotion(ghostEl);
         cancelMetaEls.forEach(cancelElementMotion);
-        // Mask incoming live/ghost ONLY during async hydration while outgoing clone remains visible on top
+        // Mask incoming live/slices/ghost ONLY during async hydration while outgoing clone remains visible on top
         liveEl.style.opacity = "0";
+        if (slicesEl) slicesEl.style.opacity = "0";
         ghostEl.style.opacity = "0";
       } else {
         clearDissolveClones(stageEl);
         clearHeightGlide(stageEl);
         cancelElementMotion(liveEl);
+        cancelElementMotion(slicesEl);
         cancelElementMotion(ghostEl);
         if (rawEl) {
           clearDissolveClones(rawHost);
@@ -2508,12 +2711,14 @@
       } finally {
         if (isCurrentSeq(liveEl, token)) {
           liveEl.style.removeProperty("opacity");
+          if (slicesEl) slicesEl.style.removeProperty("opacity");
           ghostEl.style.removeProperty("opacity");
           if (rawEl) rawEl.style.removeProperty("opacity");
         }
       }
       if (!isCurrentSeq(liveEl, token)) {
         removeCloneEntry(stageEl, liveCloneEntry);
+        removeCloneEntry(stageEl, slicesCloneEntry);
         removeCloneEntry(stageEl, ghostCloneEntry);
         removeCloneEntry(rawHost, rawCloneEntry);
         return null;
@@ -2559,6 +2764,14 @@
             easing: EASE_DISSOLVE_OUT,
           });
         }
+        if (slicesCloneEntry) {
+          fadeOutCloneEntry(stageEl, slicesCloneEntry, {
+            duration: DUR_DISSOLVE_OUT,
+            blurPx: 2.0,
+            yPx: -1.5,
+            easing: EASE_DISSOLVE_OUT,
+          });
+        }
         if (ghostCloneEntry) {
           fadeOutCloneEntry(stageEl, ghostCloneEntry, {
             duration: DUR_DISSOLVE_OUT,
@@ -2576,6 +2789,17 @@
           toOpacity: 1,
           easing: EASE_DISSOLVE_IN,
         });
+        if (slicesEl && stageEl?.getAttribute("data-spacers") !== "off") {
+          emergeElement(slicesEl, {
+            duration: DUR_DISSOLVE_IN,
+            delay: DELAY_DISSOLVE_IN,
+            yPx: 2.5,
+            blurPx: 2.0,
+            fromOpacity: 0,
+            toOpacity: 1,
+            easing: EASE_DISSOLVE_IN,
+          });
+        }
         if (stageEl?.getAttribute("data-ghost") !== "off") {
           emergeElement(ghostEl, {
             duration: DUR_DISSOLVE_IN + 60,
@@ -2614,6 +2838,8 @@
           liveAnim.finished.then(() => {
             if (isCurrentSeq(liveEl, token)) {
               syncGhostLines(liveEl, ghostEl, text);
+              markLineEnds(liveEl);
+              renderSpacerSlices(liveEl);
             }
           }).catch(() => {});
         }
@@ -3144,7 +3370,7 @@
       const next = bay1Stage.getAttribute("data-spacers") === "on" ? "off" : "on";
       bay1Stage.setAttribute("data-spacers", next);
       bay2Stage.setAttribute("data-spacers", next);
-      e.target.textContent = `込物スライス: ${next.toUpperCase()}`;
+      e.target.textContent = `字間ハイライト: ${next.toUpperCase()}`;
       e.target.classList.toggle("is-jade", next === "on");
       e.target.setAttribute("aria-pressed", String(next === "on"));
     });
@@ -3155,7 +3381,7 @@
       const next = bay1Stage.getAttribute("data-ghost") === "on" ? "off" : "on";
       bay1Stage.setAttribute("data-ghost", next);
       bay2Stage.setAttribute("data-ghost", next);
-      e.target.textContent = `素のゴースト: ${next.toUpperCase()}`;
+      e.target.textContent = `補正前を重ねる: ${next.toUpperCase()}`;
       e.target.classList.toggle("is-jade", next === "on");
       e.target.setAttribute("aria-pressed", String(next === "on"));
     });
@@ -3286,24 +3512,42 @@
       const frames = document.querySelectorAll(".v-stage-frame");
       const next = frames[0].getAttribute("data-reg") === "on" ? "off" : "on";
       frames.forEach((f) => f.setAttribute("data-reg", next));
-      e.target.textContent = `天地見当線: ${next.toUpperCase()}`;
+      e.target.textContent = `上下ガイド線: ${next.toUpperCase()}`;
       e.target.classList.toggle("is-jade", next === "on");
       e.target.setAttribute("aria-pressed", String(next === "on"));
     });
 
-    /* Line ends move whenever the headline reflows (font swap, auto-fit size, container width): re-mark them then. */
+    /* Line ends and optical spacer slices move whenever the headline reflows (font swap, auto-fit size,
+       container width, viewport resize): keep both locked to the settled DOM geometry. */
     if (typeof ResizeObserver === "function") {
       const lineEndObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) markLineEnds(entry.target);
+        for (const entry of entries) {
+          const targetLive = entry.target.classList.contains("loupe-stage")
+            ? entry.target.querySelector(".loupe-live")
+            : entry.target;
+          scheduleSliceSync(targetLive);
+        }
       });
+      lineEndObserver.observe(bay1Stage);
       lineEndObserver.observe(bay1Live);
+      lineEndObserver.observe(bay2Stage);
       lineEndObserver.observe(bay2Live);
     }
-    if (document.fonts && typeof document.fonts.addEventListener === "function") {
-      document.fonts.addEventListener("loadingdone", () => {
-        markLineEnds(bay1Live);
-        markLineEnds(bay2Live);
-      });
+    if (document.fonts) {
+      if (typeof document.fonts.addEventListener === "function") {
+        document.fonts.addEventListener("loadingdone", () => {
+          sliceInkCache.clear();
+          scheduleSliceSync(bay1Live);
+          scheduleSliceSync(bay2Live);
+        });
+      }
+      if (document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          sliceInkCache.clear();
+          scheduleSliceSync(bay1Live);
+          scheduleSliceSync(bay2Live);
+        });
+      }
     }
 
     window.addEventListener("resize", () => requestAnimationFrame(() => {
