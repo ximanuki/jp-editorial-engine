@@ -9,6 +9,7 @@
  *
  * Usage:
  *   node scripts/render_readme_assets.mjs [--review-dir path/to/review-pack]
+ *   node scripts/render_readme_assets.mjs --only og-card [--all-light-preview-dir path/to/out]
  */
 
 import fs from "node:fs";
@@ -22,11 +23,32 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const ASSETS_DIR = path.join(REPO_ROOT, "assets");
 
-function parseReviewDir(argv) {
-  const idx = argv.indexOf("--review-dir");
-  if (idx >= 0 && argv[idx + 1]) return path.resolve(argv[idx + 1]);
-  if (process.env.README_REVIEW_DIR) return path.resolve(process.env.README_REVIEW_DIR);
+function parseArg(argv, flag, envKey) {
+  const idx = argv.indexOf(flag);
+  if (idx >= 0 && argv[idx + 1]) return argv[idx + 1];
+  if (envKey && process.env[envKey]) return process.env[envKey];
   return null;
+}
+
+function parseReviewDir(argv) {
+  const val = parseArg(argv, "--review-dir", "README_REVIEW_DIR");
+  return val ? path.resolve(val) : null;
+}
+
+function parseAllLightPreviewDir(argv) {
+  const val = parseArg(argv, "--all-light-preview-dir", "README_ALL_LIGHT_PREVIEW_DIR");
+  return val ? path.resolve(val) : null;
+}
+
+function parseOnlyIds(argv) {
+  const val = parseArg(argv, "--only", null);
+  if (!val) return null;
+  return new Set(
+    val
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
 }
 
 const ASSETS = [
@@ -1213,6 +1235,18 @@ function buildAssetsHtml() {
       height: 640px;
       padding: 18px;
     }
+    .og-plate.theme-light {
+      --bg: #f7f7f4;
+      --surface: #efefe9;
+      --ink: #111211;
+      --ink-secondary: #3e3e39;
+      --ink-muted: #585851;
+      --ink-before: #5c5c55;
+      --hairline: #d4d4cc;
+      --hairline-mid: #b2b2a8;
+      --hairline-strong: #2a2a26;
+      --jade: #1b6b5a;
+    }
     .og-frame {
       width: 100%;
       height: 100%;
@@ -1862,11 +1896,12 @@ function buildAssetsHtml() {
       return root;
     }
 
-    function createOgCard() {
+    function createOgCard(theme = "light") {
+      const isDark = theme === "dark";
       const root = document.createElement("section");
-      root.id = "og-card";
-      root.className = "plate-canvas og-plate theme-dark ed-on-dark";
-      root.setAttribute("data-theme", "dark");
+      root.id = isDark ? "og-card-dark" : "og-card";
+      root.className = \`plate-canvas og-plate theme-\${theme} \${isDark ? "ed-on-dark" : "light"}\`;
+      root.setAttribute("data-theme", theme);
       root.innerHTML = \`
         \${regMarksHtml()}
         <div class="og-frame">
@@ -1937,7 +1972,7 @@ function buildAssetsHtml() {
         "fig02-light": createFig02("light"),
         "fig03-dark": createFig03("dark"),
         "fig03-light": createFig03("light"),
-        "og-card": createOgCard(),
+        "og-card": createOgCard("light"),
       };
       for (const el of Object.values(nodes)) mount.appendChild(el);
 
@@ -2219,14 +2254,14 @@ function buildAssetsHtml() {
         report.assets[\`fig03-\${theme}\`] = { rendered: true, formattedCards: 9, proseCanvasCalls: aCalls };
       }
 
-      // 6. OGP Social Preview (1280 x 640)
+      // 6. OGP Social Preview (1280 x 640 — Silver Paper Light)
       {
         const cal38 = await getCal(600, 38);
         const sec = nodes["og-card"];
         const ob = sec.querySelector('[data-role="og-before"]');
         const oa = sec.querySelector('[data-role="og-after"]');
         ob.textContent = SPECIMEN_10YR;
-        oa.innerHTML = formatOpticalHeadingHtml(SPECIMEN_10YR, { fontSizePx: 38, fontWeight: 600, darkMode: true });
+        oa.innerHTML = formatOpticalHeadingHtml(SPECIMEN_10YR, { fontSizePx: 38, fontWeight: 600, darkMode: false });
         applyCalibration(oa, cal38);
         await hydrateOpticalElements(oa);
         const bw = Math.round(ob.getBoundingClientRect().width);
@@ -2235,6 +2270,8 @@ function buildAssetsHtml() {
         sec.querySelector('[data-role="og-before-w"]').textContent = \`RAW \${bw} px\`;
         sec.querySelector('[data-role="og-after-w"]').innerHTML = \`WAO \${wPct}% · <span class="jade-val">\${aw - bw} px</span>\`;
         const obCs = getComputedStyle(ob);
+        const secRect = sec.getBoundingClientRect();
+        const overflow = sec.scrollWidth > sec.clientWidth || sec.scrollHeight > sec.clientHeight || Math.round(secRect.width) !== 1280 || Math.round(secRect.height) !== 640;
         report.assets["og-card"] = {
           beforeRawOk: obCs.letterSpacing === "normal" && obCs.fontFeatureSettings === "normal" && ob.children.length === 0,
           hydrated: Boolean(oa.querySelector("[data-ed-hydrated]")),
@@ -2242,6 +2279,7 @@ function buildAssetsHtml() {
           afterW: aw,
           diffPx: aw - bw,
           waoScalePct: Number(wPct),
+          overflow,
         };
       }
 
@@ -2402,6 +2440,171 @@ function buildGithubPreviewHtml(theme, dataUrls) {
 </html>`;
 }
 
+function buildAllLightGithubPreviewHtml(theme) {
+  const isDark = theme === "dark";
+  const bg = isDark ? "#0d1117" : "#ffffff";
+  const border = isDark ? "#30363d" : "#d0d7de";
+  const fg = isDark ? "#e6edf3" : "#1f2328";
+  const muted = isDark ? "#8b949e" : "#59636e";
+  const link = isDark ? "#58a6ff" : "#0969da";
+  const codeBg = isDark ? "rgba(110, 118, 129, 0.4)" : "rgba(175, 184, 193, 0.2)";
+  const badgeRight = "#2E2E2E";
+  const jade = "#1B6B5A";
+  const pillSrc = isDark ? "/assets/live-demo-banner-dark.png" : "/assets/live-demo-banner-light.png";
+
+  return `<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <title>GitHub README ${theme} Simulation — All-Light Silver Paper Plates</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp@5.3.2/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/line-seed-jp@5.3.2/700.css" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px;
+      background: ${bg};
+      color: ${fg};
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "LINE Seed JP", sans-serif;
+      font-size: 15px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .gh-wrap {
+      width: 896px;
+      margin: 0 auto;
+      border: 1px solid ${border};
+      border-radius: 6px;
+      overflow: hidden;
+      background: ${bg};
+    }
+    .gh-bar {
+      padding: 10px 18px;
+      border-bottom: 1px solid ${border};
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      color: ${muted};
+      display: flex;
+      justify-content: space-between;
+    }
+    .gh-md {
+      padding: 28px 32px 36px 32px;
+    }
+    .gh-md img.plate {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin: 0 0 18px 0;
+    }
+    .gh-md img.pill {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin: 0 0 8px 0;
+    }
+    .badges {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 18px 0;
+    }
+    .badge {
+      display: inline-flex;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      line-height: 1;
+      overflow: hidden;
+    }
+    .badge .l { background: #1c1c1c; color: #e5e5e0; padding: 5px 8px; }
+    .badge .r { background: ${badgeRight}; color: #ffffff; padding: 5px 9px; }
+    .badge.is-jade .r { background: ${jade}; color: #ffffff; }
+    .lead {
+      text-align: center;
+      margin: 0 0 22px 0;
+      font-size: 15px;
+    }
+    .lead code {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 85%;
+      background: ${codeBg};
+      padding: 0.16em 0.4em;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .lead sub {
+      display: block;
+      margin-top: 6px;
+      color: ${muted};
+      font-size: 12.5px;
+    }
+    .helper-link {
+      text-align: center;
+      font-size: 12.5px;
+      color: ${muted};
+      margin: 0 0 24px 0;
+    }
+    .helper-link a {
+      color: ${link};
+      text-decoration: none;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 26px 0 14px 0;
+      padding-bottom: 8px;
+      border-bottom: 1px solid ${border};
+    }
+    .quiet-link {
+      text-align: center;
+      font-size: 13px;
+      color: ${muted};
+      margin: 8px 0 22px 0;
+    }
+    .quiet-link a {
+      color: ${link};
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="gh-wrap">
+    <div class="gh-bar">
+      <span>README.md — GitHub ${isDark ? "Dark (#0D1117)" : "Light (#FFFFFF)"} · 896px Column · All-Light Silver Paper</span>
+      <span>prefers-color-scheme: ${theme}</span>
+    </div>
+    <div class="gh-md">
+      <img class="plate" src="/assets/hero-banner-light.png" alt="Hero Masthead — Silver Paper" />
+      <div class="badges">
+        <span class="badge is-jade"><span class="l">LIVE DEMO</span><span class="r">INTERACTIVE SPECIMEN</span></span>
+        <span class="badge"><span class="l">AGENT SKILL</span><span class="r">CLAUDE | CODEX | ANTIGRAVITY</span></span>
+        <span class="badge"><span class="l">WEB v3.0</span><span class="r">NEXT.JS | ASTRO | REACT (0KB DICT)</span></span>
+        <span class="badge"><span class="l">PDF</span><span class="r">JANOME + PYMUPDF AUDIT</span></span>
+        <span class="badge"><span class="l">LICENSE</span><span class="r">MIT</span></span>
+      </div>
+      <div class="lead">
+        <b>Web（<code>Next.js</code> / <code>Astro</code> / <code>React</code>）と印刷 PDF の日本語・英数字混じりの文字組みを、自動で「プロの編集デザイン品質」に整える組版エンジンです。</b>
+        <sub>Japanese &amp; Latin editorial typesetting engine for Responsive Web and Print PDF — clean line breaks, optical heading kerning, automatic Wao calibration, and vertical Hakogumi.</sub>
+      </div>
+      <img class="pill" src="${pillSrc}" alt="Live Interactive Demo Pill A" />
+      <div class="helper-link">Live Demo → <a href="https://jp-editorial-engine.vercel.app/">https://jp-editorial-engine.vercel.app/</a></div>
+      <h2>Before / After — 従来の CSS 組版との違い</h2>
+      <img class="plate" src="/assets/specimen-comparison-light.png" alt="FIG. 01 — Silver Paper" />
+      <div class="quiet-link">この比較を自分のテキストで試す → <a href="https://jp-editorial-engine.vercel.app/">https://jp-editorial-engine.vercel.app/</a></div>
+      <h2>What's New in v3.0 — 2D Polygon Optical Spacing, Native Latin Metrics &amp; Vertical Hakogumi</h2>
+      <img class="plate" src="/assets/spacing-proof-light.png" alt="FIG. 02 — Silver Paper" />
+      <h2>Dual-Pipeline Closed-Loop Architecture</h2>
+      <img class="plate" src="/assets/architecture-flow-light.png" alt="FIG. 03 — Silver Paper" />
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 function startLocalServer(routes) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
@@ -2432,14 +2635,24 @@ function startLocalServer(routes) {
 
 async function main() {
   const reviewDir = parseReviewDir(process.argv);
+  const allLightPreviewDir = parseAllLightPreviewDir(process.argv);
+  const onlyIds = parseOnlyIds(process.argv);
+  const selectedAssets = onlyIds ? ASSETS.filter((a) => onlyIds.has(a.id)) : ASSETS;
+  if (onlyIds && selectedAssets.length === 0) {
+    throw new Error(`--only matched no assets: ${Array.from(onlyIds).join(", ")}`);
+  }
+
   fs.mkdirSync(ASSETS_DIR, { recursive: true });
   if (reviewDir) fs.mkdirSync(reviewDir, { recursive: true });
+  if (allLightPreviewDir) fs.mkdirSync(allLightPreviewDir, { recursive: true });
 
   const previewHtmls = { dark: "", light: "" };
   const { server, port } = await startLocalServer({
     "/assets.html": buildAssetsHtml(),
     "/preview-dark.html": () => previewHtmls.dark,
     "/preview-light.html": () => previewHtmls.light,
+    "/all-light-preview-dark.html": () => buildAllLightGithubPreviewHtml("dark"),
+    "/all-light-preview-light.html": () => buildAllLightGithubPreviewHtml("light"),
   });
 
   const chromeBin = findChromeBinary();
@@ -2507,7 +2720,7 @@ async function main() {
     const dataUrls = {};
     const jadeRatios = {};
 
-    for (const a of ASSETS) {
+    for (const a of selectedAssets) {
       await cdp.send(
         "Emulation.setDeviceMetricsOverride",
         { width: 1600, height: totalHeight + 100, deviceScaleFactor: a.dpr, mobile: false },
@@ -2539,6 +2752,9 @@ async function main() {
       }
       if (reviewDir && a.reviewFile) {
         fs.writeFileSync(path.join(reviewDir, a.reviewFile), buf);
+      }
+      if (allLightPreviewDir && a.id === "og-card") {
+        fs.writeFileSync(path.join(allLightPreviewDir, "03_og_image_light_1280x640.png"), buf);
       }
 
       const dataUrl = `data:image/png;base64,${shot.data}`;
@@ -2633,14 +2849,75 @@ async function main() {
       }
     }
 
+    // Generate All-Light-Mode GitHub README Dark/Light Previews
+    const allLightPreviews = {};
+    if (allLightPreviewDir) {
+      const jobs = [
+        { route: "/all-light-preview-dark.html", outName: "01_readme_all_light_on_github_dark.png", width: 980, dpr: 2 },
+        { route: "/all-light-preview-light.html", outName: "02_readme_all_light_on_github_light.png", width: 980, dpr: 2 },
+      ];
+      for (const job of jobs) {
+        await cdp.send(
+          "Emulation.setDeviceMetricsOverride",
+          { width: job.width, height: 1200, deviceScaleFactor: job.dpr, mobile: false },
+          sessionId
+        );
+        await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}${job.route}` }, sessionId);
+        for (let i = 0; i < 80; i++) {
+          const r = await cdp.send(
+            "Runtime.evaluate",
+            {
+              expression: "document.readyState === 'complete' && Array.from(document.images).every(im => im.complete && im.naturalWidth > 0)",
+              returnByValue: true,
+            },
+            sessionId
+          );
+          if (r?.result?.value === true) break;
+          await new Promise((res) => setTimeout(res, 100));
+        }
+        await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready", awaitPromise: true }, sessionId);
+        const szRes = await cdp.send(
+          "Runtime.evaluate",
+          {
+            expression: "JSON.stringify({ w: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, h: document.documentElement.scrollHeight, imgs: Array.from(document.images).map(i => ({ src: i.getAttribute('src'), nw: i.naturalWidth, nh: i.naturalHeight })) })",
+            returnByValue: true,
+          },
+          sessionId
+        );
+        const sz = JSON.parse(szRes.result.value);
+        await cdp.send(
+          "Emulation.setDeviceMetricsOverride",
+          { width: Math.max(job.width, sz.w), height: sz.h, deviceScaleFactor: job.dpr, mobile: false },
+          sessionId
+        );
+        const shot = await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true }, sessionId);
+        const outBuf = Buffer.from(shot.data, "base64");
+        const outPath = path.join(allLightPreviewDir, job.outName);
+        fs.writeFileSync(outPath, outBuf);
+        allLightPreviews[job.outName] = {
+          path: outPath,
+          cssWidth: Math.max(job.width, sz.w),
+          cssHeight: sz.h,
+          pixelWidth: Math.max(job.width, sz.w) * job.dpr,
+          pixelHeight: sz.h * job.dpr,
+          bytes: outBuf.length,
+          horizontalOverflow: sz.w > sz.cw,
+          imageCount: sz.imgs.length,
+          brokenImages: sz.imgs.filter((im) => im.nw === 0).length,
+        };
+      }
+    }
+
     const summary = {
       assetsDir: ASSETS_DIR,
       reviewDir,
+      allLightPreviewDir,
       errors: { consoleErrors, pageExceptions, failedRequests, httpErrors },
       fonts: report.fonts,
       proseCanvasCalls: report.proseCanvasCalls,
       assets: report.assets,
       jadeRatios,
+      allLightPreviews,
     };
     console.log(JSON.stringify(summary, null, 2));
 
