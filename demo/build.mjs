@@ -24,6 +24,11 @@ fs.copyFileSync(
   path.join(DIST_DIR, "assets", "editorial-web.css")
 );
 
+fs.copyFileSync(
+  path.join(REPO_ROOT, "assets", "og-image.png"),
+  path.join(DIST_DIR, "assets", "og-image.png")
+);
+
 fs.copyFileSync(path.join(__dirname, "index.html"), path.join(DIST_DIR, "index.html"));
 
 console.log(`Built live demo into ${DIST_DIR}`);

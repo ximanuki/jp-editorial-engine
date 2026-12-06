@@ -1,13 +1,17 @@
 <p align="center">
-  <img src="assets/hero-banner.png" alt="jp-editorial-engine — Japanese & Latin Editorial Typesetting + 2D Optical Letter-Spacing Engine" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/hero-banner-light.png">
+    <img src="assets/hero-banner.png" alt="jp-editorial-engine v3.0 — Japanese & Latin Editorial Typesetting + 2D Optical Contour Engine" width="100%">
+  </picture>
 </p>
 
 <p align="center">
-  <a href="https://jp-editorial-engine.vercel.app"><img src="https://img.shields.io/badge/LIVE_DEMO-INTERACTIVE_SPECIMEN-16325C?style=flat-square&logo=vercel" alt="Live Interactive Demo"></a>
-  <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-1E1D1B?style=flat-square" alt="Agent Skill"></a>
-  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.0-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-0F766E?style=flat-square" alt="Web Next.js Astro React"></a>
-  <a href="scripts/build_pdf.py"><img src="https://img.shields.io/badge/PDF-JANOME_%2B_PYMUPDF_AUDIT-3F3F46?style=flat-square" alt="Janome + PyMuPDF"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-57554F?style=flat-square" alt="MIT License"></a>
+  <a href="https://jp-editorial-engine.vercel.app/"><img src="https://img.shields.io/badge/LIVE_DEMO-INTERACTIVE_SPECIMEN-1B6B5A?style=flat-square&labelColor=1C1C1C" alt="Live Interactive Demo"></a>
+  <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Agent Skill"></a>
+  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.0-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Web Next.js Astro React"></a>
+  <a href="scripts/build_pdf.py"><img src="https://img.shields.io/badge/PDF-JANOME_%2B_PYMUPDF_AUDIT-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Janome + PyMuPDF"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -16,8 +20,13 @@
 </p>
 
 <p align="center">
-  👉 <b><a href="https://jp-editorial-engine.vercel.app">ブラウザで今すぐ試す（Live Interactive Demo）: https://jp-editorial-engine.vercel.app</a></b><br>
-  <sub>見出しの打ち替え・書体ペア切替・スマホ幅スライダー・縦組みの Before / After をその場で確認できます。</sub>
+  <a href="https://jp-editorial-engine.vercel.app/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/live-demo-banner-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="assets/live-demo-banner-light.png">
+      <img src="assets/live-demo-banner-dark.png" alt="Live Interactive Specimen — Try your own text at jp-editorial-engine.vercel.app" width="100%">
+    </picture>
+  </a>
 </p>
 
 ### 導入すると何が変わるか
@@ -34,7 +43,11 @@
 HTML / CSS で日本語の記事・縦組みコラム・複数ページの白書を組む際、従来の手法では**「単語の分断」か「端の崩壊・字間爆発」の二択**に陥ります。
 
 <p align="center">
-  <img src="assets/specimen-comparison.png" alt="Horizontal, Mobile & Vertical Hakogumi Specimen Comparison" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/specimen-comparison-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/specimen-comparison-light.png">
+    <img src="assets/specimen-comparison.png" alt="FIG. 01 — Horizontal, Box Prose & Vertical-RL Auto-TCY Specimen Comparison" width="100%">
+  </picture>
 </p>
 
 | 組版方式 | 改行・文字送り単位 | 箱組み（右端／天地揃え） | 実戦での挙動 |
@@ -42,6 +55,10 @@ HTML / CSS で日本語の記事・縦組みコラム・複数ページの白書
 | **A. 素のベタ組み**<br>`word-break: normal` | 任意の1文字境界 | 端だけは揃う | **× 語中分割・横倒し多発**：`持続／可能性`・`組版／品質`・`お／金` が無差別に切断され、縦組みでは `12`・`4`・`AI` が横倒しになる。 |
 | **B. 文節改行単体**<br>`BudouX + keep-all` | 文節（10〜15文字） | 崩れる／間延び | **× 端の大穴・字間爆発**：長い文節が1塊になるため、左揃えでは3〜7文字の大穴が空き、`justify` 時は字間が異常に間延びする。 |
 | **C. `jp-editorial-engine v3.0`**<br>`最小語 <wbr> + 2D HTLS + 微細追い込み` | **最小語（2〜4文字）**<br>＋複合語保護＋和欧分離 | **スマホ・PC・縦組みすべて端正な箱組み** | **✓ 完全両立**：語境界のみで折り返しつつ `持続可能性`・`Next.js 15` を保護し、見出しの光学カーニングと縦組み天地揃えまで一貫解決。 |
+
+<p align="center">
+  <sub>この比較を自分のテキストで試す → <a href="https://jp-editorial-engine.vercel.app/">https://jp-editorial-engine.vercel.app/</a></sub>
+</p>
 
 ---
 
@@ -181,7 +198,11 @@ node scripts/prekern_html.mjs dist/index.html
 固定の文字名リストを一切廃止し、**「実ピクセル輪郭（HT Letterspacer 45°膜張りポリゴン）」「欧文 GPOS `kern`・合字・語間の無分割保護」「スマホ幅〜PC幅および縦組み（`vertical-rl`）の天地箱組み」** を一気通貫で解決します。
 
 <p align="center">
-  <img src="assets/spacing-proof.png" alt="Optical Letter-Spacing & Wao-Konshoku Proofing Plate" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/spacing-proof-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/spacing-proof-light.png">
+    <img src="assets/spacing-proof.png" alt="FIG. 02 — 2D Pairwise Optical Contour & Companion-Latin WAO Proofing Plate" width="100%">
+  </picture>
 </p>
 
 1. **ペア単位の 2D 光学ギャップ解法（`web/optical-kerning.mjs`）**  
@@ -202,7 +223,11 @@ node scripts/prekern_html.mjs dist/index.html
 Web（外部辞書 `0 KB`・RSC / Astro 対応）と Print PDF（Janome ＋ Chromium ＋ PyMuPDF 座標監査）の双方を単一の組版原則と自動監査ループで駆動します。
 
 <p align="center">
-  <img src="assets/architecture-flow.png" alt="v3.0 Unified Web & Print PDF Closed-Loop Architecture" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-flow-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-flow-light.png">
+    <img src="assets/architecture-flow.png" alt="FIG. 03 — Unified Web Runtime, Static Prekern & Print PDF Closed-Loop Architecture" width="100%">
+  </picture>
 </p>
 
 ---
@@ -242,6 +267,7 @@ jp-editorial-engine/
 │   ├── prekern_html.mjs             # Build-time Headless Chrome HTLS optical pre-kerner CLI
 │   ├── audit_spacing.mjs            # 9-invariant 2D scanline optical auditor & 4-stage PNG generator
 │   ├── audit_web.mjs                # Multi-viewport horizontal & vertical-rl Chrome CDP Hakogumi auditor
+│   ├── render_readme_assets.mjs     # Reproducible Headless Chrome Darkroom & Silver Paper README asset renderer
 │   ├── build_pdf.py                 # 1-command Markdown -> pre-kerned Hakogumi PDF + coordinate audit CLI
 │   ├── word_segmenter.py            # Janome POS morphological <wbr> + UAX#14 \u2060 + Wao isolator
 │   ├── audit_typesetting.py         # PyMuPDF 5-point coordinate bbox auditor CLI
@@ -249,10 +275,12 @@ jp-editorial-engine/
 └── assets/
     ├── editorial-web.css            # Full-spectrum Web stylesheet (GPOS Metrics, Wao, vertical Hakogumi, tcy)
     ├── editorial-hakogumi.css       # Reference A4 print stylesheet (1L rhythm, Wao & vertical support)
-    ├── hero-banner.png              # Key visual broadside header
-    ├── spacing-proof.png            # Optical letter-spacing & Wao specimen plate
-    ├── specimen-comparison.png      # Horizontal, mobile & vertical Hakogumi comparison broadside
-    └── architecture-flow.png        # Unified Web & Print PDF closed-loop architecture diagram
+    ├── hero-banner-{dark,light}.png # Masthead monograph header (Darkroom / Silver Paper + hero-banner.png fallback)
+    ├── live-demo-banner-{dark,light}.png # Interactive Specimen Bench clickable README demo banner
+    ├── specimen-comparison-{dark,light}.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
+    ├── spacing-proof-{dark,light}.png # FIG. 02 2D pairwise optical contour & WAO proof plate
+    ├── architecture-flow-{dark,light}.png # FIG. 03 Unified Web & Print PDF closed-loop schematic
+    └── og-image.png                 # 1280x640 GitHub Social Preview & Vercel OGP card
 ```
 
 ## License
