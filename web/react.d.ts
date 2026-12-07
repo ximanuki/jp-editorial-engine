@@ -1,4 +1,4 @@
-import type { ElementType, ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ElementType, ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import type { EditorialOptions, SpacingTone } from "./editorial.js";
 
 export declare function renderEditorialNodes(text: string, options?: EditorialOptions): ReactNode;
@@ -9,6 +9,8 @@ export type BaseEditorialProps<T extends ElementType> = {
   protect?: string[];
   minTailChars?: number;
   waoIsolate?: boolean;
+  /** Wrap 1–2 digit numbers, 2-letter acronyms, `!?`, and `%` as `.ed-tcy` in vertical mode (default: `true`). */
+  tcy?: boolean;
   vertical?: boolean;
   tone?: SpacingTone;
   darkMode?: boolean;
@@ -17,7 +19,7 @@ export type BaseEditorialProps<T extends ElementType> = {
 } & Omit<ComponentPropsWithoutRef<T>, "as" | "children" | "className">;
 
 export type EditorialHeadingProps<T extends ElementType = "h2"> = BaseEditorialProps<T> & {
-  /** Enable 1-character 3-char optical kerning with `aria-label` screen-reader protection (default: `true`). */
+  /** Enable 1-grapheme 2D optical kerning with `.ed-sr-only` WAI-ARIA 1.2 screen-reader protection (default: `true`). */
   optical?: boolean;
   fontSizePx?: number;
   fontWeight?: number;
@@ -29,12 +31,12 @@ export type EditorialLeadProps<T extends ElementType = "p"> = BaseEditorialProps
 
 export declare function EditorialText<T extends ElementType = "p">(
   props: BaseEditorialProps<T>
-): JSX.Element;
+): ReactElement;
 
 export declare function EditorialLead<T extends ElementType = "p">(
   props: EditorialLeadProps<T>
-): JSX.Element;
+): ReactElement;
 
 export declare function EditorialHeading<T extends ElementType = "h2">(
   props: EditorialHeadingProps<T>
-): JSX.Element;
+): ReactElement;

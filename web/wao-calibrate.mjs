@@ -279,7 +279,7 @@ export async function autoCalibrateWao(options = {}) {
   if (document.fonts && typeof document.fonts.load === "function") {
     try {
       await Promise.all([
-        document.fonts.load(`${fontWeight} 16px ${resolveCssFontFamily(resolvedJp)}`, "国東永あ"),
+        document.fonts.load(`${fontWeight} 16px ${resolveCssFontFamily(resolvedJp)}`, "国東永あHIExzv"),
         document.fonts.load(`${fontWeight} 16px ${resolveCssFontFamily(resolvedLatin)}`, "HIExzv "),
       ]);
     } catch {

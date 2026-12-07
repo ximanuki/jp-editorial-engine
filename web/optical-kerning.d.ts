@@ -17,6 +17,8 @@ export interface OpticalKerningOptions {
   /** Measure the Latin run with proportional figures (`"pnum" 1`), as `.ed-optical .ed-latin` draws it. Default `true`. */
   proportionalNums?: boolean;
   vpalActive?: boolean;
+  /** Wrap 1–2 digit numbers, 2-letter acronyms, `!?`, and `%` as `.ed-tcy` in vertical mode (default `true`). */
+  tcy?: boolean;
   preferCanvas?: boolean;
   /** 0..1 — share of the solved correction to apply (1 = full optical tsume). */
   strength?: number;
@@ -302,6 +304,7 @@ export declare function solveOpticalLine(
   options?: { model?: Partial<OpticalModel>; strength?: number; trace?: boolean }
 ): { delta: Float64Array; gaps: Array<PairGap | null>; sides: OpticalSide[]; reference: OpticalRhythm };
 export declare function ensureFontsForText(fontCss: string, text: string): Promise<void>;
+export declare function isFontFeatureEnabled(fontFeatureSettings: string, tag: string): boolean;
 
 export interface GlyphKerningNode {
   char: string;
@@ -377,5 +380,5 @@ export declare function solveOpticalKerning(
 export declare function groupOpticalRuns(
   kernedNodes: GlyphKerningNode[],
   wbrIndices?: Set<number>,
-  options?: { direction?: WritingDirection }
+  options?: { direction?: WritingDirection; tcy?: boolean }
 ): OpticalRun[];

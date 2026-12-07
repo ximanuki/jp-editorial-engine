@@ -4,9 +4,9 @@ export interface WaoMeasuredMetrics {
   latinCapHeightEm: number;
   latinXHeightEm: number;
   latinSpaceAdvanceEm: number;
-  /** Cap height / x-height of the Japanese face's own Latin (present when the face ships one). */
-  companionCapHeightEm?: number;
-  companionXHeightEm?: number;
+  /** Cap height / x-height of the Japanese face's own Latin (`null` when using the `face-ratio` fallback). */
+  companionCapHeightEm: number | null;
+  companionXHeightEm: number | null;
 }
 
 export interface WaoHarmonyResult {

@@ -21,7 +21,8 @@ import {
 const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math"]);
 const TARGET_CONTAINERS = new Set(["p", "li", "td", "th", "blockquote", "dd", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const OPTICAL_HEADING_SIZES = { h1: 36, h2: 28, h3: 22 };
-const WAO_SPLIT_RE = /([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]{1,3}(?:\.[0-9]+)?%?)/g;
+const WAO_SPLIT_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
+const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
 function hasSkipClass(node) {
   const cls = node?.properties?.className;
@@ -56,7 +57,7 @@ function extractHastPlainText(node) {
   return "";
 }
 
-function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true } = {}) {
+function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true } = {}) {
   if (!waoIsolate) return [{ type: "text", value: seg }];
   const parts = seg.split(WAO_SPLIT_RE);
   if (parts.length === 1) return [{ type: "text", value: seg }];
@@ -64,12 +65,16 @@ function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true }
   for (const p of parts) {
     if (!p) continue;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2})$/.test(clean)) {
+    if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: p }] });
+    } else if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
+      nodes.push({ type: "text", value: p });
     } else if (/[a-z]/.test(clean)) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
     } else if ((clean.match(/[A-Z]/g) || []).length >= 2) {
       nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: p }] });
+    } else if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
+      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
     } else {
       nodes.push({ type: "text", value: p });
     }
@@ -86,6 +91,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     tone = "neutral",
     protect = [],
     minTailChars = 5,
+    tcy = true,
   } = options;
   const fontSizePx = OPTICAL_HEADING_SIZES[tag] || 28;
   const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
@@ -95,6 +101,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     fontWeight: 600,
     darkMode,
     tone,
+    tcy,
   });
 
   const wbrGraphemeOffsets = new Set();
@@ -112,7 +119,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     uAcc += splitGraphemes(kerned[u].char).length;
   }
 
-  const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
+  const runs = groupOpticalRuns(kerned, wbrIndices, { direction, tcy });
   return runs.map((r) => {
     if (r.type === "wbr") {
       return { type: "element", tagName: "wbr", properties: {}, children: [] };
@@ -207,6 +214,7 @@ export default function rehypeEditorial(options = {}) {
     minTailChars = 4,
     addClasses = true,
     waoIsolate = true,
+    tcy = true,
     opticalHeadings = true,
     direction = "horizontal",
     tone,
@@ -241,13 +249,15 @@ export default function rehypeEditorial(options = {}) {
             darkMode,
             tone,
             protect,
+            tcy,
             minTailChars: Math.max(5, minTailChars),
           });
+          const optProps = tcy === false ? { className: ["ed-optical"], "data-ed-tcy": "false" } : { className: ["ed-optical"] };
           node.children = [
             {
               type: "element",
               tagName: "span",
-              properties: { className: ["ed-optical"] },
+              properties: optProps,
               children: [
                 {
                   type: "element",
@@ -272,7 +282,13 @@ export default function rehypeEditorial(options = {}) {
         const nextChildren = [];
         for (let idx = 0; idx < node.children.length; idx++) {
           const child = node.children[idx];
-          if (isTarget && child.type === "text" && child.value && (/[\u3040-\u30ff\u4e00-\u9fff]/.test(child.value) || (waoIsolate && /[A-Za-z]/.test(child.value)))) {
+          const needsTransform =
+            isTarget &&
+            child.type === "text" &&
+            child.value &&
+            (/[\u3040-\u30ff\u4e00-\u9fff]/.test(child.value) ||
+              (waoIsolate && (/[A-Za-z]/.test(child.value) || (direction === "vertical" && /[0-9%％!?！？]/.test(child.value)))));
+          if (needsTransform) {
             const normVal = normalizeJapaneseKana(child.value);
             const wsMatch = normVal.match(/^(\s*)([\s\S]*?)(\s*)$/);
             const lead = wsMatch ? wsMatch[1] : "";
@@ -302,7 +318,7 @@ export default function rehypeEditorial(options = {}) {
               if (!/^\s+$/.test(seg) && sIdx > 0 && !/^\s+$/.test(segs[sIdx - 1])) {
                 nextChildren.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
               }
-              nextChildren.push(...segmentToHastNodes(seg, { direction, waoIsolate }));
+              nextChildren.push(...segmentToHastNodes(seg, { direction, waoIsolate, tcy }));
             }
 
             if (trail) nextChildren.push({ type: "text", value: trail });

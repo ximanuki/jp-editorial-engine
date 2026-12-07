@@ -157,13 +157,51 @@ export function computeContextualTrackingOffset({
 
 const _GLYPH_CACHE = new Map();
 const _GPOS_CACHE = new Map();
+const _LOADED_FONT_KEYS = new Set();
 let _SHARED_CANVAS = null;
 let _SHARED_CTX = null;
+let _LAST_CANVAS_FEAT = null;
+let _LAST_CANVAS_VAR = null;
+let _LAST_FONT_SET_SIZE = -1;
 const S = 120;
 const CW = 320;
 const CH = 220;
 const OX = 52;
 const BASE_Y = 152;
+const RASTER_PAD_PX = 8;
+
+/**
+ * Parse a computed `font-feature-settings` string for a 4-char OpenType tag (`"palt"`, `"vpal"`, etc.),
+ * properly returning `false` when explicitly disabled (`"palt" 0` / `"palt" off`).
+ */
+export function isFontFeatureEnabled(fontFeatureSettings, tag) {
+  if (!fontFeatureSettings || !tag) return false;
+  const s = String(fontFeatureSettings);
+  if (s === "normal") return false;
+  const escaped = String(tag).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`["']${escaped}["'](?:\\s+(off|on|\\d+))?`, "gi");
+  let match;
+  let enabled = false;
+  while ((match = re.exec(s)) !== null) {
+    const val = match[1];
+    if (val === undefined) enabled = true;
+    else if (val.toLowerCase() === "off") enabled = false;
+    else if (val.toLowerCase() === "on") enabled = true;
+    else enabled = parseInt(val, 10) !== 0;
+  }
+  return enabled;
+}
+
+function syncCanvasTypography(canvas, featureSettings, variationSettings) {
+  if (_LAST_CANVAS_FEAT !== featureSettings) {
+    canvas.style.fontFeatureSettings = featureSettings;
+    _LAST_CANVAS_FEAT = featureSettings;
+  }
+  if (variationSettings !== undefined && _LAST_CANVAS_VAR !== variationSettings) {
+    canvas.style.fontVariationSettings = variationSettings;
+    _LAST_CANVAS_VAR = variationSettings;
+  }
+}
 
 function getAttachedCanvasCtx() {
   if (typeof document === "undefined") return null;
@@ -177,6 +215,8 @@ function getAttachedCanvasCtx() {
     const host = document.body || document.documentElement;
     if (host) host.appendChild(_SHARED_CANVAS);
     _SHARED_CTX = _SHARED_CANVAS.getContext("2d", { willReadFrequently: true });
+    _LAST_CANVAS_FEAT = null;
+    _LAST_CANVAS_VAR = null;
   }
   return { canvas: _SHARED_CANVAS, ctx: _SHARED_CTX };
 }
@@ -207,7 +247,7 @@ export function hasNativeLatinGposKern(fontFamily, fontWeight = 600) {
   if (_GPOS_CACHE.has(key)) return _GPOS_CACHE.get(key);
 
   const { canvas, ctx } = env;
-  canvas.style.fontFeatureSettings = '"kern" 1, "liga" 1';
+  syncCanvasTypography(canvas, '"kern" 1, "liga" 1');
   ctx.font = `${fontWeight} 100px ${resolved}`;
   let maxDelta = 0;
   for (const [a, b] of [
@@ -236,9 +276,18 @@ export function hasNativeLatinGposKern(fontFamily, fontWeight = 600) {
  */
 export async function ensureFontsForText(fontCss, text) {
   if (typeof document === "undefined" || !document.fonts || typeof document.fonts.load !== "function") return;
+  const setSize = typeof document.fonts.size === "number" ? document.fonts.size : -1;
+  if (setSize !== _LAST_FONT_SET_SIZE) {
+    _LOADED_FONT_KEYS.clear();
+    _LAST_FONT_SET_SIZE = setSize;
+  }
+  const uniq = Array.from(new Set(String(text || ""))).join("");
+  const loadKey = `${fontCss}|${uniq}`;
+  if (_LOADED_FONT_KEYS.has(loadKey)) return;
   try {
     const before = document.fonts.status === "loaded" ? countLoadedFaces() : -1;
-    await document.fonts.load(fontCss, text);
+    await document.fonts.load(fontCss, uniq);
+    _LOADED_FONT_KEYS.add(loadKey);
     if (before !== countLoadedFaces()) {
       _GLYPH_CACHE.clear();
       _GPOS_CACHE.clear();
@@ -263,10 +312,10 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettin
   if (!env) return null;
   const { canvas, ctx } = env;
 
-  canvas.style.fontFeatureSettings = featureSettings;
+  // Only write DOM styles when feature/variation strings change, avoiding redundant Blink style recalcs per glyph.
   // A `<canvas>` draws variable fonts at the optical size of its own raster size (`S` px); the caller passes
   // the `opsz` of the size the DOM really renders so sidebearings and heights match the page.
-  canvas.style.fontVariationSettings = variationSettings;
+  syncCanvasTypography(canvas, featureSettings, variationSettings);
   ctx.clearRect(0, 0, CW, CH);
   ctx.font = fontCss;
   ctx.fontKerning = "normal";
@@ -274,9 +323,37 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettin
   ctx.fillStyle = "#000";
 
   const drawStr = unit.replace(/\u2060/g, "");
-  const adv = ctx.measureText(drawStr).width / S;
+  const tm = ctx.measureText(drawStr);
+  const adv = tm.width / S;
   ctx.fillText(drawStr, OX, BASE_Y);
-  const img = ctx.getImageData(0, 0, CW, CH).data;
+
+  // Read back only the padded ink bounding box reported by `measureText` (~4x fewer pixels than full 320x220)
+  // while keeping identical full-canvas coordinate indices; fall back to full canvas when metrics are absent.
+  let bx0 = 0;
+  let by0 = 0;
+  let bx1 = CW;
+  let by1 = CH;
+  if (
+    Number.isFinite(tm.actualBoundingBoxLeft) &&
+    Number.isFinite(tm.actualBoundingBoxRight) &&
+    Number.isFinite(tm.actualBoundingBoxAscent) &&
+    Number.isFinite(tm.actualBoundingBoxDescent) &&
+    (tm.actualBoundingBoxLeft + tm.actualBoundingBoxRight > 0 || tm.actualBoundingBoxAscent + tm.actualBoundingBoxDescent > 0)
+  ) {
+    bx0 = Math.max(0, Math.floor(OX - tm.actualBoundingBoxLeft) - RASTER_PAD_PX);
+    bx1 = Math.min(CW, Math.ceil(OX + tm.actualBoundingBoxRight) + RASTER_PAD_PX);
+    by0 = Math.max(0, Math.floor(BASE_Y - tm.actualBoundingBoxAscent) - RASTER_PAD_PX);
+    by1 = Math.min(CH, Math.ceil(BASE_Y + tm.actualBoundingBoxDescent) + RASTER_PAD_PX);
+    if (bx1 <= bx0 || by1 <= by0) {
+      bx0 = 0;
+      by0 = 0;
+      bx1 = CW;
+      by1 = CH;
+    }
+  }
+  const bw = bx1 - bx0;
+  const bh = by1 - by0;
+  const img = ctx.getImageData(bx0, by0, bw, bh).data;
 
   const fullL = new Float32Array(CH).fill(1e6);
   const fullR = new Float32Array(CH).fill(-1e6);
@@ -293,17 +370,19 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettin
   let silPx = 0;
   let massMid = 0;
 
-  for (let y = 0; y < CH; y++) {
-    const row = y * CW * 4;
+  for (let ry = 0; ry < bh; ry++) {
+    const y = by0 + ry;
+    const row = ry * bw * 4;
     let lx = -1;
     let rx = -1;
     let prevInk = false;
     let segEnd = -1;
     let maxRunGap = 0;
     let rowInk = 0;
-    for (let x = 0; x < CW; x++) {
-      const ink = img[row + x * 4 + 3] > 42;
+    for (let rxOff = 0; rxOff < bw; rxOff++) {
+      const ink = img[row + rxOff * 4 + 3] > 42;
       if (ink) {
+        const x = bx0 + rxOff;
         rowInk++;
         if (lx < 0) lx = x;
         rx = x;
@@ -317,7 +396,7 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettin
         }
         prevInk = true;
       } else if (prevInk) {
-        segEnd = x;
+        segEnd = bx0 + rxOff;
         prevInk = false;
       }
     }
@@ -1063,10 +1142,11 @@ const _REFERENCE_MEMO = new WeakMap();
  * @returns {{delta: Float64Array, gaps: Array<object|null>, sides: object[], reference: object}}
  */
 export function solveOpticalLine(geometry, options = {}) {
-  const model = { ...OPTICAL_MODEL, ...(options.model || {}) };
+  const hasOverride = Boolean(options.model && Object.keys(options.model).length > 0);
+  const model = hasOverride ? { ...OPTICAL_MODEL, ...options.model } : OPTICAL_MODEL;
   const stepEm = geometry.stepEm || 1 / 120;
   const refProfiles = geometry.referenceProfiles || [];
-  const modelKey = JSON.stringify(model);
+  const modelKey = hasOverride ? JSON.stringify(model) : "default";
   let memo = _REFERENCE_MEMO.get(refProfiles);
   if (!memo || memo.key !== modelKey) {
     const refSides = refProfiles.map((p) => buildOpticalSide(p, null, { model, stepEm }));
@@ -1236,7 +1316,6 @@ export function measureOpticalLineGeometry(rawText, options = {}) {
   // The Latin run is drawn with the features the page sets on it: `.ed-optical .ed-latin` asks for
   // proportional figures (a face whose default figures are tabular has other sidebearings on every digit)
   const latFeatures = proportionalNums ? '"kern" 1, "liga" 1, "calt" 1, "pnum" 1' : '"kern" 1, "liga" 1, "calt" 1';
-  const nativeLatKern = hasNativeLatinGposKern(resolvedLat, fontWeight);
 
   // `font-optical-sizing: auto` maps `opsz` to the rendered px size; an explicit host setting wins
   const hostVariation = options.fontVariationSettings && options.fontVariationSettings !== "normal" ? options.fontVariationSettings : "";
@@ -1248,6 +1327,8 @@ export function measureOpticalLineGeometry(rawText, options = {}) {
   const contextEm = computeContextualTrackingOffset({ fontSizePx, fontWeight, darkMode, tone });
 
   const kinds = units.map((u) => classifyChar(u));
+  const needsCapsKernCheck = kinds.some((k) => k === "latin_caps_cjk" || k === "latin_caps_phrase");
+  const nativeLatKern = needsCapsKernCheck ? hasNativeLatinGposKern(resolvedLat, fontWeight) : true;
   const hasAnyCjk = kinds.some((k) =>
     ["kanji", "hiragana", "katakana", "small_kana", "chouon", "punct_open", "punct_close", "punct_mid"].includes(k)
   );
@@ -1464,6 +1545,7 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
     tone = "neutral",
     fontFamily = "serif",
     vpalActive = true,
+    tcy = true,
   } = options;
 
   const units = tokenizeOpticalUnits(rawText, { fontFamily, direction: "vertical" });
@@ -1493,7 +1575,7 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
 
   const kinds = units.map((u) => {
     const clean = u.replace(/[\u2060\u00a0 ]/g, "");
-    if (VERTICAL_TCY_UNIT_RE.test(clean) && !u.includes(" ")) return "tcy";
+    if (tcy && VERTICAL_TCY_UNIT_RE.test(clean) && !u.includes(" ")) return "tcy";
     return classifyChar(u);
   });
 
@@ -1707,16 +1789,18 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const isDark =
       host.classList.contains("ed-on-dark") || Boolean(host.closest(".dark, [data-theme='dark']"));
     const tone = host.getAttribute("data-ed-tone") || "neutral";
-    const paltActive = cs.fontFeatureSettings.includes("palt");
-    const vpalActive = cs.fontFeatureSettings.includes("vpal");
+    const paltActive = isFontFeatureEnabled(cs.fontFeatureSettings, "palt");
+    const vpalActive = isFontFeatureEnabled(cs.fontFeatureSettings, "vpal");
+    const tcyEnabled = optEl.getAttribute("data-ed-tcy") !== "false" && host.getAttribute("data-ed-tcy") !== "false";
     // Figures are measured as the page sets them (proportional on `.ed-optical .ed-latin`)
     const proportionalNums = latProbe ? String(latCs.fontVariantNumeric || "").includes("proportional-nums") : true;
 
     const unitEls = Array.from(visualRoot.querySelectorAll("[data-ed-u]"));
     if (unitEls.length >= 2) {
       const text = unitEls.map((el) => el.textContent || "").join("");
-      // Unicode-range webfont slices load lazily: make sure every glyph of this line is real before measuring pixels
-      await ensureFontsForText(`${fw} ${fsPx}px ${cs.fontFamily}`, text);
+      // Unicode-range webfont slices load lazily: ensure both line glyphs and reference ideographs (`国東永書`)
+      // are real before measuring pixels (so pure-kana headings never fall back to a system font rhythm).
+      await ensureFontsForText(`${fw} ${fsPx}px ${cs.fontFamily}`, `${text}${REFERENCE_IDEOGRAPHS.join("")}`);
       if (latProbe) await ensureFontsForText(`${fw} ${latFsPx}px ${latCs.fontFamily}`, text);
       const solved = isVertical
         ? solveVerticalCanvasOpticalKerning(text, {
@@ -1726,6 +1810,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             tone,
             fontFamily: cs.fontFamily,
             vpalActive,
+            tcy: tcyEnabled,
           })
         : solveCanvasOpticalKerning(text, {
             fontSizePx: fsPx,
@@ -1803,6 +1888,7 @@ export function solveOpticalKerning(rawText, options = {}) {
     darkMode = false,
     tone = "neutral",
     fontFamily = "",
+    tcy = true,
   } = options;
 
   const units = tokenizeOpticalUnits(rawText, { fontFamily, direction });
@@ -1815,7 +1901,7 @@ export function solveOpticalKerning(rawText, options = {}) {
   const isJp = (k) => k === "kanji" || k === "hiragana" || k === "katakana" || k === "small_kana" || k === "chouon";
   return units.map((u, idx) => {
     const clean = u.replace(/[\u2060\u00a0 ]/g, "");
-    const k1 = direction === "vertical" && VERTICAL_TCY_UNIT_RE.test(clean) && !u.includes(" ") ? "tcy" : classifyChar(u);
+    const k1 = direction === "vertical" && tcy && VERTICAL_TCY_UNIT_RE.test(clean) && !u.includes(" ") ? "tcy" : classifyChar(u);
     if (idx === units.length - 1) return { char: u, kind: k1, trackingEm: 0, measured: false };
     const k2 = classifyChar(units[idx + 1]);
     const tr = isJp(k1) && isJp(k2) ? Number(ctxOff.toFixed(4)) : 0;
@@ -1830,7 +1916,7 @@ export function solveOpticalKerning(rawText, options = {}) {
  *   - Vertical 1–2 digits, 2-letter acronyms & `!?`/`!!` -> `{ type: "tcy", text }`
  *   - CJK graphemes -> `{ type: "char", char, kind, trackingEm }` (`data-ed-u` addressable for hydration)
  */
-export function groupOpticalRuns(kernedNodes, wbrIndices = new Set(), { direction = "horizontal" } = {}) {
+export function groupOpticalRuns(kernedNodes, wbrIndices = new Set(), { direction = "horizontal", tcy = true } = {}) {
   const hasAnyCjk = kernedNodes.some((n) =>
     ["kanji", "hiragana", "katakana", "small_kana", "chouon", "punct_open", "punct_close", "punct_mid", "tcy"].includes(n.kind)
   );
@@ -1841,7 +1927,7 @@ export function groupOpticalRuns(kernedNodes, wbrIndices = new Set(), { directio
     }
     const n = kernedNodes[i];
     const clean = n.char.replace(/[\u2060\u00a0 ]/g, "");
-    if (direction === "vertical" && (n.kind === "tcy" || (VERTICAL_TCY_UNIT_RE.test(clean) && !n.char.includes(" ")))) {
+    if (direction === "vertical" && tcy && (n.kind === "tcy" || (VERTICAL_TCY_UNIT_RE.test(clean) && !n.char.includes(" ")))) {
       runs.push({ type: "tcy", text: n.char, trackingEm: n.trackingEm || 0 });
       continue;
     }
@@ -1997,12 +2083,14 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     const rect = el.getBoundingClientRect();
     const dim = Math.round(isVertical ? rect.height : rect.width);
     if (dim < 120) continue;
-    if (el._edFitDim === dim) continue;
+    const fitKey = `${dim}|${cs.fontSize}|${(el.textContent || "").length}`;
+    if (el._edFitDim === dim && el._edFitKey === fitKey) continue;
 
     el.style.removeProperty("--ed-fit-offset");
     const base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
     if (base.lineCount < 2 || (base.maxStretch <= 0.165 && base.minExtra >= -0.025 && base.lastCoreLen > 3)) {
       el._edFitDim = dim;
+      el._edFitKey = fitKey;
       continue;
     }
 
@@ -2033,6 +2121,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       el.style.removeProperty("--ed-fit-offset");
     }
     el._edFitDim = dim;
+    el._edFitKey = fitKey;
   }
   return adjusted;
 }
@@ -2042,11 +2131,16 @@ export function observeProseHakogumi(root = typeof document !== "undefined" ? do
   fitProseParagraphs(root);
   if (typeof ResizeObserver === "undefined") return () => {};
   const target = root === document ? document.documentElement : root;
-  let lastW = Math.round(target.getBoundingClientRect().width);
+  const initRect = target.getBoundingClientRect();
+  let lastW = Math.round(initRect.width);
+  let lastH = Math.round(initRect.height);
   const ro = new ResizeObserver(() => {
-    const curW = Math.round(target.getBoundingClientRect().width);
-    if (curW !== lastW) {
+    const r = target.getBoundingClientRect();
+    const curW = Math.round(r.width);
+    const curH = Math.round(r.height);
+    if (curW !== lastW || curH !== lastH) {
       lastW = curW;
+      lastH = curH;
       fitProseParagraphs(root);
     }
   });

@@ -18,14 +18,14 @@ import {
 
 const WAO_SPLIT_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
 
-function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true) {
+function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true) {
   if (!waoIsolate) return seg;
   const parts = seg.split(WAO_SPLIT_RE);
   if (parts.length === 1) return seg;
   return parts.map((p, idx) => {
     if (!p) return null;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/.test(clean)) {
+    if (direction === "vertical" && tcy && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/.test(clean)) {
       return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, p);
     }
     if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
@@ -66,7 +66,7 @@ function extractPlainTextFromChildren(children) {
 export function renderEditorialNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
-  const { direction = "horizontal", waoIsolate = true } = options;
+  const { direction = "horizontal", waoIsolate = true, tcy = true } = options;
   const segs = toEditorialSegments(text, options);
   const nodes = [];
   for (let i = 0; i < segs.length; i++) {
@@ -74,7 +74,7 @@ export function renderEditorialNodes(rawText, options = {}) {
     if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
       nodes.push(createElement("wbr", { key: `wbr-${i}` }));
     }
-    nodes.push(renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate));
+    nodes.push(renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy));
   }
   return nodes;
 }
@@ -92,6 +92,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     protect = [],
     minTailChars = 5,
     maxOpticalLength = 180,
+    tcy = true,
   } = options;
 
   const graphemes = splitGraphemes(text);
@@ -107,6 +108,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     darkMode,
     tone,
     fontFamily,
+    tcy,
   });
 
   const wbrGraphemeOffsets = new Set();
@@ -124,7 +126,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     uAcc += splitGraphemes(kerned[u].char).length;
   }
 
-  const runs = groupOpticalRuns(kerned, wbrIndices, { direction });
+  const runs = groupOpticalRuns(kerned, wbrIndices, { direction, tcy });
   return runs.map((r, idx) => {
     if (r.type === "wbr") return createElement("wbr", { key: `owbr-${idx}` });
     if (r.type === "tcy") {
@@ -168,9 +170,10 @@ export function renderOpticalHeadingNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const inner = renderOpticalFragmentNodes(text, options);
+  const optProps = options.tcy === false ? { className: "ed-optical", "data-ed-tcy": "false" } : { className: "ed-optical" };
   return createElement(
     "span",
-    { className: "ed-optical" },
+    optProps,
     createElement("span", { className: "ed-sr-only" }, text),
     createElement("span", { "aria-hidden": "true" }, inner)
   );
@@ -179,7 +182,7 @@ export function renderOpticalHeadingNodes(rawText, options = {}) {
 function renderLeadNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
-  const { direction = "horizontal", protect = [], minTailChars = 5 } = options;
+  const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
   const words = toEditorialSegments(text, { protect, minTailChars });
   const out = [];
   for (let wIdx = 0; wIdx < words.length; wIdx++) {
@@ -192,14 +195,14 @@ function renderLeadNodes(rawText, options = {}) {
       continue;
     }
     const cleanWord = word.replace(/\u2060/g, "");
-    const kerned = solveOpticalKerning(cleanWord, { ...options, fontSizePx: options.fontSizePx || 19 });
+    const kerned = solveOpticalKerning(cleanWord, { ...options, tcy, fontSizePx: options.fontSizePx || 19 });
     const hasSigKana = kerned.some(
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSigKana) {
-      out.push(renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false));
+      out.push(renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy));
     } else {
-      const runs = groupOpticalRuns(kerned, new Set(), { direction });
+      const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
       out.push(
         createElement(
           Fragment,
@@ -207,6 +210,7 @@ function renderLeadNodes(rawText, options = {}) {
           runs.map((r, rIdx) => {
             if (r.type === "tcy") return createElement("span", { key: `ltcy-${wIdx}-${rIdx}`, className: "ed-tcy" }, r.text);
             if (r.type === "latin") return createElement("span", { key: `llat-${wIdx}-${rIdx}`, className: "ed-latin" }, r.text);
+            if (r.type === "caps_phrase") return createElement("span", { key: `lcp-${wIdx}-${rIdx}`, className: "ed-caps-phrase" }, r.text);
             if (r.type === "caps") return createElement("span", { key: `lcaps-${wIdx}-${rIdx}`, className: "ed-caps" }, r.text);
             return Math.abs(r.trackingEm) >= 0.014
               ? createElement("span", { key: `lk-${wIdx}-${rIdx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
@@ -279,6 +283,7 @@ export function EditorialText({
   protect,
   minTailChars = 4,
   waoIsolate = true,
+  tcy = true,
   vertical = false,
   tone,
   darkMode = false,
@@ -299,7 +304,7 @@ export function EditorialText({
   return createElement(
     as,
     { className: classes, ...dataAttrs, ...rest },
-    transformChildren(children, "body", { protect, minTailChars, waoIsolate, direction, tone, darkMode })
+    transformChildren(children, "body", { protect, minTailChars, waoIsolate, tcy, direction, tone, darkMode })
   );
 }
 
@@ -311,6 +316,7 @@ export function EditorialLead({
   protect,
   minTailChars = 5,
   waoIsolate = true,
+  tcy = true,
   vertical = false,
   tone = "neutral",
   darkMode = false,
@@ -336,6 +342,7 @@ export function EditorialLead({
       protect,
       minTailChars,
       waoIsolate,
+      tcy,
       direction,
       tone,
       darkMode,
@@ -345,7 +352,7 @@ export function EditorialLead({
 }
 
 /**
- * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 3-char white-area kerning
+ * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 2D optical kerning
  * with unified `.ed-sr-only` WAI-ARIA 1.2 accessibility & copy-paste protection across nested JSX).
  */
 export function EditorialHeading({
@@ -353,6 +360,8 @@ export function EditorialHeading({
   optical = true,
   protect,
   minTailChars = 5,
+  waoIsolate = true,
+  tcy = true,
   vertical = false,
   tone = "neutral",
   darkMode = false,
@@ -375,6 +384,8 @@ export function EditorialHeading({
   const opts = {
     protect,
     minTailChars,
+    waoIsolate,
+    tcy,
     direction,
     tone,
     darkMode,
@@ -388,13 +399,14 @@ export function EditorialHeading({
 
   const plainText = extractPlainTextFromChildren(children);
   const visualNodes = transformChildren(children, "optical-inner", opts);
+  const optProps = tcy === false ? { className: "ed-optical", "data-ed-tcy": "false" } : { className: "ed-optical" };
   return createElement(
     as,
     { className: classes, ...dataAttrs, ...rest },
     plainText
       ? createElement(
           "span",
-          { className: "ed-optical" },
+          optProps,
           createElement("span", { className: "ed-sr-only" }, plainText),
           createElement("span", { "aria-hidden": "true" }, visualNodes)
         )

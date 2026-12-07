@@ -31,8 +31,15 @@ export {
   splitGraphemes,
   tokenizeOpticalUnits,
   OPTICAL_MODEL,
+  isFontFeatureEnabled,
   buildSideEnvelope,
   measurePairGap,
+  measureSameRowGap,
+  measureInkClearance,
+  measureEuclidStop,
+  buildOpticalSide,
+  solveOpticalLine,
+  measureOpticalLineGeometry,
   solveOpticalGaps,
   measureReferenceRhythm,
   measureEdgePause,
@@ -420,8 +427,14 @@ function unescapeHtmlEntities(s) {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&nbsp;/g, "\u00a0")
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+    .replace(/&#(\d+);/g, (m, dec) => {
+      const cp = parseInt(dec, 10);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, hex) => {
+      const cp = parseInt(hex, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    });
 }
 
 function escapeHtml(s) {
@@ -484,6 +497,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     minTailChars = 5,
     maxOpticalLength = 180,
     includeSrOnly = true,
+    tcy = true,
   } = options;
 
   const graphemes = splitGraphemes(text);
@@ -500,6 +514,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     darkMode,
     tone,
     fontFamily,
+    tcy,
   });
 
   // Compute unit indices where `<wbr>` is permitted (aligned to optical units, never splitting Latin tokens!)
@@ -518,7 +533,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     unitGAcc += splitGraphemes(nodes[u].char).length;
   }
 
-  const runs = groupOpticalRuns(nodes, wbrIndices, { direction });
+  const runs = groupOpticalRuns(nodes, wbrIndices, { direction, tcy });
   const pieces = runs.map((r) => {
     if (r.type === "wbr") return "<wbr>";
     if (r.type === "tcy") {
@@ -557,7 +572,8 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
   if (!includeSrOnly) {
     return pieces.join("");
   }
-  return `<span class="ed-optical"><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
+  const tcyAttr = tcy === false ? ' data-ed-tcy="false"' : "";
+  return `<span class="ed-optical"${tcyAttr}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
 }
 
 /**
@@ -566,23 +582,24 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
  */
 export function formatEditorialLeadHtml(text, options = {}) {
   if (!text) return "";
-  const { direction = "horizontal", protect = [], minTailChars = 5 } = options;
+  const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
   const words = toEditorialSegments(text, { protect, minTailChars });
   const renderedWords = words.map((word) => {
     if (/^\s+$/.test(word)) return word;
     const cleanWord = word.replace(/\u2060/g, "");
-    const kerned = solveOpticalKerning(cleanWord, { ...options, fontSizePx: options.fontSizePx || 19 });
+    const kerned = solveOpticalKerning(cleanWord, { ...options, tcy, fontSizePx: options.fontSizePx || 19 });
     const hasSignificantKanaDelta = kerned.some(
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSignificantKanaDelta) {
-      return isolateWaoTokensHtml(escapeHtml(word), { direction, tcy: options.tcy !== false });
+      return isolateWaoTokensHtml(escapeHtml(word), { direction, tcy });
     }
-    const runs = groupOpticalRuns(kerned, new Set(), { direction });
+    const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
     return runs
       .map((r) => {
         if (r.type === "tcy") return `<span class="ed-tcy">${escapeHtml(r.text)}</span>`;
         if (r.type === "latin") return `<span class="ed-latin">${escapeHtml(r.text)}</span>`;
+        if (r.type === "caps_phrase") return `<span class="ed-caps-phrase">${escapeHtml(r.text)}</span>`;
         if (r.type === "caps") return `<span class="ed-caps">${escapeHtml(r.text)}</span>`;
         const esc = escapeHtml(r.char);
         return Math.abs(r.trackingEm) >= 0.014 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
