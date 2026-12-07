@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/hero-banner-light.png" alt="jp-editorial-engine v3.0 — Japanese & Latin Editorial Typesetting + 2D Optical Contour Engine" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/hero-banner-light.png">
+    <img src="assets/hero-banner-light.png" alt="jp-editorial-engine v3.0 — Japanese & Latin Editorial Typesetting + 2D Optical Contour Engine" width="100%">
+  </picture>
 </p>
 
 <p align="center">
@@ -43,7 +47,11 @@
 HTML / CSS で日本語の記事・縦組みコラム・複数ページの白書を組む際、従来の手法では**「単語の分断」か「端の崩壊・字間爆発」の二択**に陥ります。
 
 <p align="center">
-  <img src="assets/specimen-comparison-light.png" alt="FIG. 01 — Horizontal, Box Prose & Vertical-RL Auto-TCY Specimen Comparison" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/specimen-comparison-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/specimen-comparison-light.png">
+    <img src="assets/specimen-comparison-light.png" alt="FIG. 01 — Horizontal, Box Prose & Vertical-RL Auto-TCY Specimen Comparison" width="100%">
+  </picture>
 </p>
 
 | 組版方式 | 改行・文字送り単位 | 箱組み（右端／天地揃え） | 実戦での挙動 |
@@ -197,7 +205,11 @@ node scripts/prekern_html.mjs dist/**/*.html --emit-map kerning-map.json --no-wr
 固定の文字名リストを一切廃止し、**「実ピクセル輪郭（HT Letterspacer 45°膜張りポリゴン）」「欧文 GPOS `kern`・合字・語間の無分割保護」「スマホ幅〜PC幅および縦組み（`vertical-rl`）の天地箱組み」** を一気通貫で解決します。
 
 <p align="center">
-  <img src="assets/spacing-proof-light.png" alt="FIG. 02 — 2D Pairwise Optical Contour & Companion-Latin WAO Proofing Plate" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/spacing-proof-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/spacing-proof-light.png">
+    <img src="assets/spacing-proof-light.png" alt="FIG. 02 — 2D Pairwise Optical Contour & Companion-Latin WAO Proofing Plate" width="100%">
+  </picture>
 </p>
 
 1. **ペア単位の 2D 光学ギャップ解法（`web/optical-kerning.mjs`）**  
@@ -213,6 +225,7 @@ node scripts/prekern_html.mjs dist/**/*.html --emit-map kerning-map.json --no-wr
      - 背の高い括弧: インク幅 × `0.35`（括弧の外側が内側より広く残ります）
    - **連続約物・括弧の扱い**: 同じ側に寄った字が続く所（`。」`、`（「`）はベタで組み、開いた側どうしが向き合う所（`」「`）で残す下限は 2 つ分の和ではなく大きい方の 1 つ分です（1 か所の詰め上限 `0.8em` は共通のため、実際の間は下限より広く残ることがあります）。
    - **異高さすれ違いの補修**: インクの外接矩形どうしの距離が漢字間の半分ほどを下回り、かつ輪郭が別の高さですれ違う組（濁点と横棒など）は、漢字間と同じ距離まで開けます。
+   - **端の局所突起緩和（`pinch`）**: 上端または下端のごく狭い高さ帯（`13%` 未満）だけが最接近し、残りの胴体側に広い白が残る同字種ペア（例: 明朝体の `だけ`・`ばけ`・`ぎ落`）は、文字名を使わず 2D 走査線の占有率から判定してアプローチ／2D 床を最大 `0.06em` まで緩和します（`minInkClearanceEm = 0.084em` の絶対衝突下限と長い壁ペアは維持）。
 
    </details>
 2. **欧文 GPOS `kern`・合字（`ffi`/`fl`）・語間の無分割保護**  
@@ -231,7 +244,11 @@ node scripts/prekern_html.mjs dist/**/*.html --emit-map kerning-map.json --no-wr
 Web（外部辞書 `0 KB`・RSC / Astro 対応）と Print PDF（Janome ＋ Chromium ＋ PyMuPDF 座標監査）の双方を単一の組版原則と自動監査ループで駆動します。
 
 <p align="center">
-  <img src="assets/architecture-flow-light.png" alt="FIG. 03 — Unified Web Runtime, Static Prekern & Print PDF Closed-Loop Architecture" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-flow-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture-flow-light.png">
+    <img src="assets/architecture-flow-light.png" alt="FIG. 03 — Unified Web Runtime, Static Prekern & Print PDF Closed-Loop Architecture" width="100%">
+  </picture>
 </p>
 
 ---

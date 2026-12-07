@@ -360,9 +360,22 @@ function buildPillABHtml() {
       box-shadow: var(--pa-shadow);
       padding: 0 34px 0 54px;
       display: grid;
-      grid-template-columns: auto 1fr 108px;
+      grid-template-columns: auto 1fr auto 108px;
       align-items: center;
-      gap: 44px;
+      gap: 40px;
+    }
+    .pilla-url {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--pa-sub);
+      opacity: 0.92;
+      white-space: nowrap;
+      padding: 10px 18px;
+      border-radius: 9999px;
+      border: 1px solid var(--pa-badge-rim);
+      background: var(--pa-badge-bg);
     }
     .pilla-badge {
       display: inline-flex;
@@ -621,9 +634,11 @@ function buildPillABHtml() {
               <span>文章入力</span><span class="sep">·</span>
               <span>書体切替</span><span class="sep">·</span>
               <span>段幅 <span class="mono">300–660px</span></span><span class="sep">·</span>
-              <span>縦組み対応</span>
+              <span>縦組み対応</span><span class="sep">·</span>
+              <span>HTML / CSS 出力</span>
             </div>
           </div>
+          <span class="pilla-url" data-chk="1">jp-editorial-engine.vercel.app</span>
           <div class="pilla-disc" data-chk="1">
             ${arrowUpRightSvg(46, "currentColor", 2.25, true)}
           </div>
@@ -2387,7 +2402,7 @@ async function waitForImagesAndFonts(cdp, sessionId) {
   );
 }
 
-async function captureElementPng(cdp, sessionId, elemId, width, height) {
+async function captureElementPng(cdp, sessionId, elemId, width, height, { omitBackground = false } = {}) {
   const rectRes = await cdp.send(
     "Runtime.evaluate",
     {
@@ -2402,6 +2417,7 @@ async function captureElementPng(cdp, sessionId, elemId, width, height) {
     {
       format: "png",
       fromSurface: true,
+      omitBackground,
       clip: { x: rect.x, y: rect.y, width, height, scale: 1 },
     },
     sessionId
@@ -2479,6 +2495,33 @@ async function main() {
       sessionId
     );
     const abReport = JSON.parse(abReportRes.result.value);
+
+    if (process.argv.includes("--pilla-assets")) {
+      await cdp.send(
+        "Runtime.evaluate",
+        {
+          expression: `(() => {
+            document.documentElement.style.background = "transparent";
+            document.body.style.background = "transparent";
+            document.querySelectorAll(".pilla-canvas").forEach(el => { el.style.background = "transparent"; });
+            return true;
+          })()`,
+          returnByValue: true,
+        },
+        sessionId
+      );
+      await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, sessionId);
+      const assetsDir = path.join(REPO_ROOT, "assets");
+      for (const c of [
+        { id: "pilla-dark", file: "live-demo-banner-dark.png" },
+        { id: "pilla-light", file: "live-demo-banner-light.png" },
+      ]) {
+        const buf = await captureElementPng(cdp, sessionId, c.id, 1600, 240, { omitBackground: true });
+        fs.writeFileSync(path.join(assetsDir, c.file), buf);
+      }
+      console.log(JSON.stringify({ mode: "pilla-assets", abReport }, null, 2));
+      return;
+    }
 
     for (const c of [
       { id: "pilla-dark", file: "01_pillA_inverted_dark.png" },

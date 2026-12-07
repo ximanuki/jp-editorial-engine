@@ -8,8 +8,8 @@
  * and `assets/editorial-web.css` over a temporary local HTTP server (zero external npm dependencies).
  *
  * Usage:
- *   node scripts/render_readme_assets.mjs [--review-dir path/to/review-pack]
- *   node scripts/render_readme_assets.mjs --only og-card [--all-light-preview-dir path/to/out]
+ *   node tools/render_readme_assets.mjs [--review-dir path/to/review-pack]
+ *   node tools/render_readme_assets.mjs --only og-card [--all-light-preview-dir path/to/out]
  */
 
 import fs from "node:fs";
@@ -52,15 +52,15 @@ function parseOnlyIds(argv) {
 }
 
 const ASSETS = [
-  { id: "hero-dark", file: "hero-banner-dark.png", reviewFile: "03_hero_banner_dark.png", width: 1600, height: 380, dpr: 2, fallback: "hero-banner.png" },
+  { id: "hero-dark", file: "hero-banner-dark.png", reviewFile: "03_hero_banner_dark.png", width: 1600, height: 380, dpr: 2 },
   { id: "hero-light", file: "hero-banner-light.png", reviewFile: "04_hero_banner_light.png", width: 1600, height: 380, dpr: 2 },
   { id: "demo-dark", file: "live-demo-banner-dark.png", reviewFile: "05_live_demo_banner_dark.png", width: 1600, height: 615, dpr: 2 },
   { id: "demo-light", file: "live-demo-banner-light.png", reviewFile: "06_live_demo_banner_light.png", width: 1600, height: 615, dpr: 2 },
-  { id: "fig01-dark", file: "specimen-comparison-dark.png", reviewFile: "07_fig01_specimen_dark.png", width: 1600, height: 800, dpr: 2, fallback: "specimen-comparison.png" },
+  { id: "fig01-dark", file: "specimen-comparison-dark.png", reviewFile: "07_fig01_specimen_dark.png", width: 1600, height: 800, dpr: 2 },
   { id: "fig01-light", file: "specimen-comparison-light.png", reviewFile: "08_fig01_specimen_light.png", width: 1600, height: 800, dpr: 2 },
-  { id: "fig02-dark", file: "spacing-proof-dark.png", reviewFile: "09_fig02_spacing_dark.png", width: 1600, height: 650, dpr: 2, fallback: "spacing-proof.png" },
+  { id: "fig02-dark", file: "spacing-proof-dark.png", reviewFile: "09_fig02_spacing_dark.png", width: 1600, height: 650, dpr: 2 },
   { id: "fig02-light", file: "spacing-proof-light.png", reviewFile: "10_fig02_spacing_light.png", width: 1600, height: 650, dpr: 2 },
-  { id: "fig03-dark", file: "architecture-flow-dark.png", reviewFile: "11_fig03_architecture_dark.png", width: 1600, height: 600, dpr: 2, fallback: "architecture-flow.png" },
+  { id: "fig03-dark", file: "architecture-flow-dark.png", reviewFile: "11_fig03_architecture_dark.png", width: 1600, height: 600, dpr: 2 },
   { id: "fig03-light", file: "architecture-flow-light.png", reviewFile: "12_fig03_architecture_light.png", width: 1600, height: 600, dpr: 2 },
   { id: "og-card", file: "og-image.png", reviewFile: "13_og_social_preview_1280x640.png", width: 1280, height: 640, dpr: 1 },
 ];
@@ -256,7 +256,7 @@ function buildAssetsHtml() {
       --ink: #f4f4f0;
       --ink-secondary: #babab2;
       --ink-muted: #9a9a92;
-      --ink-before: #a6a69e;
+      --ink-before: #b6b6ae;
       --hairline: #2a2a27;
       --hairline-mid: #3d3d38;
       --hairline-strong: #5c5c55;
@@ -277,7 +277,7 @@ function buildAssetsHtml() {
       --ink: #121211;
       --ink-secondary: #3e3e39;
       --ink-muted: #585851;
-      --ink-before: #5c5c55;
+      --ink-before: #484842;
       --hairline: #d4d4cc;
       --hairline-mid: #b2b2a8;
       --hairline-strong: #2a2a26;
@@ -294,7 +294,7 @@ function buildAssetsHtml() {
       font-feature-settings: normal !important;
       font-kerning: auto !important;
       font-variant-numeric: normal !important;
-      text-autospace: normal !important;
+      text-autospace: no-autospace !important;
       --ed-irradiation-offset: 0em !important;
       --ed-tone-offset: 0em !important;
       --ed-fit-offset: 0em !important;
@@ -1008,6 +1008,16 @@ function buildAssetsHtml() {
       padding: 2px 6px;
       background: var(--bg);
       border: 1px solid var(--hairline-mid);
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .caliper-pair {
+      font-family: var(--font-cjk-serif);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      letter-spacing: 0.02em;
     }
     .fig02-width-bar {
       display: flex;
@@ -1142,6 +1152,26 @@ function buildAssetsHtml() {
     .arch-col.is-mid {
       background: var(--surface);
     }
+    .arch-flow-arrow {
+      position: absolute;
+      top: 56%;
+      transform: translate(-50%, -50%);
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--hairline-mid);
+      background: var(--bg);
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .arch-flow-arrow.is-1 { left: 31%; }
+    .arch-flow-arrow.is-2 { left: 70%; }
     .arch-col-head {
       display: flex;
       align-items: center;
@@ -1195,6 +1225,8 @@ function buildAssetsHtml() {
       font-size: 14px;
       color: var(--ink-muted);
       letter-spacing: 0.04em;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .arch-card-tag.is-jade { color: var(--jade); font-weight: 600; }
     .arch-card-desc {
@@ -1241,7 +1273,7 @@ function buildAssetsHtml() {
       --ink: #111211;
       --ink-secondary: #3e3e39;
       --ink-muted: #585851;
-      --ink-before: #5c5c55;
+      --ink-before: #484842;
       --hairline: #d4d4cc;
       --hairline-mid: #b2b2a8;
       --hairline-strong: #2a2a26;
@@ -1421,9 +1453,10 @@ function buildAssetsHtml() {
         const ls = parseFloat(u.style.letterSpacing || "0") || 0;
         const wr = parseFloat(u.style.getPropertyValue("--ed-wao-right") || "0") || 0;
         const val = Math.abs(wr) >= 0.004 ? wr : ls;
-        const nextText = units[idx + 1]?.textContent || "";
+        const nextEl = units[idx + 1] || null;
+        const nextText = nextEl?.textContent || "";
         if (Math.abs(val) >= 0.005) {
-          out.push({ idx, char: u.textContent || "", next: nextText, pair: \`\${u.textContent || ""}\${nextText}\`, val, el: u });
+          out.push({ idx, char: u.textContent || "", next: nextText, pair: \`\${u.textContent || ""}\${nextText}\`, val, el: u, nextEl });
         }
       });
       return out;
@@ -1585,7 +1618,7 @@ function buildAssetsHtml() {
           <div class="fig01-bay1">
             <div class="fig01-h-col">
               <div class="bay-kicker">
-                <span class="bay-kicker-left">01 · BEFORE · CSS DEFAULT</span>
+                <span class="bay-kicker-left">01 · BEFORE · CSS DEFAULT · 35PX</span>
                 <span data-role="f1-before-w"></span>
               </div>
               <p class="fig01-h-specimen is-raw specimen-raw-before" data-role="f1-before-h"></p>
@@ -1596,7 +1629,7 @@ function buildAssetsHtml() {
             </div>
             <div class="fig01-h-col">
               <div class="bay-kicker">
-                <span class="bay-kicker-left is-after"><span class="jade-sq"></span><span>01 · AFTER · JP-EDITORIAL-ENGINE</span></span>
+                <span class="bay-kicker-left is-after"><span class="jade-sq"></span><span>01 · AFTER · JP-EDITORIAL-ENGINE · 35PX</span></span>
                 <span data-role="f1-after-w"></span>
               </div>
               <p class="fig01-h-specimen is-after ed-heading" data-role="f1-after-h"></p>
@@ -1625,13 +1658,13 @@ function buildAssetsHtml() {
                 <div class="prose-col">
                   <div class="prose-col-head is-after">
                     <span>AFTER · .ED-PROSE</span>
-                    <span class="jade-val">0 SPLITS · FLUSH</span>
+                    <span class="jade-val">0 SPLITS · 0 WIDOW</span>
                   </div>
                   <div class="prose-sample-engine-wrap">
                     <p class="prose-sample-engine ed-prose" data-role="f1-prose-eng"></p>
                     <span class="prose-flush-bar"></span>
                   </div>
-                  <div class="prose-col-foot">最小語境界 &lt;wbr&gt; と微細追い込みで語を割らず右端を揃える</div>
+                  <div class="prose-col-foot">最小語境界 &lt;wbr&gt; と微細追い込みで語中分断と短行落ちを防ぎ右端を揃える</div>
                 </div>
               </div>
             </div>
@@ -1723,7 +1756,7 @@ function buildAssetsHtml() {
                 <div class="wao-row">
                   <div class="wao-row-label">
                     <span>BEFORE · CSS DEFAULT</span>
-                    <span>UNSCALED LATIN</span>
+                    <span>UNSCALED · NO AUTOSPACE</span>
                   </div>
                   <p class="wao-line is-raw specimen-raw-before" data-role="f2-wao-before"></p>
                 </div>
@@ -1799,14 +1832,14 @@ function buildAssetsHtml() {
                     <span class="arch-card-title">web/editorial.mjs</span>
                     <span class="arch-card-tag is-jade">0 CANVAS</span>
                   </div>
-                  <div class="arch-card-desc" data-role="arch-desc">Intl.Segmenter 最小語 &lt;wbr&gt;・複合語保護・和欧・縦中横分離</div>
+                  <div class="arch-card-desc" data-role="arch-desc">Intl.Segmenter 最小語 &lt;wbr&gt;・複合語保護・ルビ保護・和欧 / 縦中横分離</div>
                 </div>
                 <div class="arch-card">
                   <div class="arch-card-top">
                     <span class="arch-card-title">web/optical-kerning.mjs</span>
                     <span class="arch-card-tag">2D CONTOUR</span>
                   </div>
-                  <div class="arch-card-desc" data-role="arch-desc">横組み・縦組み 2D 輪郭ギャップ解法と箱組み追い込み</div>
+                  <div class="arch-card-desc" data-role="arch-desc">web/core/* 純粋 ASCII 2D モデル・横 / 縦統一ソルバー・高速箱組み</div>
                 </div>
                 <div class="arch-card">
                   <div class="arch-card-top">
@@ -1818,6 +1851,8 @@ function buildAssetsHtml() {
               </div>
             </div>
 
+            <span class="arch-flow-arrow is-1" aria-hidden="true">→</span>
+
             <div class="arch-col is-mid">
               <div class="arch-col-head">
                 <span>02 · DELIVERY PIPELINES</span>
@@ -1827,26 +1862,28 @@ function buildAssetsHtml() {
                 <div class="arch-card">
                   <div class="arch-card-top">
                     <span class="arch-card-title">Web Runtime (Next.js / Astro / React)</span>
-                    <span class="arch-card-tag is-jade">2–6 MS</span>
+                    <span class="arch-card-tag is-jade">7–17 / 0.2 MS</span>
                   </div>
-                  <div class="arch-card-desc" data-role="arch-desc">react.mjs / rehype-editorial.mjs で SSR し、client.mjs で見出しのみ水和</div>
+                  <div class="arch-card-desc" data-role="arch-desc">SSR 後、client.mjs で見出しをハイドレート・SPA / 箱組みを自動追従</div>
                 </div>
                 <div class="arch-card">
                   <div class="arch-card-top">
                     <span class="arch-card-title">Build-Time Static Prekern</span>
                     <span class="arch-card-tag is-jade">0 MS JS</span>
                   </div>
-                  <div class="arch-card-desc" data-role="arch-desc">scripts/prekern_html.mjs + calibrate_fonts.mjs で静的 HTML へ事前焼込</div>
+                  <div class="arch-card-desc" data-role="arch-desc">prekern_html.mjs で一括焼込・--emit-map 出力・calibrate_fonts.mjs</div>
                 </div>
                 <div class="arch-card">
                   <div class="arch-card-top">
                     <span class="arch-card-title">Long-Form Print PDF</span>
                     <span class="arch-card-tag">A4 / B5</span>
                   </div>
-                  <div class="arch-card-desc" data-role="arch-desc">word_segmenter.py (Janome) + build_pdf.py (Pandoc + Chromium + 1L CSS)</div>
+                  <div class="arch-card-desc" data-role="arch-desc">word_segmenter.py (Janome) + build_pdf.py (Pandoc + Chromium + CSS)</div>
                 </div>
               </div>
             </div>
+
+            <span class="arch-flow-arrow is-2" aria-hidden="true">→</span>
 
             <div class="arch-col">
               <div class="arch-col-head">
@@ -2097,7 +2134,31 @@ function buildAssetsHtml() {
           s.classList.toggle("is-fractured", split);
           if (split) fractures++;
         });
-        sec.querySelector('[data-role="f1-fracture-count"]').textContent = \`\${fractures} MID-WORD SPLITS\`;
+        // Detect trailing short widow line (<= 3 chars on last visual line of raw prose)
+        let hasWidow = false;
+        try {
+          const walker = document.createTreeWalker(rawP, NodeFilter.SHOW_TEXT);
+          const charsPos = [];
+          let tn;
+          while ((tn = walker.nextNode())) {
+            const v = tn.nodeValue || "";
+            for (let ci = 0; ci < v.length; ci++) {
+              const rg = document.createRange();
+              rg.setStart(tn, ci);
+              rg.setEnd(tn, ci + 1);
+              const cr = rg.getBoundingClientRect();
+              if (cr.width > 0) charsPos.push(Math.round(cr.top));
+            }
+          }
+          if (charsPos.length > 0) {
+            const maxTop = Math.max(...charsPos);
+            const lastLineChars = charsPos.filter((y) => Math.abs(y - maxTop) <= 4).length;
+            hasWidow = lastLineChars <= 3;
+          }
+        } catch {}
+        sec.querySelector('[data-role="f1-fracture-count"]').textContent = hasWidow
+          ? \`\${fractures} SPLITS · 1 WIDOW\`
+          : \`\${fractures} MID-WORD SPLITS\`;
 
         const engP = sec.querySelector('[data-role="f1-prose-eng"]');
         const pCalls = measureProseWithZeroCanvasGuard(() => {
@@ -2162,16 +2223,63 @@ function buildAssetsHtml() {
         const stageRect = stage.getBoundingClientRect();
         const textRect = spEl.getBoundingClientRect();
 
-        // Pick non-overlapping prominent deltas (>= 0.09em magnitude, >= 86px horizontal separation per tier)
-        const sorted = [...deltas].filter((d) => Math.abs(d.val) >= 0.08).sort((a, b) => Math.abs(b.val) - Math.abs(a.val));
+        // Measure exact rendered ink x-bounds per glyph so callout ticks point at the true visual valley
+        const inkCanvas = document.createElement("canvas");
+        const inkCtx = inkCanvas.getContext("2d", { willReadFrequently: true });
+        const inkCache = new Map();
+        function measureInkBoundsPx(el) {
+          const ch = el.textContent || "";
+          const cs = getComputedStyle(el);
+          const font = \`\${cs.fontStyle} \${cs.fontWeight} \${cs.fontSize} \${cs.fontFamily}\`;
+          const key = \`\${font}|\${ch}\`;
+          if (inkCache.has(key)) return inkCache.get(key);
+          const fpx = parseFloat(cs.fontSize) || 52;
+          const pad = Math.ceil(fpx * 0.4);
+          inkCtx.font = font;
+          const m = inkCtx.measureText(ch);
+          const adv = m.width || fpx;
+          const cw = Math.max(8, Math.ceil(adv + pad * 2));
+          const chH = Math.max(8, Math.ceil(fpx * 1.8));
+          inkCanvas.width = cw;
+          inkCanvas.height = chH;
+          inkCtx.clearRect(0, 0, cw, chH);
+          inkCtx.font = font;
+          inkCtx.fillStyle = "#000";
+          inkCtx.textBaseline = "alphabetic";
+          inkCtx.fillText(ch, pad, Math.round(fpx * 1.25));
+          const px = inkCtx.getImageData(0, 0, cw, chH).data;
+          let minX = cw, maxX = -1;
+          for (let y = 0; y < chH; y++) {
+            const row = y * cw * 4;
+            for (let x = 0; x < cw; x++) {
+              if (px[row + x * 4 + 3] > 28) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+              }
+            }
+          }
+          const res = maxX >= minX
+            ? { inkL: minX - pad, inkR: maxX + 1 - pad, adv }
+            : { inkL: 0, inkR: adv, adv };
+          inkCache.set(key, res);
+          return res;
+        }
+
+        // Pick non-overlapping prominent deltas (>= 0.08em magnitude, >= 132px horizontal separation per tier)
+        const sorted = [...deltas].filter((d) => Math.abs(d.val) >= 0.08 && d.nextEl).sort((a, b) => Math.abs(b.val) - Math.abs(a.val));
         const placedTop = [];
         const placedBot = [];
         const annotated = [];
         for (const d of sorted) {
           const uRect = d.el.getBoundingClientRect();
-          const x = Math.round(uRect.right - stageRect.left);
-          const fitsTop = placedTop.every((px) => Math.abs(px - x) >= 104);
-          const fitsBot = placedBot.every((px) => Math.abs(px - x) >= 104);
+          const nRect = d.nextEl.getBoundingClientRect();
+          const bA = measureInkBoundsPx(d.el);
+          const bB = measureInkBoundsPx(d.nextEl);
+          const inkRightA = uRect.left + bA.inkR;
+          const inkLeftB = nRect.left + bB.inkL;
+          const x = Math.round((inkRightA + inkLeftB) / 2 - stageRect.left);
+          const fitsTop = placedTop.every((px) => Math.abs(px - x) >= 134);
+          const fitsBot = placedBot.every((px) => Math.abs(px - x) >= 134);
           let tier = null;
           if (fitsTop && placedTop.length < 4) {
             tier = "top";
@@ -2187,7 +2295,7 @@ function buildAssetsHtml() {
           tick.className = "caliper-tick";
           const lbl = document.createElement("span");
           lbl.className = "caliper-label";
-          lbl.textContent = \`\${d.val > 0 ? "+" : ""}\${d.val.toFixed(2)}em\`;
+          lbl.innerHTML = \`<span class="caliper-pair">\${d.pair}</span><span>\${d.val > 0 ? "+" : ""}\${d.val.toFixed(2)}em</span>\`;
 
           if (tier === "top") {
             const topEdge = Math.round(textRect.top - stageRect.top - 10);
@@ -2225,7 +2333,7 @@ function buildAssetsHtml() {
         sec.querySelector('[data-role="f2-wao-badge"]').textContent = \`32PX · \${cal32?.reference || "companion-latin"}\`;
         sec.querySelector('[data-role="f2-wao-metrics"]').textContent = \`SCALE \${w32Pct}% · SHIFT \${w32Shift >= 0 ? "+" : ""}\${w32Shift.toFixed(3)}em\`;
 
-        sec.querySelector('[data-role="f2-const-depth"]').textContent = \`depth \${OPTICAL_MODEL.depthEm}em · 45° membrane\`;
+        sec.querySelector('[data-role="f2-const-depth"]').textContent = \`depth \${OPTICAL_MODEL.depthEm}em · 45° + pinch\`;
         sec.querySelector('[data-role="f2-const-clear"]').textContent = \`\${OPTICAL_MODEL.minInkClearanceEm}em Euclidean floor\`;
 
         const wbCs = getComputedStyle(wb);
@@ -2241,7 +2349,7 @@ function buildAssetsHtml() {
       }
 
       // 5. FIG. 03 Architecture (format card descriptions with real formatEditorialHtml — 0 canvas calls!)
-      const ARCH_PROTECT = ["追い込み", "見出し", "縦中横", "箱組み", "事前焼込", "自動較正", "語中分断", "自動検証", "定量監査", "最終確認", "実座標", "短行落ち", "複合語保護", "白面積ムラ", "ベースライン"];
+      const ARCH_PROTECT = ["追い込み", "見出し", "縦中横", "箱組み", "一括焼込", "自動較正", "語中分断", "自動検証", "定量監査", "最終確認", "実座標", "短行落ち", "複合語保護", "ルビ保護", "白面積ムラ", "ベースライン", "ハイドレート", "自動追従", "統一ソルバー", "高速箱組み", "web/core/*"];
       for (const theme of ["dark", "light"]) {
         const sec = nodes[\`fig03-\${theme}\`];
         const aCalls = measureProseWithZeroCanvasGuard(() => {
@@ -2267,7 +2375,7 @@ function buildAssetsHtml() {
         const bw = Math.round(ob.getBoundingClientRect().width);
         const aw = Math.round(oa.getBoundingClientRect().width);
         const wPct = ((cal38?.scale ?? 1) * 100).toFixed(1);
-        sec.querySelector('[data-role="og-before-w"]').textContent = \`RAW \${bw} px\`;
+        sec.querySelector('[data-role="og-before-w"]').textContent = \`38PX · RAW \${bw} px\`;
         sec.querySelector('[data-role="og-after-w"]').innerHTML = \`WAO \${wPct}% · <span class="jade-val">\${aw - bw} px</span>\`;
         const obCs = getComputedStyle(ob);
         const secRect = sec.getBoundingClientRect();
