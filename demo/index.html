@@ -421,6 +421,13 @@
       gap: 12px;
     }
 
+    .replay-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
     .replay-btn {
       appearance: none;
       border: 1px solid var(--hairline);
@@ -430,7 +437,8 @@
       font-size: 11px;
       padding: 6px 12px;
       cursor: pointer;
-      transition: border-color var(--dur-control) var(--ease-seep), color var(--dur-control) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve);
+      white-space: nowrap;
+      transition: border-color 220ms ease, color 220ms ease, background-color 220ms ease;
     }
 
     .replay-btn:hover {
@@ -438,35 +446,193 @@
       color: var(--ink);
     }
 
+    .replay-btn.is-raw-active {
+      border-color: var(--ink-secondary);
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    .replay-btn.is-solving {
+      border-color: var(--jade);
+      background: var(--jade-soft);
+      color: var(--jade-text);
+    }
+
     .prologue-center {
       position: relative;
-      padding: 18px 0 22px;
+      container-type: inline-size;
+      overflow-x: clip;
+      padding: 18px 0 34px;
     }
 
     .prologue-center::after {
       content: "";
       position: absolute;
       inset-inline: 0;
-      bottom: 8px;
+      bottom: 20px;
       height: 1px;
       background: var(--jade);
       opacity: 0.45;
       pointer-events: none;
-      transition: background-color var(--dur-polarity) var(--ease-dissolve);
+      transition: background-color var(--dur-polarity) var(--ease-dissolve), opacity 320ms ease;
+    }
+
+    .prologue-stage {
+      position: relative;
+    }
+
+    .prologue-headline,
+    .prologue-ghost {
+      margin: 0;
+      font-family: var(--font-serif);
+      /* Fit all 23 raw full-width glyphs on one unbroken track on desktop so the ~103px glide never jumps across lines */
+      font-size: clamp(26px, 4.24cqi, 52px);
+      font-weight: 600;
+      line-height: 1.28;
+      letter-spacing: 0em;
+      word-break: keep-all;
+      line-break: strict;
+    }
+
+    .prologue-ghost {
+      position: absolute;
+      inset: 0;
+      color: var(--ink);
+      opacity: 0;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      font-feature-settings: "palt" 0, "kern" 0;
+      font-kerning: none;
+      text-autospace: no-autospace;
+      z-index: 1;
+      transition: opacity 420ms ease, color var(--dur-polarity) var(--ease-dissolve);
+    }
+
+    .prologue-center[data-ghost="on"] .prologue-ghost {
+      opacity: 0.24;
+    }
+
+    [data-theme="light"] .prologue-center[data-ghost="on"] .prologue-ghost {
+      opacity: 0.17;
     }
 
     .prologue-headline {
-      margin: 0;
-      font-family: var(--font-serif);
-      font-size: clamp(28px, 4.1vw, 56px);
-      font-weight: 600;
-      line-height: 1.28;
+      position: relative;
+      z-index: 2;
       color: var(--ink);
       transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
+    .prologue-headline.is-raw {
+      font-feature-settings: "palt" 0, "kern" 0;
+    }
+
     .prologue-headline [data-ed-u] {
-      transition: letter-spacing 1250ms var(--ease-seep), margin-inline-end 1250ms var(--ease-seep);
+      transition: letter-spacing 1150ms cubic-bezier(0.22, 1, 0.36, 1), margin-inline-end 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .prologue-headline.is-instant [data-ed-u] {
+      transition: none !important;
+    }
+
+    /* Hairline caliper bar marking recovered dead whitespace between raw right edge and optically solved right edge */
+    .prologue-caliper {
+      position: absolute;
+      bottom: 19px;
+      height: 3px;
+      left: 0;
+      width: 0;
+      background: var(--jade);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 3;
+      transform-origin: right center;
+      transition: opacity 380ms ease, width 1150ms cubic-bezier(0.22, 1, 0.36, 1), left 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .prologue-caliper.is-instant {
+      transition: none !important;
+    }
+
+    .prologue-caliper::before,
+    .prologue-caliper::after {
+      content: "";
+      position: absolute;
+      bottom: -5px;
+      width: 1px;
+      height: 13px;
+    }
+
+    .prologue-caliper::before {
+      left: 0;
+      background: var(--jade);
+    }
+
+    .prologue-caliper::after {
+      right: 0;
+      background: var(--ink-secondary);
+    }
+
+    .prologue-caliper-label {
+      position: absolute;
+      top: 7px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+      color: var(--jade-text);
+      white-space: nowrap;
+    }
+
+    .prologue-center[data-caliper="on"] .prologue-caliper {
+      opacity: 1;
+    }
+
+    .prologue-raw-tick {
+      position: absolute;
+      top: 10px;
+      bottom: 20px;
+      width: 1px;
+      border-right: 1px dashed var(--hairline-strong);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 1;
+      transition: opacity 380ms ease;
+    }
+
+    .prologue-center[data-raw-tick="on"] .prologue-raw-tick {
+      opacity: 0.85;
+    }
+
+    .prologue-status {
+      position: absolute;
+      left: 0;
+      bottom: -2px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 360ms ease, color 220ms ease;
+      white-space: nowrap;
+    }
+
+    .prologue-center[data-status="on"] .prologue-status {
+      opacity: 1;
+    }
+
+    .prologue-status .is-jade {
+      color: var(--jade-text);
+    }
+
+    .prologue-status .is-ink {
+      color: var(--ink);
     }
 
     .prologue-foot {
@@ -1435,13 +1601,26 @@
 
         <div class="prologue-top">
           <span class="scene-slate"><span class="jade-tick" aria-hidden="true"></span><span>PROLOGUE · JAPANESE &amp; LATIN OPTICAL TYPESETTING</span></span>
-          <button type="button" class="replay-btn" id="btn-replay-settle" data-testid="btn-replay-settle">
-            再生: ベタ組み → 2D光学解決
-          </button>
+          <div class="replay-group">
+            <button type="button" class="replay-btn" id="btn-prologue-compare" aria-pressed="false" title="ベタ組みと2D光学解決を手動で切り替え">
+              ベタ組み比較: OFF
+            </button>
+            <button type="button" class="replay-btn" id="btn-replay-settle" data-testid="btn-replay-settle">
+              再生: ベタ組み → 2D光学解決
+            </button>
+          </div>
         </div>
 
-        <div class="prologue-center">
-          <h1 class="prologue-headline ed-heading" id="prologue-headline">文字の呼吸を整えれば、言葉はもっと静かに届く。</h1>
+        <div class="prologue-center" id="prologue-center" data-ghost="off" data-caliper="off" data-raw-tick="off" data-status="off">
+          <div class="prologue-stage">
+            <div class="prologue-ghost" id="prologue-ghost" aria-hidden="true"></div>
+            <h1 class="prologue-headline ed-heading" id="prologue-headline">文字の呼吸を整えれば、言葉はもっと静かに届く。</h1>
+          </div>
+          <div class="prologue-raw-tick" id="prologue-raw-tick" aria-hidden="true"></div>
+          <div class="prologue-caliper" id="prologue-caliper" aria-hidden="true">
+            <span class="prologue-caliper-label" id="prologue-caliper-label"></span>
+          </div>
+          <div class="prologue-status" id="prologue-status" aria-live="polite"></div>
         </div>
 
         <div class="prologue-foot">
@@ -2859,21 +3038,176 @@
       return ms;
     }
 
-    async function hydratePrologue() {
+    let prologueReplaySeq = 0;
+    let prologueTimers = [];
+    let prologueManualRaw = false;
+    let prologueHydratePromise = null;
+
+    function clearPrologueTimers() {
+      prologueTimers.forEach((id) => clearTimeout(id));
+      prologueTimers = [];
+    }
+
+    function syncPrologueGhost() {
       const el = document.getElementById("prologue-headline");
-      const isDark = isBandDark(el);
-      el.innerHTML = formatOpticalHeadingHtml("文字の呼吸を整えれば、言葉はもっと静かに届く。", {
-        fontSizePx: 54,
-        fontWeight: 600,
-        darkMode: isDark,
+      const ghost = document.getElementById("prologue-ghost");
+      const vis = el?.querySelector('[aria-hidden="true"]');
+      if (!ghost || !vis) return;
+      ghost.innerHTML = vis.innerHTML;
+      ghost.querySelectorAll("[data-ed-u]").forEach((u) => {
+        u.style.removeProperty("letter-spacing");
+        u.style.removeProperty("--ed-wao-right");
+        u.style.removeProperty("margin-inline-start");
+        u.removeAttribute("data-ed-u");
       });
-      const prologueCs = getComputedStyle(el);
-      await ensureFontsForText(`600 ${parseFloat(prologueCs.fontSize) || 54}px ${prologueCs.fontFamily}`, "文字の呼吸を整えれば、言葉はもっと静かに届く。国東永書");
-      const t0 = performance.now();
-      await hydrateOpticalElements(el);
-      const ms = (performance.now() - t0).toFixed(1);
-      document.getElementById("metric-prologue-ms").textContent = `${ms} ms`;
-      snapshotAndMorph(el, 1.0, 54);
+    }
+
+    function measurePrologueGeometry() {
+      const center = document.getElementById("prologue-center");
+      const el = document.getElementById("prologue-headline");
+      const ghost = document.getElementById("prologue-ghost");
+      if (!center || !el || !ghost) return null;
+      const cRect = center.getBoundingClientRect();
+      const liveUnits = Array.from(el.querySelectorAll("[data-ed-u]"));
+      const ghostUnits = Array.from(ghost.querySelectorAll("span"));
+      if (!liveUnits.length || !ghostUnits.length) return null;
+      const lFirst = liveUnits[0].getBoundingClientRect();
+      const lLast = liveUnits[liveUnits.length - 1].getBoundingClientRect();
+      const gFirst = ghostUnits[0].getBoundingClientRect();
+      const gLast = ghostUnits[ghostUnits.length - 1].getBoundingClientRect();
+      const liveSingle = Math.abs(lLast.top - lFirst.top) < lFirst.height * 0.5;
+      const ghostSingle = Math.abs(gLast.top - gFirst.top) < gFirst.height * 0.5;
+      const sumEm = liveUnits.reduce((acc, u) => {
+        const ls = parseFloat(u.dataset.solvedLs || "0") || 0;
+        const wr = parseFloat(u.dataset.solvedWr || "0") || 0;
+        return acc + (Math.abs(wr) >= 0.004 ? wr : ls);
+      }, 0);
+      const fs = parseFloat(getComputedStyle(el).fontSize) || 52;
+      const rawRight = gLast.right - cRect.left;
+      const solvedRight = lLast.right - cRect.left;
+      const rawW = gLast.right - gFirst.left;
+      const solvedW = lLast.right - lFirst.left;
+      const diffPx = liveSingle && ghostSingle ? Math.round(solvedW - rawW) : Math.round(sumEm * fs);
+      return {
+        isSingleLine: liveSingle && ghostSingle,
+        rawW: Math.round(rawW),
+        solvedW: Math.round(solvedW),
+        rawRight,
+        solvedRight,
+        diffPx,
+        sumEm,
+      };
+    }
+
+    function setPrologueStatus(phase, geom) {
+      const center = document.getElementById("prologue-center");
+      const status = document.getElementById("prologue-status");
+      if (!center || !status) return;
+      if (phase === "idle") {
+        center.setAttribute("data-status", "off");
+        return;
+      }
+      status.textContent = "";
+      const tag = document.createElement("span");
+      const detail = document.createElement("span");
+      if (phase === "raw") {
+        tag.className = "is-ink";
+        tag.textContent = "BEFORE · ベタ組み（送り幅のまま）";
+        detail.textContent = geom?.isSingleLine ? `${geom.rawW} px` : "補正 0%";
+      } else {
+        tag.className = "is-jade";
+        tag.textContent = phase === "solving" ? "SOLVING → 2D光学解決" : "AFTER · 2D光学解決";
+        const pxLabel = geom ? `${geom.diffPx > 0 ? "+" : ""}${geom.diffPx} px` : "";
+        const emLabel = geom ? `${geom.sumEm > 0 ? "+" : ""}${geom.sumEm.toFixed(2)}em` : "";
+        detail.textContent = geom?.isSingleLine
+          ? `${geom.rawW} → ${geom.solvedW} px (${pxLabel} / ${emLabel})`
+          : `合計 ${pxLabel} (${emLabel})`;
+      }
+      status.append(tag, detail);
+      center.setAttribute("data-status", "on");
+    }
+
+    function setPrologueInstant(el, ratio, rawMode) {
+      el.classList.add("is-instant");
+      el.classList.toggle("is-raw", rawMode);
+      snapshotAndMorph(el, ratio, parseFloat(getComputedStyle(el).fontSize) || 52);
+      void el.offsetWidth;
+      el.classList.remove("is-instant");
+    }
+
+    function clearPrologueCaliperLayout() {
+      const caliper = document.getElementById("prologue-caliper");
+      const rawTick = document.getElementById("prologue-raw-tick");
+      if (caliper) {
+        caliper.classList.add("is-instant");
+        caliper.style.left = "0px";
+        caliper.style.width = "0px";
+      }
+      if (rawTick) rawTick.style.left = "0px";
+    }
+
+    function resetPrologueVisualChrome() {
+      const center = document.getElementById("prologue-center");
+      const replayBtn = document.getElementById("btn-replay-settle");
+      if (center) {
+        center.setAttribute("data-ghost", "off");
+        center.setAttribute("data-caliper", "off");
+        center.setAttribute("data-raw-tick", "off");
+        center.setAttribute("data-status", "off");
+      }
+      setTimeout(() => {
+        const c = document.getElementById("prologue-center");
+        if (c && c.getAttribute("data-caliper") === "off" && c.getAttribute("data-raw-tick") === "off") {
+          clearPrologueCaliperLayout();
+        }
+      }, 420);
+      if (replayBtn) {
+        replayBtn.textContent = "再生: ベタ組み → 2D光学解決";
+        replayBtn.classList.remove("is-raw-active", "is-solving");
+      }
+    }
+
+    function hydratePrologue() {
+      const p = (async () => {
+        const seq = ++prologueReplaySeq;
+        clearPrologueTimers();
+        const el = document.getElementById("prologue-headline");
+        const isDark = isBandDark(el);
+        const fs = parseFloat(getComputedStyle(el).fontSize) || 52;
+        el.classList.add("is-instant");
+        el.classList.remove("is-raw");
+        el.innerHTML = formatOpticalHeadingHtml("文字の呼吸を整えれば、言葉はもっと静かに届く。", {
+          fontSizePx: fs,
+          fontWeight: 600,
+          darkMode: isDark,
+        });
+        const prologueCs = getComputedStyle(el);
+        await ensureFontsForText(`600 ${parseFloat(prologueCs.fontSize) || fs}px ${prologueCs.fontFamily}`, "文字の呼吸を整えれば、言葉はもっと静かに届く。国東永書");
+        const t0 = performance.now();
+        await hydrateOpticalElements(el);
+        const ms = (performance.now() - t0).toFixed(1);
+        if (seq !== prologueReplaySeq) return;
+        document.getElementById("metric-prologue-ms").textContent = `${ms} ms`;
+        snapshotAndMorph(el, 1.0, fs);
+        syncPrologueGhost();
+        void el.offsetWidth;
+        el.classList.remove("is-instant");
+        if (prologueManualRaw) {
+          setPrologueInstant(el, 0, true);
+          const geom = measurePrologueGeometry();
+          setPrologueStatus("raw", geom);
+        } else {
+          resetPrologueVisualChrome();
+        }
+      })();
+      prologueHydratePromise = p;
+      return p;
+    }
+
+    async function ensurePrologueReady() {
+      const el = document.getElementById("prologue-headline");
+      if (prologueHydratePromise) await prologueHydratePromise;
+      if (!el?.querySelector("[data-ed-u]")) await hydratePrologue();
     }
 
     function waoLabel(scalePct, shiftEm) {
@@ -3303,16 +3637,152 @@
       });
     });
 
-    document.getElementById("btn-replay-settle").addEventListener("click", () => {
-      const el = document.getElementById("prologue-headline");
-      if (prefersReducedMotion()) {
-        snapshotAndMorph(el, 1.0, 54);
+    function syncCompareBtn() {
+      const btn = document.getElementById("btn-prologue-compare");
+      if (!btn) return;
+      btn.setAttribute("aria-pressed", String(prologueManualRaw));
+      btn.classList.toggle("is-raw-active", prologueManualRaw);
+      btn.textContent = prologueManualRaw ? "ベタ組み表示中（戻す）" : "ベタ組み比較: OFF";
+    }
+
+    function positionCaliper(geom, collapsed) {
+      const caliper = document.getElementById("prologue-caliper");
+      const calLabel = document.getElementById("prologue-caliper-label");
+      const rawTick = document.getElementById("prologue-raw-tick");
+      const center = document.getElementById("prologue-center");
+      if (!caliper || !rawTick || !center || !geom || !geom.isSingleLine || geom.diffPx >= -2) {
+        center?.setAttribute("data-caliper", "off");
+        center?.setAttribute("data-raw-tick", "off");
+        clearPrologueCaliperLayout();
         return;
       }
-      snapshotAndMorph(el, 0, 54);
-      requestAnimationFrame(() => {
-        setTimeout(() => snapshotAndMorph(el, 1.0, 54), 120);
-      });
+      rawTick.style.left = `${geom.rawRight.toFixed(1)}px`;
+      center.setAttribute("data-raw-tick", "on");
+      const span = Math.max(0, geom.rawRight - geom.solvedRight);
+      if (collapsed) {
+        caliper.classList.add("is-instant");
+        caliper.style.left = `${geom.rawRight.toFixed(1)}px`;
+        caliper.style.width = "0px";
+        calLabel.textContent = "";
+        void caliper.offsetWidth;
+        caliper.classList.remove("is-instant");
+      } else {
+        caliper.style.left = `${geom.solvedRight.toFixed(1)}px`;
+        caliper.style.width = `${span.toFixed(1)}px`;
+        calLabel.textContent = `${geom.diffPx} px`;
+      }
+    }
+
+    document.getElementById("btn-prologue-compare").addEventListener("click", async () => {
+      await ensurePrologueReady();
+      ++prologueReplaySeq;
+      clearPrologueTimers();
+      const el = document.getElementById("prologue-headline");
+      const center = document.getElementById("prologue-center");
+      const replayBtn = document.getElementById("btn-replay-settle");
+      replayBtn.textContent = "再生: ベタ組み → 2D光学解決";
+      replayBtn.classList.remove("is-raw-active", "is-solving");
+
+      prologueManualRaw = !prologueManualRaw;
+      syncCompareBtn();
+      syncPrologueGhost();
+
+      const fs = parseFloat(getComputedStyle(el).fontSize) || 52;
+      if (prologueManualRaw) {
+        setPrologueInstant(el, 1.0, false);
+        const solvedGeom = measurePrologueGeometry();
+        setPrologueInstant(el, 0, true);
+        center.setAttribute("data-ghost", "off");
+        center.setAttribute("data-caliper", "off");
+        clearPrologueCaliperLayout();
+        if (solvedGeom?.isSingleLine) {
+          document.getElementById("prologue-raw-tick").style.left = `${solvedGeom.rawRight.toFixed(1)}px`;
+          center.setAttribute("data-raw-tick", "on");
+        } else {
+          center.setAttribute("data-raw-tick", "off");
+        }
+        setPrologueStatus("raw", solvedGeom);
+      } else {
+        el.classList.remove("is-raw");
+        if (prefersReducedMotion()) {
+          setPrologueInstant(el, 1.0, false);
+        } else {
+          snapshotAndMorph(el, 1.0, fs);
+        }
+        resetPrologueVisualChrome();
+      }
+    });
+
+    document.getElementById("btn-replay-settle").addEventListener("click", async () => {
+      await ensurePrologueReady();
+      const seq = ++prologueReplaySeq;
+      clearPrologueTimers();
+      prologueManualRaw = false;
+      syncCompareBtn();
+
+      const el = document.getElementById("prologue-headline");
+      const center = document.getElementById("prologue-center");
+      const replayBtn = document.getElementById("btn-replay-settle");
+      const fs = parseFloat(getComputedStyle(el).fontSize) || 52;
+      const reduced = prefersReducedMotion();
+
+      // Measure settled geometry cleanly before snapping instantaneously to true raw ベタ組み
+      setPrologueInstant(el, 1.0, false);
+      syncPrologueGhost();
+      const solvedGeom = measurePrologueGeometry();
+
+      // Phase 1: Instant snap to raw ベタ組み (no CSS transition) and hold so the eye registers the raw gaps
+      setPrologueInstant(el, 0, true);
+      center.setAttribute("data-ghost", "off");
+      center.setAttribute("data-caliper", "off");
+      positionCaliper(solvedGeom, true);
+      setPrologueStatus("raw", solvedGeom);
+      replayBtn.classList.remove("is-solving");
+      replayBtn.classList.add("is-raw-active");
+      replayBtn.textContent = "01/02 ベタ組み表示中…";
+
+      const holdRawMs = reduced ? 950 : 850;
+      const glideMs = reduced ? 0 : 1150;
+      const holdAfterMs = 1900;
+
+      prologueTimers.push(setTimeout(() => {
+        if (seq !== prologueReplaySeq) return;
+        // Phase 2: Reveal faint raw ghost underneath & glide smoothly into 2D optical solution
+        center.setAttribute("data-ghost", "on");
+        el.classList.remove("is-raw");
+        if (reduced) {
+          setPrologueInstant(el, 1.0, false);
+          const caliper = document.getElementById("prologue-caliper");
+          caliper.classList.add("is-instant");
+          positionCaliper(solvedGeom, false);
+          void caliper.offsetWidth;
+          caliper.classList.remove("is-instant");
+        } else {
+          snapshotAndMorph(el, 1.0, fs);
+          positionCaliper(solvedGeom, false);
+        }
+        if (solvedGeom?.isSingleLine && solvedGeom.diffPx < -2) {
+          center.setAttribute("data-caliper", "on");
+        }
+        setPrologueStatus(reduced ? "after" : "solving", solvedGeom);
+        replayBtn.classList.remove("is-raw-active");
+        replayBtn.classList.add("is-solving");
+        replayBtn.textContent = reduced
+          ? `完了 (${solvedGeom?.diffPx ?? 0} px)`
+          : "02/02 2D光学解決中…";
+
+        prologueTimers.push(setTimeout(() => {
+          if (seq !== prologueReplaySeq) return;
+          setPrologueStatus("after", solvedGeom);
+          replayBtn.textContent = `完了 (${solvedGeom?.diffPx ?? 0} px) · 再再生`;
+
+          // Phase 3: Hold settled comparison so ghost & caliper remain readable, then gently dissolve to resting frame
+          prologueTimers.push(setTimeout(() => {
+            if (seq !== prologueReplaySeq) return;
+            resetPrologueVisualChrome();
+          }, holdAfterMs));
+        }, glideMs));
+      }, holdRawMs));
     });
 
     document.getElementById("btn-copy-npx").addEventListener("click", async (e) => {
@@ -3599,6 +4069,7 @@
       syncAllGhosts();
       syncVerticalStages({ resetScroll: true });
       renderWao();
+      if (!prologueManualRaw) clearPrologueCaliperLayout();
     }));
     boot();
   </script>
