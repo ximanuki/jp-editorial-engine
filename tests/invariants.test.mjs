@@ -10,17 +10,19 @@ const read = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 test("the kerning solvers compare no glyph against a literal character", () => {
-  const src = read("../web/optical-kerning.mjs");
-  // Tokenizing (`classifyChar`, `tokenizeOpticalUnits`, kana normalising) may name characters; the solvers may not.
-  const solvers = stripComments(src.slice(src.indexOf("// 2. Pairwise Optical Gap Model")));
-  const literalCompare = solvers.match(/[=!]==?\s*"[^\x00-\x7F]{1,3}"|"[^\x00-\x7F]{1,3}"\s*[=!]==?/g) || [];
-  assert.deepEqual(literalCompare, []);
-  const pairTable = solvers.match(/new (Map|Set)\(\s*\[?\s*\[?\s*"[^\x00-\x7F]/g) || [];
-  assert.deepEqual(pairTable, []);
+  const modelSrc = stripComments(read("../web/core/optical-model.mjs"));
+  const glueSrc = read("../web/optical-kerning.mjs");
+  const glueSolvers = stripComments(glueSrc.slice(glueSrc.indexOf("// 3. Canvas Glue")));
+  for (const [label, src] of [["optical-model.mjs", modelSrc], ["optical-kerning.mjs", glueSolvers]]) {
+    const literalCompare = src.match(/[=!]==?\s*"[^\x00-\x7F]{1,3}"|"[^\x00-\x7F]{1,3}"\s*[=!]==?/g) || [];
+    assert.deepEqual(literalCompare, [], `${label} compares literal non-ASCII`);
+    const pairTable = src.match(/new (Map|Set)\(\s*\[?\s*\[?\s*"[^\x00-\x7F]/g) || [];
+    assert.deepEqual(pairTable, [], `${label} builds non-ASCII pair table`);
+  }
 });
 
 test("the horizontal solver takes no decision from a character class", () => {
-  const src = read("../web/optical-kerning.mjs");
+  const src = read("../web/core/optical-model.mjs");
   const start = src.indexOf("export function solveOpticalGaps");
   const end = src.indexOf("export function measureReferenceRhythm");
   const body = stripComments(src.slice(start, end));
@@ -30,7 +32,7 @@ test("the horizontal solver takes no decision from a character class", () => {
 });
 
 test("the pause of an edge-set glyph is read from its metrics, never from its text or class", () => {
-  const src = read("../web/optical-kerning.mjs");
+  const src = read("../web/core/optical-model.mjs");
   const start = src.indexOf("export function measureEdgePause");
   const end = src.indexOf("export function solveOpticalGaps");
   assert.ok(start > 0 && end > start);
@@ -47,15 +49,13 @@ test("the pause of an edge-set glyph is read from its metrics, never from its te
   }
 });
 
-test("the 2D contour terms are pure math: ASCII only (comments included), no character class, no DOM", () => {
-  const src = read("../web/optical-kerning.mjs");
-  const start = src.indexOf("export function solveOpticalGaps");
-  const end = src.indexOf("// 3. Canvas Glue");
-  assert.ok(start > 0 && end > start);
-  // Comments are NOT stripped here: the solver and the helpers it reads hold no non-ASCII character at all
-  const region = src.slice(start, end);
-  const nonAscii = region.match(/[^\x00-\x7F]/g) || [];
+test("the entire optical-model.mjs module is pure math: ASCII only (comments included), no character class, no DOM", () => {
+  const full = read("../web/core/optical-model.mjs");
+  // Comments are NOT stripped: the entire pure-math module holds zero non-ASCII bytes
+  const nonAscii = full.match(/[^\x00-\x7F]/g) || [];
   assert.deepEqual(nonAscii, []);
+  const start = full.indexOf("export function solveOpticalGaps");
+  const region = full.slice(start);
   for (const name of ["measureSameRowGap", "measureInkClearance", "measureEuclidStop", "buildOpticalSide", "solveOpticalLine"]) {
     assert.ok(region.includes(`export function ${name}(`), `${name} is not part of the pure model`);
   }
@@ -63,7 +63,7 @@ test("the 2D contour terms are pure math: ASCII only (comments included), no cha
     assert.ok(!region.includes(word), `the pure model mentions ${word}`);
   }
   for (const api of ["document", "window.", "getContext", "measureText", "getImageData", "getComputedStyle"]) {
-    assert.ok(!region.includes(api), `the pure model uses ${api}`);
+    assert.ok(!full.includes(api), `optical-model.mjs uses ${api}`);
   }
 });
 

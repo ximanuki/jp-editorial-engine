@@ -15,32 +15,17 @@ import {
   normalizeJapaneseKana,
   splitGraphemes,
 } from "./optical-kerning.mjs";
-
-const WAO_SPLIT_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
+import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 
 function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true) {
   if (!waoIsolate) return seg;
-  const parts = seg.split(WAO_SPLIT_RE);
-  if (parts.length === 1) return seg;
-  return parts.map((p, idx) => {
-    if (!p) return null;
-    const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && tcy && /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/.test(clean)) {
-      return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, p);
-    }
-    if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
-      return p;
-    }
-    if (/[a-z]/.test(clean)) {
-      return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, p);
-    }
-    if ((clean.match(/[A-Z]/g) || []).length >= 2) {
-      return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, p);
-    }
-    if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
-      return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, p);
-    }
-    return p;
+  const tokens = tokenizeWaoSegment(seg, { direction, tcy });
+  if (tokens.length === 1 && tokens[0].type === "text") return seg;
+  return tokens.map((tok, idx) => {
+    if (tok.type === "tcy") return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, tok.value);
+    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, tok.value);
+    if (tok.type === "caps") return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, tok.value);
+    return tok.value;
   });
 }
 
@@ -111,20 +96,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     tcy,
   });
 
-  const wbrGraphemeOffsets = new Set();
-  let acc = 0;
-  for (let w = 0; w < wordSegs.length - 1; w++) {
-    acc += splitGraphemes(wordSegs[w]).length;
-    wbrGraphemeOffsets.add(acc);
-  }
-  const wbrIndices = new Set();
-  let uAcc = 0;
-  for (let u = 0; u < kerned.length; u++) {
-    if (u > 0 && wbrGraphemeOffsets.has(uAcc)) {
-      wbrIndices.add(u);
-    }
-    uAcc += splitGraphemes(kerned[u].char).length;
-  }
+  const wbrIndices = computeOpticalWbrIndices(wordSegs, kerned, splitGraphemes);
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction, tcy });
   return runs.map((r, idx) => {

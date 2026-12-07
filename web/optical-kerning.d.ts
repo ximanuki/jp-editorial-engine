@@ -1,6 +1,9 @@
 export type WritingDirection = "horizontal" | "vertical";
 export type SpacingTone = "tight" | "neutral" | "airy" | number;
 
+export type OpticalStrengthPreset = "book" | "editorial" | "display" | "poster";
+export type OpticalStrength = number | OpticalStrengthPreset;
+
 export interface OpticalKerningOptions {
   direction?: WritingDirection;
   fontSizePx?: number;
@@ -20,8 +23,10 @@ export interface OpticalKerningOptions {
   /** Wrap 1–2 digit numbers, 2-letter acronyms, `!?`, and `%` as `.ed-tcy` in vertical mode (default `true`). */
   tcy?: boolean;
   preferCanvas?: boolean;
-  /** 0..1 — share of the solved correction to apply (1 = full optical tsume). */
-  strength?: number;
+  /** 0..1 or preset (`"book" | "editorial" | "display" | "poster"`) — share of solved correction to apply. */
+  strength?: OpticalStrength;
+  /** Optional pre-solved kerning map (`text -> trackingEm[]`) emitted by `prekern_html.mjs --emit-map`. */
+  kerningMap?: Record<string, number[]>;
   /** Overrides for `OPTICAL_MODEL`. */
   model?: Partial<OpticalModel>;
   /** Host `font-variation-settings`; when omitted the measuring canvas uses `"opsz" <rendered px>`. */
@@ -123,6 +128,16 @@ export interface OpticalModel {
 }
 
 export declare const OPTICAL_MODEL: Readonly<OpticalModel>;
+export declare const VERTICAL_OPTICAL_MODEL: Readonly<{
+  maxTightenEm: number;
+  maxOpenEm: number;
+  minInkClearanceEm: number;
+  fullBodyStrength: number;
+  scriptSwitchEm: number;
+  verticalStrengthScale: number;
+}>;
+export declare const OPTICAL_STRENGTH_PRESETS: Readonly<Record<OpticalStrengthPreset, number>>;
+export declare function resolveOpticalStrength(value: unknown, fallback?: number): number;
 
 export interface PairGap {
   /** Mean distance between the two facing envelopes on the core rows (em). */
@@ -349,6 +364,12 @@ export declare function hasNativeLatinGposKern(fontFamily?: string, fontWeight?:
 
 /** Measure a line on the canvas (raw scanline profiles and form metrics of every unit). `null` without a DOM. */
 export declare function measureOpticalLineGeometry(
+  text: string,
+  options?: OpticalKerningOptions
+): OpticalLineGeometry | null;
+
+/** Measure a vertical (`vertical-rl`) line as transposed 2D column profiles solvable by `solveOpticalLine`. `null` without a DOM. */
+export declare function measureVerticalOpticalLineGeometry(
   text: string,
   options?: OpticalKerningOptions
 ): OpticalLineGeometry | null;

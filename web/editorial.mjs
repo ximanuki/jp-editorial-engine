@@ -31,6 +31,9 @@ export {
   splitGraphemes,
   tokenizeOpticalUnits,
   OPTICAL_MODEL,
+  VERTICAL_OPTICAL_MODEL,
+  OPTICAL_STRENGTH_PRESETS,
+  resolveOpticalStrength,
   isFontFeatureEnabled,
   buildSideEnvelope,
   measurePairGap,
@@ -40,6 +43,7 @@ export {
   buildOpticalSide,
   solveOpticalLine,
   measureOpticalLineGeometry,
+  measureVerticalOpticalLineGeometry,
   solveOpticalGaps,
   measureReferenceRhythm,
   measureEdgePause,
@@ -60,6 +64,7 @@ import {
   normalizeJapaneseKana,
   splitGraphemes,
 } from "./optical-kerning.mjs";
+import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 
 const _SEGMENTER =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
@@ -445,36 +450,20 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Wrap inline ALL CAPS (2+ uppercase letters, no lowercase) and mixed/lowercase Latin words + trailing version numbers
-// (`Next.js 15`, `GPT-4o`, `UTF-8`, `v2.0.0`, preserving internal `\u2060` Word Joiners intact!).
-const WAO_TOKEN_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
-const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
-
 export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal", tcy = true } = {}) {
   // Split out HTML entities (&amp;, &#123;, etc.) first so entity names are never wrapped!
   return htmlSafeSegment
     .split(/(&[A-Za-z0-9#]+;)/g)
     .map((chunk) => {
       if (chunk.startsWith("&") && chunk.endsWith(";")) return chunk;
-      return chunk.replace(WAO_TOKEN_RE, (m) => {
-        const clean = m.replace(/\u2060/g, "");
-        if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
-          return `<span class="ed-tcy">${m}</span>`;
-        }
-        if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
-          return m;
-        }
-        if (/[a-z]/.test(clean)) {
-          return `<span class="ed-latin">${m}</span>`;
-        }
-        if ((clean.match(/[A-Z]/g) || []).length >= 2) {
-          return `<span class="ed-caps">${m}</span>`;
-        }
-        if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
-          return `<span class="ed-latin">${m}</span>`;
-        }
-        return m;
-      });
+      return tokenizeWaoSegment(chunk, { direction, tcy })
+        .map((tok) => {
+          if (tok.type === "tcy") return `<span class="ed-tcy">${tok.value}</span>`;
+          if (tok.type === "latin") return `<span class="ed-latin">${tok.value}</span>`;
+          if (tok.type === "caps") return `<span class="ed-caps">${tok.value}</span>`;
+          return tok.value;
+        })
+        .join("");
     })
     .join("");
 }
@@ -518,20 +507,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
   });
 
   // Compute unit indices where `<wbr>` is permitted (aligned to optical units, never splitting Latin tokens!)
-  const wbrGraphemeOffsets = new Set();
-  let charAcc = 0;
-  for (let w = 0; w < wordSegs.length - 1; w++) {
-    charAcc += splitGraphemes(wordSegs[w]).length;
-    wbrGraphemeOffsets.add(charAcc);
-  }
-  const wbrIndices = new Set();
-  let unitGAcc = 0;
-  for (let u = 0; u < nodes.length; u++) {
-    if (u > 0 && wbrGraphemeOffsets.has(unitGAcc)) {
-      wbrIndices.add(u);
-    }
-    unitGAcc += splitGraphemes(nodes[u].char).length;
-  }
+  const wbrIndices = computeOpticalWbrIndices(wordSegs, nodes, splitGraphemes);
 
   const runs = groupOpticalRuns(nodes, wbrIndices, { direction, tcy });
   const pieces = runs.map((r) => {

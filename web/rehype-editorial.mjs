@@ -17,12 +17,11 @@ import {
   normalizeJapaneseKana,
   splitGraphemes,
 } from "./optical-kerning.mjs";
+import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 
-const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math"]);
+const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math", "rt", "rp"]);
 const TARGET_CONTAINERS = new Set(["p", "li", "td", "th", "blockquote", "dd", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const OPTICAL_HEADING_SIZES = { h1: 36, h2: 28, h3: 22 };
-const WAO_SPLIT_RE = /([!?！？]{2}|[%％]|[A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_\u2060']*)*|[0-9]+(?:\.[0-9]+)?)/g;
-const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
 function hasSkipClass(node) {
   const cls = node?.properties?.className;
@@ -59,27 +58,20 @@ function extractHastPlainText(node) {
 
 function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true } = {}) {
   if (!waoIsolate) return [{ type: "text", value: seg }];
-  const parts = seg.split(WAO_SPLIT_RE);
-  if (parts.length === 1) return [{ type: "text", value: seg }];
-  const nodes = [];
-  for (const p of parts) {
-    if (!p) continue;
-    const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
-      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: p }] });
-    } else if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
-      nodes.push({ type: "text", value: p });
-    } else if (/[a-z]/.test(clean)) {
-      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
-    } else if ((clean.match(/[A-Z]/g) || []).length >= 2) {
-      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: p }] });
-    } else if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
-      nodes.push({ type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: p }] });
-    } else {
-      nodes.push({ type: "text", value: p });
+  const tokens = tokenizeWaoSegment(seg, { direction, tcy });
+  if (tokens.length === 1 && tokens[0].type === "text") return [{ type: "text", value: seg }];
+  return tokens.map((tok) => {
+    if (tok.type === "tcy") {
+      return { type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: tok.value }] };
     }
-  }
-  return nodes;
+    if (tok.type === "latin") {
+      return { type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: tok.value }] };
+    }
+    if (tok.type === "caps") {
+      return { type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: tok.value }] };
+    }
+    return { type: "text", value: tok.value };
+  });
 }
 
 function buildOpticalFragmentHast(rawText, tag, options) {
@@ -104,20 +96,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     tcy,
   });
 
-  const wbrGraphemeOffsets = new Set();
-  let acc = 0;
-  for (let w = 0; w < wordSegs.length - 1; w++) {
-    acc += splitGraphemes(wordSegs[w]).length;
-    wbrGraphemeOffsets.add(acc);
-  }
-  const wbrIndices = new Set();
-  let uAcc = 0;
-  for (let u = 0; u < kerned.length; u++) {
-    if (u > 0 && wbrGraphemeOffsets.has(uAcc)) {
-      wbrIndices.add(u);
-    }
-    uAcc += splitGraphemes(kerned[u].char).length;
-  }
+  const wbrIndices = computeOpticalWbrIndices(wordSegs, kerned, splitGraphemes);
 
   const runs = groupOpticalRuns(kerned, wbrIndices, { direction, tcy });
   return runs.map((r) => {
