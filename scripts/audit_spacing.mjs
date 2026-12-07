@@ -16,38 +16,18 @@
  *
  * Usage:
  *   node scripts/audit_spacing.mjs page.html [--proof out.png] [--json]
- *   node scripts/audit_spacing.mjs --text "美しいTypographyとひらがなの呼吸" --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro" --proof proof.png
+ *   node scripts/audit_spacing.mjs --text "思考を止めない、新しいワークスペース。" --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro" --proof proof.png
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatOpticalHeadingHtml } from "../web/editorial.mjs";
+import { findChrome } from "./lib/cdp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.dirname(__dirname);
-
-function findChrome() {
-  if (process.env.CHROME_BIN && fs.existsSync(process.env.CHROME_BIN)) return process.env.CHROME_BIN;
-  for (const c of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge"]) {
-    try {
-      const p = execFileSync(process.platform === "win32" ? "where" : "which", [c], { stdio: ["ignore", "pipe", "ignore"] })
-        .toString()
-        .trim()
-        .split(/\r?\n/)[0];
-      if (p && fs.existsSync(p)) return p;
-    } catch {}
-  }
-  for (const p of [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  ]) {
-    if (fs.existsSync(p)) return p;
-  }
-  throw new Error("Chrome/Chromium not found. Set CHROME_BIN.");
-}
 
 function parseArgs(argv) {
   const opts = {
@@ -102,7 +82,7 @@ function escapeHtml(s) {
 }
 
 function buildSpecimenHtml(opts, webCss, optModUrl, waoModUrl) {
-  const sampleText = opts.text || "美しいTypographyとひらがなの呼吸";
+  const sampleText = opts.text || "思考を止めない、新しいワークスペース。";
   const hasCjk = /[\u3040-\u30ff\u4e00-\u9fff]/.test(sampleText);
   const afterInner = formatOpticalHeadingHtml(sampleText, {
     fontSizePx: opts.size,
@@ -861,7 +841,7 @@ body { margin:0; padding:34px 44px; width:1360px; background:#FFFFFF; color:#181
 async function main() {
   const opts = parseArgs(process.argv);
   if (!opts.target && !opts.text) {
-    opts.text = "美しいTypographyとひらがなの呼吸";
+    opts.text = "思考を止めない、新しいワークスペース。";
   }
 
   const chromeBin = findChrome();

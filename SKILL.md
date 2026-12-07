@@ -45,7 +45,7 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
    - Exposed as pure functions for testing and custom pipelines: `buildSideEnvelope`, `measurePairGap`, `measureEdgePause`, `solveOpticalGaps`, `measureReferenceRhythm`, `measureSameRowGap`, `measureInkClearance`, `measureEuclidStop`, `buildOpticalSide`, `solveOpticalLine`, `OPTICAL_MODEL`. `measureOpticalLineGeometry` (canvas) returns a line as plain numbers and typed arrays that `solveOpticalLine` solves anywhere, so a calibration tool can store a measured line and re-solve it in Node. The vertical solver (`solveVerticalCanvasOpticalKerning`) still uses the earlier per-glyph margin model.
 3. **Universal First-Principles Wao Auto-Calibration (`web/wao-calibrate.mjs`)**:
    - Build-time zero-CLS CLI (`node scripts/calibrate_fonts.mjs --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro"`) or `< 1ms` runtime `autoCalibrateWao({ jpFont, latinFont })`.
-   - Runtime calibration matches the Latin font to the Japanese face's OWN companion Latin (従属欧文: cap height, x-height, baseline) at the optical size the text is rendered (`fontSizePx`), so a face paired with its own Latin solves to exactly `scale 1 / shift 0`. ALL-CAPS tracking is the measured difference between the ideograph side gap and the capital side gap (`0 .. 0.055em`). Faces without a companion Latin fall back to the ideographic face-ratio formula (`reference: "face-ratio"`), which the build-time CLI also uses. The word-space adjustment only trims a space wider than `0.245em` (by at most `0.08em`); a compact space is never inflated (`wordSpaceAdjustEm <= 0`).
+   - Both runtime `autoCalibrateWao()` and build-time `scripts/calibrate_fonts.mjs` use `probeFontPairOnCanvas()` to match the Latin font to the Japanese face's OWN companion Latin (従属欧文: cap height, x-height, baseline) at the optical size the text is rendered (`fontSizePx` / `--size`), so a face paired with its own Latin solves to exactly `scale 1 / shift 0`. ALL-CAPS tracking is the measured difference between the ideograph side gap and the capital side gap (`0 .. 0.055em`). Faces without a companion Latin fall back to the ideographic face-ratio formula (`reference: "face-ratio"`). The word-space adjustment only trims a space wider than `0.245em` (by at most `0.08em`); a compact space is never inflated (`wordSpaceAdjustEm <= 0`).
 
 ---
 
@@ -66,21 +66,21 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
        <main className="ed-container">
          <EditorialClientHydrator jpFont="A P-OTF A1 Mincho StdN" latinFont="Adobe Garamond Pro" />
          <EditorialHeading as="h1" fontSizePx={38}>
-           美しいTypographyと和文組版の統合設計
+           生成AI時代のEditorial Designと品質基準
          </EditorialHeading>
          <EditorialText>
-           デジタル出版における組版品質と開発速度の持続可能性を両立するため、Next.js 15やAstroなどの現代的なWeb環境においても印刷物と変わらない端正な読書体験を実現します。
+           プロダクトの信頼性は、機能の多さだけでなく画面上のテキストがストレスなく読めるかどうかで左右されます。Next.js 15やAstroなどの現代的なWeb環境でも、複合語を守りながら端正な箱組みを維持します。
          </EditorialText>
          <EditorialHeading as="h2" vertical>
-           12月4日開催・第38回AI会議
+           二〇二六年12月・編集とUIをめぐる対話
          </EditorialHeading>
        </main>
      );
    }
    ```
 3. **Runtime `<canvas>` vs. Build-Time `prekern_html.mjs` Selection**:
-   - Body prose (`.ed-prose` / `<EditorialText>`) executes **0 `<canvas>` calls**. `<canvas>` HTLS runs only on `.ed-optical` headings (`h1`–`h3`) with `_GLYPH_CACHE` memoization (`~2–6 ms` once after `document.fonts.ready`).
-   - Use `<EditorialClientHydrator />` (alias: `<EditorialOpticalHydrator />`) for dynamic SSR/CMS pages (`<= 25` headings/page); use `node scripts/prekern_html.mjs dist/**/*.html` + `node scripts/calibrate_fonts.mjs` for SSG, `30+` heading long-form docs, or 0 KB client JS / zero-CLS deployments; pass `fitProse={false}` if ResizeObserver checks should be skipped on massive single-page docs.
+   - Body prose (`.ed-prose` / `<EditorialText>`) executes **0 `<canvas>` calls**. `<canvas>` HTLS runs only on `.ed-optical` headings (`h1`–`h3`) with padded-bbox readback and `_GLYPH_CACHE` memoization (`~7–17 ms` cold per heading after `document.fonts.ready`, `~0.2 ms` warm).
+   - `<EditorialClientHydrator />` (alias: `<EditorialOpticalHydrator />`) tracks SPA route transitions and dynamic DOM additions via `MutationObserver` (`observeMutations={true}` by default). Use `node scripts/prekern_html.mjs dist/**/*.html` (single-Chrome batch; supports `--emit-map kerning-map.json` for Hydration-safe SSR) + `node scripts/calibrate_fonts.mjs --size <px>` for SSG, `30+` heading long-form docs, or 0 KB client JS deployments; pass `fitProse={false}` if ResizeObserver checks should be skipped on massive single-page docs.
 4. **Static HTML Pre-Kerning & Multi-Viewport / 9-Invariant Optical Auditing**:
    ```bash
    # Optional build-time pre-kerning for static HTML (bakes <canvas> HTLS & Wao vars into static HTML)

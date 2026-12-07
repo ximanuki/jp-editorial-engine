@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run unit & invariant tests
+        run: npm test
+      - name: Build static live demo
+        run: node demo/build.mjs
+      - name: Verify npm package manifest
+        run: npm pack --dry-run
+      - name: Check TypeScript declarations (.d.ts)
+        run: |
+          npm install --no-save typescript @types/react
+          npx tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --skipLibCheck web/*.d.ts

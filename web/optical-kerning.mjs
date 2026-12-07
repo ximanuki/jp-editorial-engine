@@ -1445,6 +1445,7 @@ function measureVerticalDomAdvanceEm(unit, fontFamily, fontWeight, featureSettin
   if (!_V_PROBE_EL || !_V_PROBE_EL.isConnected) {
     _V_PROBE_EL = document.createElement("div");
     _V_PROBE_EL.setAttribute("aria-hidden", "true");
+    _V_PROBE_EL.setAttribute("data-ed-probe", "1");
     _V_PROBE_EL.style.cssText =
       "position:fixed;left:-9999px;top:-9999px;writing-mode:vertical-rl;text-orientation:mixed;font-size:100px;line-height:1;white-space:nowrap;visibility:hidden;pointer-events:none;";
     (document.body || document.documentElement).appendChild(_V_PROBE_EL);

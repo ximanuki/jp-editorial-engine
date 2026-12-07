@@ -234,10 +234,21 @@ pre code {
     padding: 0;
     margin: -1px;
     overflow: hidden;
+    clip: rect(0, 0, 0, 0);
     clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
     user-select: none;
+    -webkit-user-select: none;
+}
+
+.ed-optical {
+    letter-spacing: 0em;
+    text-autospace: no-autospace;
+}
+
+.ed-optical [data-ed-u]:not(.ed-latin):not(.ed-caps):not(.ed-caps-phrase):not(.ed-caps-optical):not(.ed-tcy) {
+    font-kerning: none;
 }
 
 .ed-latin,
@@ -251,6 +262,20 @@ pre code {
     font-optical-sizing: auto;
     font-variant-ligatures: common-ligatures contextual;
     font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.ed-optical .ed-latin,
+.ed-optical .ed-latin-ch {
+    font-variant-numeric: proportional-nums;
+}
+
+.ed-latin,
+.ed-latin-ch,
+.ed-latin-pure,
+.ed-caps,
+.ed-caps-phrase,
+.ed-caps-optical {
+    line-height: 0;
 }
 
 .ed-latin-pure {
@@ -284,7 +309,7 @@ h3 .ed-caps,
 h1 .ed-caps-phrase,
 h2 .ed-caps-phrase,
 h3 .ed-caps-phrase {
-    font-family: "Adobe Garamond Pro", "Georgia", "A P-OTF A1 Mincho StdN", serif;
+    font-family: var(--ed-font-latin-display, "Adobe Garamond Pro", "Georgia", "A P-OTF A1 Mincho StdN", serif);
 }
 
 .ed-caps {
@@ -350,7 +375,10 @@ h3 .ed-caps-phrase {
     text-combine-upright: all;
     -webkit-text-combine: horizontal;
     letter-spacing: 0em !important;
+    text-indent: 0;
+    vertical-align: baseline;
     margin-inline-end: var(--ed-wao-right, 0em);
+    font-feature-settings: "tnum" 1, "hwid" 0;
 }
 
 /* 7. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)

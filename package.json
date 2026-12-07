@@ -58,6 +58,7 @@
     "README.md",
     "LICENSE",
     "web/",
+    "scripts/lib/",
     "scripts/audit_spacing.mjs",
     "scripts/audit_web.mjs",
     "scripts/calibrate_fonts.mjs",

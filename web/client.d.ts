@@ -8,6 +8,7 @@ export declare function autoCalibrateWao(options?: {
   jpFont?: string;
   latinFont?: string;
   fontWeight?: number;
+  fontSizePx?: number;
 }): Promise<WaoHarmonyResult | null>;
 
 export interface EditorialClientOptions {
@@ -15,7 +16,12 @@ export interface EditorialClientOptions {
   jpFont?: string;
   latinFont?: string;
   fontWeight?: number;
+  /** Rendered px size used to match variable-font `opsz` during WAO calibration. */
+  fontSizePx?: number;
+  /** Enable responsive Hakogumi micro-fitting (`ResizeObserver`, default: `true`). */
   fitProse?: boolean;
+  /** Watch SPA route transitions and dynamically added `.ed-optical` / `.ed-prose` nodes (default: `true`). */
+  observeMutations?: boolean;
 }
 
 export declare function useEditorialClient(options?: EditorialClientOptions): void;

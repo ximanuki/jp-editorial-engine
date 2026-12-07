@@ -19,40 +19,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
-
-function findChromeBinary() {
-  if (process.env.CHROME_BIN && fs.existsSync(process.env.CHROME_BIN)) {
-    return process.env.CHROME_BIN;
-  }
-  const cmds = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge"];
-  for (const cmd of cmds) {
-    try {
-      const out = execFileSync(process.platform === "win32" ? "where" : "which", [cmd], {
-        stdio: ["ignore", "pipe", "ignore"],
-      })
-        .toString()
-        .trim()
-        .split(/\r?\n/)[0];
-      if (out && fs.existsSync(out)) return out;
-    } catch {
-      // ignore
-    }
-  }
-  const paths = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-  ];
-  for (const p of paths) {
-    if (fs.existsSync(p)) return p;
-  }
-  throw new Error("Chrome/Chromium binary not found. Set CHROME_BIN=/path/to/chrome.");
-}
+import { findChrome as findChromeBinary } from "./lib/cdp.mjs";
 
 function cleanVisible(s) {
   return s.replace(/[\s\u200b\u2060]+/g, "");
