@@ -55,7 +55,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     labelJa: "プロダクトLP",
     summary: "Tight, high-impact hero headlines paired with balanced, justified marketing copy.",
     media: ["product landing page", "startup homepage", "campaign hero", "launch site"],
-    keywords: ["lp", "landing", "startup", "product", "hero", "marketing", "campaign", "ランディング", "プロダクト", "スタートアップ", "採用"],
+    keywords: ["lp", "landing", "landing page", "startup", "product", "hero", "marketing", "campaign", "ランディングページ", "ランディング", "プロダクト", "スタートアップ", "採用"],
     tone: "neutral",
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: -0.01, lineHeight: 1.16 },
@@ -91,7 +91,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     labelJa: "書籍・エッセイ",
     summary: "Gentle equalization with generous breathing room for long-form reading, novels, and vertical-rl spreads.",
     media: ["book", "novel", "long-form essay", "literary journal", "bunkobon", "vertical-rl"],
-    keywords: ["book", "novel", "essay", "literary", "reading", "bunko", "vertical", "書籍", "小説", "文庫", "エッセイ", "文芸", "長文", "縦書き", "縦組み"],
+    keywords: ["book", "novel", "essay", "literary", "reading", "bunko", "vertical", "書籍", "小説", "文庫", "エッセイ", "文芸", "長文", "縦書き", "縦組み", "ゆったり"],
     tone: "airy",
     writingMode: "either",
     heading: { strength: 0.55, trackingEm: 0.035, lineHeight: 1.42 },
@@ -109,7 +109,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     labelJa: "雑誌・カルチャー",
     summary: "Poised, airy editorial tension suited for interviews, features, and multi-column spreads.",
     media: ["magazine", "interview", "culture feature", "lookbook", "multi-column spread"],
-    keywords: ["magazine", "interview", "culture", "feature", "fashion", "lifestyle", "ec", "雑誌", "インタビュー", "カルチャー", "特集", "ライフスタイル", "暮らし"],
+    keywords: ["magazine", "interview", "culture", "feature", "fashion", "lifestyle", "lookbook", "雑誌", "ファッション誌", "ファッション", "インタビュー", "カルチャー", "特集", "ライフスタイル", "暮らし", "カフェ"],
     tone: "airy",
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.045, lineHeight: 1.24 },
@@ -127,7 +127,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     labelJa: "美術館・旅館",
     summary: "Wide, serene aki-gumi (+0.14em) where pairwise unevenness is eliminated first so every gap breathes equally.",
     media: ["museum", "gallery", "ryokan", "hotel", "architecture", "luxury brand", "craft"],
-    keywords: ["luxury", "brand", "museum", "gallery", "hotel", "ryokan", "architecture", "craft", "tea", "wine", "spa", "美術館", "ギャラリー", "旅館", "ホテル", "建築", "高級", "ハイブランド", "和風", "伝統", "工芸", "静か", "ゆとり"],
+    keywords: ["luxury", "museum", "gallery", "hotel", "ryokan", "architecture", "craft", "tea", "wine", "spa", "美術館", "企画展", "ギャラリー", "旅館", "ホテル", "建築", "高級", "ハイブランド", "和風", "伝統", "工芸", "静謐", "静か", "ゆとり"],
     tone: "spacious",
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.14, lineHeight: 1.45 },
@@ -288,21 +288,52 @@ export function recommendMediumPreset(query = "") {
       reason: `Exact preset match: ${direct.id} (${direct.label}).`,
     };
   }
+  // Higher specificity breaks ties in favor of expressive/dedicated media over generic fallbacks.
+  const TIE_PRIORITY = {
+    luxury: 9,
+    poster: 8,
+    slide: 7,
+    magazine: 6,
+    book: 5,
+    docs: 4,
+    lp: 3,
+    ui: 2,
+    editorial: 1,
+  };
   let best = MEDIUM_PRESETS.editorial;
   let bestScore = 0;
+  let bestMatchLen = 0;
   let bestMatches = [];
   for (const preset of listMediumPresets()) {
     const matches = [];
     let score = 0;
-    for (const kw of preset.keywords) {
-      if (q.includes(kw.toLowerCase())) {
+    let matchLen = 0;
+    const sortedKeywords = [...preset.keywords].sort((a, b) => b.length - a.length);
+    for (const kw of sortedKeywords) {
+      const low = kw.toLowerCase();
+      // Skip shorter keyword already contained in a longer matched keyword for this preset to avoid double-counting.
+      const matched = /^[a-z0-9 ]+$/.test(low)
+        ? (low.length <= 2
+            ? new RegExp(`(?:^|[^a-z0-9])${low}(?:$|[^a-z0-9])`).test(q)
+            : q.includes(low))
+        : q.includes(low);
+      if (matched && !matches.some((m) => m.toLowerCase().includes(low))) {
         matches.push(kw);
-        score += kw.length >= 4 || /[^\x00-\x7F]/.test(kw) ? 3 : 2;
+        const weight = low.length >= 6 ? 4 : low.length >= 4 || /[^\x00-\x7F]/.test(low) ? 3 : 2;
+        score += weight;
+        matchLen += low.length;
       }
     }
-    if (score > bestScore) {
+    const isBetter =
+      score > bestScore ||
+      (score === bestScore && score > 0 && (
+        matchLen > bestMatchLen ||
+        (matchLen === bestMatchLen && (TIE_PRIORITY[preset.id] || 0) > (TIE_PRIORITY[best.id] || 0))
+      ));
+    if (isBetter) {
       best = preset;
       bestScore = score;
+      bestMatchLen = matchLen;
       bestMatches = matches;
     }
   }

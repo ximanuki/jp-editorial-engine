@@ -9,6 +9,7 @@ the 5-point PyMuPDF coordinate audit.
 
 Usage:
   python3 scripts/build_pdf.py report.md -o report.pdf --audit
+  python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --tracking 0.14em --audit
 """
 import os
 import sys
@@ -41,6 +42,14 @@ def main():
         default=os.path.join(REPO_ROOT, "assets", "editorial-hakogumi.css"),
         help="Stylesheet path (default: assets/editorial-hakogumi.css)",
     )
+    ap.add_argument(
+        "--preset",
+        choices=("ui", "lp", "editorial", "book", "magazine", "luxury", "poster", "docs", "slide"),
+        default="",
+        help="Optional agent medium preset applied to <body> and forwarded to prekern_html.mjs",
+    )
+    ap.add_argument("--strength", default="", help="Optional heading optical strength (0..1 or preset name)")
+    ap.add_argument("--tracking", default="", help="Optional orthogonal heading tracking (e.g. 0.14em or spacious)")
     ap.add_argument("--protect", nargs="*", default=[], help="Additional indivisible proper nouns")
     ap.add_argument("--audit", action="store_true", help="Run 5-point coordinate audit after building PDF")
     ap.add_argument("--expected-pages", type=int, default=0, help="Expected page count for --audit")
@@ -72,9 +81,10 @@ def main():
     body_html = segment_html_for_typesetting(body_html, extra_protected=args.protect)
     body_html = apply_heading_budoux(body_html)
 
+    body_attr = f' data-ed-preset="{args.preset}"' if args.preset else ""
     full_html = (
         f'<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n'
-        f"<style>\n{css_text}\n</style>\n</head>\n<body>\n{body_html}\n</body>\n</html>\n"
+        f"<style>\n{css_text}\n</style>\n</head>\n<body{body_attr}>\n{body_html}\n</body>\n</html>\n"
     )
 
     with open(out_html, "w", encoding="utf-8") as f:
@@ -84,7 +94,14 @@ def main():
         node_bin = shutil.which("node")
         prekern_script = os.path.join(SCRIPT_DIR, "prekern_html.mjs")
         if node_bin and os.path.exists(prekern_script):
-            subprocess.run([node_bin, prekern_script, out_html, "-o", out_html], check=True)
+            cmd = [node_bin, prekern_script, out_html, "-o", out_html]
+            if args.preset:
+                cmd.extend(["--preset", args.preset])
+            if args.strength:
+                cmd.extend(["--strength", args.strength])
+            if args.tracking:
+                cmd.extend(["--tracking", args.tracking])
+            subprocess.run(cmd, check=True)
         render_html_to_pdf(out_html, out_pdf)
         print(f"Built PDF: {out_pdf}")
     finally:

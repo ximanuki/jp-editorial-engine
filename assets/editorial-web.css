@@ -467,13 +467,16 @@ u .ed-latin,
   font-feature-settings: "tnum" 1, "hwid" 0;
 }
 
-/* Trailing optical unit carries zero extra tracking so centered/right-aligned headings stay optically balanced */
+/* Trailing optical unit carries zero extra tracking so centered/right-aligned headings stay optically balanced
+   (`[data-ed-end]` is set by `hydrateOpticalElements` to cover arbitrarily deep inline nesting too). */
 .ed-optical [aria-hidden="true"] > [data-ed-u]:last-child,
-.ed-optical [aria-hidden="true"] > :last-child > [data-ed-u]:last-child {
+.ed-optical [aria-hidden="true"] > :last-child > [data-ed-u]:last-child,
+.ed-optical [data-ed-u][data-ed-end="1"] {
   margin-inline-end: 0em;
 }
 .ed-optical [aria-hidden="true"] > .ed-caps:last-child,
-.ed-optical [aria-hidden="true"] > :last-child > .ed-caps:last-child {
+.ed-optical [aria-hidden="true"] > :last-child > .ed-caps:last-child,
+.ed-optical .ed-caps[data-ed-end="1"] {
   margin-inline-end: calc(-1 * (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra, 0em)));
 }
 

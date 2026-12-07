@@ -51,9 +51,9 @@ import { recommendMediumPreset, formatPresetCss } from "jp-editorial-engine/pres
 const { preset } = recommendMediumPreset("京都の老舗旅館のティザーLP"); // -> luxury (strength 0.9, tracking 0.14em)
 const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-heading-tracking: 0.14em; ... }
 ```
-- **Precedence rule (no double-counting)**: setting `--ed-tracking` (or `tracking={0.16}` prop) **overrides** the preset's tier tracking (`--ed-heading-tracking` / `--ed-prose-tracking`); leaving it unset inherits the preset's tier tracking cleanly.
+- **Precedence rule (no double-counting)**: setting `--ed-tracking` (or `tracking={0.16}` prop) **overrides** the preset's tier tracking (`--ed-heading-tracking` / `--ed-prose-tracking`); leaving it unset inherits the preset's tier tracking cleanly. **Do NOT combine `preset` with a wide `tone` (e.g. `preset="luxury" tone="spacious"`)** — `tone` adds on top of the preset (`+0.14em + 0.12em = +0.26em`). When using a `preset`, leave `tone` omitted (`neutral`) and adjust spacing with `tracking` instead.
 - **Responsive air with zero re-solve**: `@media (max-width: 640px) { .hero-title { --ed-tracking: 0.06em; } }`.
-- **Static build/PDF CLI**: `node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em`.
+- **Static build/PDF CLI**: `node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em` / `python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --audit`.
 
 ---
 
@@ -131,6 +131,7 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
 1. **One-Command Build + Pre-Kerning + 5-Point Coordinate Audit**:
    ```bash
    python3 scripts/build_pdf.py report.md -o report.pdf --audit
+   python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --tracking 0.14em --audit
    ```
    `build_pdf.py` automatically runs Pandoc (`--wrap=none`), applies optical heading markup, Morphological `Janome` `<wbr>` + `\u2060` + `.nowrap` protection, pre-solves exact `<canvas>` HTLS kerning via `prekern_html.mjs`, renders via Headless Chromium with `assets/editorial-hakogumi.css`, and verifies **`0 issues`** via `audit_typesetting.py`.
 2. **Visual Inspection Gate**: Always rasterize and visually inspect rendered PDF pages (`150–220 DPI`) alongside `exit 0` coordinate verification.

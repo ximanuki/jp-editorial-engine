@@ -332,6 +332,45 @@ const BROWSER_AUDIT_SOURCE = `
     const fw = parseInt(cs.fontWeight, 10) || 600;
     const isDark = isDarkGlobal || el.classList.contains("ed-on-dark") || Boolean(el.closest(".dark, [data-theme='dark']"));
     const ctxDark = isDark ? 0.018 : 0;
+    // Detect intentional uniform tracking (orthogonal --ed-tracking / [data-ed-preset] via margin-inline-end,
+    // or [data-ed-tone] / explicit container letter-spacing) so wide aki-gumi is not misflagged as GAP_HOLE.
+    const TONE_MAP = { tight: -0.015, neutral: 0, airy: 0.028, relaxed: 0.065, spacious: 0.12, monumental: 0.2 };
+    const toneEl = el.closest("[data-ed-tone]");
+    let ctxTone = 0;
+    if (toneEl) {
+      const tv = (toneEl.getAttribute("data-ed-tone") || "").trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(TONE_MAP, tv)) ctxTone = TONE_MAP[tv];
+      else {
+        const pn = parseFloat(tv.replace(/em$/, ""));
+        if (Number.isFinite(pn)) ctxTone = pn;
+      }
+    }
+    let ctxTrack = 0;
+    const allUnits = el.querySelectorAll(".ed-optical [data-ed-u]");
+    let sampleCjkUnit = el.querySelector('.ed-optical [data-ed-u]:not(.ed-latin):not(.ed-caps):not(.ed-caps-phrase):not(.ed-caps-optical):not(.ed-tcy):not([data-ed-end="1"]):not(:last-child)');
+    if (!sampleCjkUnit && allUnits.length > 1) {
+      for (let ui = 0; ui < allUnits.length - 1; ui++) {
+        const u = allUnits[ui];
+        if (!u.matches('.ed-latin, .ed-caps, .ed-caps-phrase, .ed-caps-optical, .ed-tcy, [data-ed-end="1"]')) {
+          sampleCjkUnit = u;
+          break;
+        }
+      }
+    }
+    if (sampleCjkUnit) {
+      const mEnd = parseFloat(getComputedStyle(sampleCjkUnit).marginInlineEnd) || 0;
+      ctxTrack = mEnd / baseFs;
+    } else if (el.querySelector(".ed-optical")) {
+      const rawTrack = (cs.getPropertyValue("--ed-tracking") || "").trim() || (cs.getPropertyValue("--ed-heading-tracking") || "").trim();
+      const parsedTrack = parseFloat(rawTrack);
+      if (Number.isFinite(parsedTrack)) ctxTrack = parsedTrack;
+    } else {
+      const hostLs = cs.letterSpacing === "normal" ? 0 : (parseFloat(cs.letterSpacing) || 0) / baseFs;
+      if (hostLs > 0.03) ctxTrack = hostLs;
+    }
+    const capsRatioRaw = parseFloat(cs.getPropertyValue("--ed-caps-tracking-ratio"));
+    const capsRatio = Number.isFinite(capsRatioRaw) ? capsRatioRaw : 0.45;
+    const ctxAir = ctxDark + Math.max(0, ctxTone) + Math.max(0, ctxTrack);
 
     // Collect rendered grapheme boxes excluding .ed-sr-only
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -517,7 +556,8 @@ const BROWSER_AUDIT_SOURCE = `
         const zCapTop = refH.yMin + 2;
         const zCapBot = refH.yMax - 2;
         const refNCh = pairwiseHtlsChannelEm(refN, refN, zLatTop, zLatBot, 0.15, refN.adv);
-        const refHCh = pairwiseHtlsChannelEm(refH, refH, zCapTop, zCapBot, 0.15, refH.adv + (isAllCaps && (!lineHasAnyLower || hasCjk) ? 0.045 : 0));
+        const capsExtra = Math.max(0, ctxTrack) * capsRatio;
+        const refHCh = pairwiseHtlsChannelEm(refH, refH, zCapTop, zCapBot, 0.15, refH.adv + (isAllCaps && (!lineHasAnyLower || hasCjk) ? 0.045 + capsExtra : 0));
         for (let u = 0; u < latUnits.length - 1; u++) {
           const a = latUnits[u], b = latUnits[u + 1];
           if (a.ch === "." || b.ch === "." || a.ch === "-" || b.ch === "-") continue;
@@ -582,14 +622,14 @@ const BROWSER_AUDIT_SOURCE = `
       const interlock = Math.max(0, minCl - bGap);
       const w = dA.m.effTrail + dB.m.effLead + extraShiftEm - interlock * 0.35;
 
-      let tgt = refCh + ctxDark;
+      let tgt = refCh + ctxAir;
       if (a.ch === "・" || b.ch === "・") {
-        tgt = refCh * 1.82 + ctxDark;
+        tgt = refCh * 1.82 + ctxAir;
       } else if (a.kind === "small_kana" || b.kind === "small_kana" || a.kind === "chouon" || b.kind === "chouon") {
-        tgt = refCh * 1.24 + ctxDark;
+        tgt = refCh * 1.24 + ctxAir;
       } else if (a.kind !== "kanji" || b.kind !== "kanji") {
         const meanCnt = 0.5 * (dA.raw.internalCounter + dB.raw.internalCounter);
-        tgt = Math.max(refCh * 1.46, Math.min(refCh * 1.68, meanCnt * 0.94)) + ctxDark;
+        tgt = Math.max(refCh * 1.46, Math.min(refCh * 1.68, meanCnt * 0.94)) + ctxAir;
       }
 
       // Check COUNTER_FUSION (stroke collision, Gestalt counter inversion, or narrow-kana-to-wide-kanji wall crush, scaled to refCh)

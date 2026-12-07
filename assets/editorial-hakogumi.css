@@ -292,9 +292,10 @@ pre code {
 
 .ed-caps-phrase {
     font-size: 1em;
-    letter-spacing: 0.045em !important;
-    word-spacing: 0.09em !important;
-    margin-inline-end: var(--ed-wao-right, 0em);
+    --ed-caps-extra: calc(max(0em, var(--ed-opt-track, 0em)) * var(--ed-caps-tracking-ratio, 0.45));
+    letter-spacing: calc(0.045em + var(--ed-caps-extra)) !important;
+    word-spacing: calc(0.09em + max(0em, var(--ed-opt-track, 0em)) * 0.9) !important;
+    margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
     font-kerning: normal;
     font-optical-sizing: auto;
     font-feature-settings: "kern" 1, "cpsp" 1;
@@ -315,8 +316,9 @@ h3 .ed-caps-phrase {
 .ed-caps {
     font-size: calc(1em * var(--ed-caps-scale, 0.96));
     vertical-align: var(--ed-latin-shift, 0em);
-    letter-spacing: var(--ed-caps-tracking, 0.045em) !important;
-    margin-inline-end: calc(var(--ed-wao-right, 0em) - var(--ed-caps-tracking, 0.045em));
+    --ed-caps-extra: calc(max(0em, var(--ed-opt-track, 0em)) * var(--ed-caps-tracking-ratio, 0.45));
+    letter-spacing: calc(var(--ed-caps-tracking, 0.045em) + var(--ed-caps-extra)) !important;
+    margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-caps-extra)));
     font-kerning: normal;
     font-optical-sizing: auto;
     font-feature-settings: "kern" 1, "cpsp" 1;
@@ -326,7 +328,7 @@ h3 .ed-caps-phrase {
     font-size: calc(1em * var(--ed-caps-scale, 0.96));
     vertical-align: var(--ed-latin-shift, 0em);
     letter-spacing: 0em;
-    margin-inline-end: var(--ed-wao-right, 0em);
+    margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
     font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
@@ -393,18 +395,37 @@ h3 .ed-caps-phrase {
     margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
 }
 .ed-optical [aria-hidden="true"] > [data-ed-u]:last-child,
-.ed-optical [aria-hidden="true"] > :last-child > [data-ed-u]:last-child {
+.ed-optical [aria-hidden="true"] > :last-child > [data-ed-u]:last-child,
+.ed-optical [data-ed-u][data-ed-end="1"] {
     margin-inline-end: 0em;
 }
-[data-ed-preset="ui"] { --ed-heading-tracking: 0em; --ed-prose-tracking: 0.005em; }
-[data-ed-preset="lp"] { --ed-heading-tracking: -0.01em; --ed-prose-tracking: 0.015em; }
-[data-ed-preset="editorial"] { --ed-heading-tracking: 0.01em; --ed-prose-tracking: 0.018em; }
-[data-ed-preset="book"] { --ed-heading-tracking: 0.035em; --ed-prose-tracking: 0.028em; }
-[data-ed-preset="magazine"] { --ed-heading-tracking: 0.045em; --ed-prose-tracking: 0.02em; }
-[data-ed-preset="luxury"] { --ed-heading-tracking: 0.14em; --ed-prose-tracking: 0.045em; }
-[data-ed-preset="poster"] { --ed-heading-tracking: 0.18em; --ed-prose-tracking: 0.03em; }
-[data-ed-preset="docs"] { --ed-heading-tracking: 0.005em; --ed-prose-tracking: 0.012em; }
-[data-ed-preset="slide"] { --ed-heading-tracking: 0.02em; --ed-prose-tracking: 0.015em; }
+.ed-optical [aria-hidden="true"] > .ed-caps:last-child,
+.ed-optical [aria-hidden="true"] > :last-child > .ed-caps:last-child,
+.ed-optical .ed-caps[data-ed-end="1"] {
+    margin-inline-end: calc(-1 * (var(--ed-caps-tracking, 0.045em) + var(--ed-caps-extra, 0em)));
+}
+[data-ed-tone="tight"] { --ed-tone-offset: -0.015em; }
+[data-ed-tone="neutral"] { --ed-tone-offset: 0em; }
+[data-ed-tone="airy"] { --ed-tone-offset: 0.028em; }
+[data-ed-tone="relaxed"] { --ed-tone-offset: 0.065em; }
+[data-ed-tone="spacious"] { --ed-tone-offset: 0.12em; }
+[data-ed-tone="monumental"] { --ed-tone-offset: 0.2em; }
+[data-ed-preset="ui"] { --ed-heading-tracking: 0em; --ed-prose-tracking: 0.005em; --ed-caps-tracking-ratio: 0.35; }
+[data-ed-preset="lp"] { --ed-heading-tracking: -0.01em; --ed-prose-tracking: 0.015em; --ed-caps-tracking-ratio: 0.4; }
+[data-ed-preset="editorial"] { --ed-heading-tracking: 0.01em; --ed-prose-tracking: 0.018em; --ed-caps-tracking-ratio: 0.45; }
+[data-ed-preset="book"] { --ed-heading-tracking: 0.035em; --ed-prose-tracking: 0.028em; --ed-caps-tracking-ratio: 0.45; }
+[data-ed-preset="magazine"] { --ed-heading-tracking: 0.045em; --ed-prose-tracking: 0.02em; --ed-caps-tracking-ratio: 0.45; }
+[data-ed-preset="luxury"] { --ed-heading-tracking: 0.14em; --ed-prose-tracking: 0.045em; --ed-caps-tracking-ratio: 0.55; }
+[data-ed-preset="poster"] { --ed-heading-tracking: 0.18em; --ed-prose-tracking: 0.03em; --ed-caps-tracking-ratio: 0.6; }
+[data-ed-preset="docs"] { --ed-heading-tracking: 0.005em; --ed-prose-tracking: 0.012em; --ed-caps-tracking-ratio: 0.35; }
+[data-ed-preset="slide"] { --ed-heading-tracking: 0.02em; --ed-prose-tracking: 0.015em; --ed-caps-tracking-ratio: 0.45; }
+[data-ed-preset="ui"] p,
+[data-ed-preset="poster"] p,
+[data-ed-preset="slide"] p { text-align: left; }
+[data-ed-preset="book"] p,
+[data-ed-preset="magazine"] p,
+[data-ed-preset="luxury"] p { hanging-punctuation: allow-end; }
+[data-ed-preset] p { letter-spacing: calc(var(--ed-prose-tracking, 0.010em) + var(--ed-tone-offset, 0em)); }
 
 /* 7. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)
       Imperceptible DTP range (-28/1000 em to +44/1000 em) */

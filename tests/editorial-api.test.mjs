@@ -286,11 +286,23 @@ test("resolveSpacingTone and medium presets support wide aki-gumi and agent rout
   const list = presetsMod.listMediumPresets();
   assert.equal(list.length, 9);
   assert.equal(presetsMod.recommendMediumPreset("京都の老舗旅館のLP").preset.id, "luxury");
+  assert.equal(presetsMod.recommendMediumPreset("京都の老舗旅館のティザーLP").preset.id, "luxury");
+  assert.equal(presetsMod.recommendMediumPreset("美術館の企画展LP").preset.id, "luxury");
+  assert.equal(presetsMod.recommendMediumPreset("B2B SaaSのランディングページ").preset.id, "lp");
+  assert.equal(presetsMod.recommendMediumPreset("B2B SaaS landing page").preset.id, "lp");
+  assert.equal(presetsMod.recommendMediumPreset("ファッション誌のインタビュー記事").preset.id, "magazine");
   assert.equal(presetsMod.recommendMediumPreset("SaaS admin dashboard").preset.id, "ui");
   assert.equal(presetsMod.recommendMediumPreset("A4 whitepaper PDF").preset.id, "docs");
   assert.equal(presetsMod.recommendMediumPreset("文庫本・縦書きエッセイ").preset.id, "book");
   assert.equal(presetsMod.recommendMediumPreset("映画のタイトルポスター").preset.id, "poster");
   assert.equal(presetsMod.recommendMediumPreset("X visual card pitch deck").preset.id, "slide");
+  // Short ASCII tokens (<=2 chars like "lp", "ui") must respect word boundaries
+  assert.equal(presetsMod.recommendMediumPreset("help center").preset.id, "editorial");
+  assert.equal(presetsMod.recommendMediumPreset("developer guide").preset.id, "editorial");
+  assert.equal(presetsMod.recommendMediumPreset("architecture").preset.id, "luxury");
+  // Longer matched keyword must not double-count its shorter substring within the same preset
+  const lpLanding = presetsMod.recommendMediumPreset("B2B SaaS landing page");
+  assert.deepEqual(lpLanding.matchedKeywords, ["landing page"]);
 
   const resolved = presetsMod.resolveMediumPreset("luxury", { tracking: 0.22 });
   assert.equal(resolved.presetId, "luxury");
@@ -337,12 +349,20 @@ test("preset, orthogonal tracking, and numeric tone emit consistent attributes i
   assert.ok(String(p.properties.style).includes("--ed-tracking:0.14em"));
 });
 
-test("editorial-web.css keeps all 9 medium presets in sync with web/core/presets.mjs", async () => {
+test("editorial-web.css and editorial-hakogumi.css keep all 9 medium presets, tones, and trailing resets in sync", async () => {
   const fs = await import("node:fs");
-  const css = fs.readFileSync(new URL("../assets/editorial-web.css", import.meta.url), "utf8");
-  for (const p of editorial.listMediumPresets()) {
-    assert.ok(css.includes(`[data-ed-preset="${p.id}"]`), `missing CSS selector for preset ${p.id}`);
-    assert.ok(css.includes(`--ed-heading-tracking: ${editorial.formatEmValue(p.heading.trackingEm)};`), `heading tracking drift for ${p.id}`);
-    assert.ok(css.includes(`--ed-prose-tracking: ${editorial.formatEmValue(p.prose.trackingEm)};`), `prose tracking drift for ${p.id}`);
+  for (const rel of ["../assets/editorial-web.css", "../assets/editorial-hakogumi.css"]) {
+    const css = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    for (const p of editorial.listMediumPresets()) {
+      assert.ok(css.includes(`[data-ed-preset="${p.id}"]`), `${rel}: missing CSS selector for preset ${p.id}`);
+      assert.ok(css.includes(`--ed-heading-tracking: ${editorial.formatEmValue(p.heading.trackingEm)};`), `${rel}: heading tracking drift for ${p.id}`);
+      assert.ok(css.includes(`--ed-prose-tracking: ${editorial.formatEmValue(p.prose.trackingEm)};`), `${rel}: prose tracking drift for ${p.id}`);
+      assert.ok(css.includes(`--ed-caps-tracking-ratio: ${p.caps.trackingRatio};`), `${rel}: caps tracking ratio drift for ${p.id}`);
+    }
+    for (const tone of ["tight", "neutral", "airy", "relaxed", "spacious", "monumental"]) {
+      assert.ok(css.includes(`[data-ed-tone="${tone}"]`), `${rel}: missing [data-ed-tone="${tone}"]`);
+    }
+    assert.ok(css.includes("--ed-caps-extra"), `${rel}: missing --ed-caps-extra ALL-CAPS tracking parity`);
+    assert.ok(css.includes('[data-ed-end="1"]'), `${rel}: missing deep-nest [data-ed-end="1"] trailing margin reset`);
   }
 });

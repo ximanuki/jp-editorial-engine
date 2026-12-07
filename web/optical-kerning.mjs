@@ -1228,6 +1228,8 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             if (s.leadTrimEm) el.style.marginInlineStart = `${s.leadTrimEm}em`;
             else el.style.removeProperty("margin-inline-start");
           }
+          if (i === solved.length - 1) el.setAttribute("data-ed-end", "1");
+          else el.removeAttribute("data-ed-end");
         }
         optEl.setAttribute("data-ed-hydrated", isVertical ? "htls-vertical-canvas" : "htls-canvas");
         updated++;

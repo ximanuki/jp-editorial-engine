@@ -195,7 +195,7 @@ node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em
 | `slide` | プレゼン資料・X 図解・OG カード | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ch` | 左揃え |
 
 ```tsx
-// 媒体プリセット 1 指定（個別に strength / tracking / tone で上書き可）
+// 媒体プリセット 1 指定（個別に strength / tracking で上書き可。tone の重複指定は加算になるため不要）
 <main data-ed-preset="luxury">
   <EditorialHeading as="h1" preset="luxury">静けさの輪郭を、空間に刻む。</EditorialHeading>
   <EditorialHeading as="h2" preset="luxury" tracking={0.2}>余白を設計する</EditorialHeading>
