@@ -35,5 +35,5 @@ jobs:
             ${{ runner.os }}-npm-dts-
       - name: Check TypeScript declarations (.d.ts)
         run: |
-          npm install --no-save --prefer-offline typescript @types/react
-          npx tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --skipLibCheck web/*.d.ts
+          npm install --no-save --no-package-lock --prefer-offline typescript @types/react
+          npx tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM,DOM.Iterable web/*.d.ts

@@ -10,7 +10,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test tests/*.test.mjs"
   },
   "bin": {
     "jp-editorial-audit-web": "./scripts/audit_web.mjs",
