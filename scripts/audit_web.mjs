@@ -16,13 +16,10 @@
  *   node scripts/audit_web.mjs dist/index.html --viewports 375,768,1280 --min-last 3
  */
 
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
-import { findChrome as findChromeBinary } from "./lib/cdp.mjs";
+import { launchChromeCdp } from "./lib/cdp.mjs";
 
 function cleanVisible(s) {
   return s.replace(/[\s\u200b\u2060]+/g, "");
@@ -48,95 +45,6 @@ function estimateNaturalEm(visStr, isVertical = false) {
     else em += 1.0;
   }
   return em;
-}
-
-class CDPClient {
-  constructor(wsUrl) {
-    this.ws = new WebSocket(wsUrl);
-    this.seq = 0;
-    this.pending = new Map();
-    this.ready = new Promise((resolve, reject) => {
-      this.ws.addEventListener("open", () => resolve());
-      this.ws.addEventListener("error", (e) => reject(e));
-    });
-    this.ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(String(ev.data));
-      if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        else resolve(msg.result);
-      }
-    });
-  }
-
-  async send(method, params = {}, sessionId = undefined) {
-    await this.ready;
-    const id = ++this.seq;
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify(payload));
-    });
-  }
-
-  close() {
-    try {
-      this.ws.close();
-    } catch {
-      // ignore
-    }
-  }
-}
-
-async function launchHeadlessCDP(chromeBin) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "jp-ed-cdp-"));
-  const args = [
-    "--headless=new",
-    "--disable-gpu",
-    "--allow-file-access-from-files",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${userDataDir}`,
-    "about:blank",
-  ];
-  if (typeof process.geteuid === "function" && process.geteuid() === 0) {
-    args.unshift("--no-sandbox");
-  }
-
-  const proc = spawn(chromeBin, args, { stdio: ["ignore", "ignore", "pipe"] });
-  const wsUrl = await new Promise((resolve, reject) => {
-    let stderrBuf = "";
-    const timer = setTimeout(() => reject(new Error(`Timed out launching Chrome: ${stderrBuf}`)), 10000);
-    proc.stderr.on("data", (chunk) => {
-      stderrBuf += chunk.toString();
-      const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    });
-    proc.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited early (${code}): ${stderrBuf}`));
-    });
-  });
-
-  const cleanup = () => {
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-      // ignore
-    }
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
-    } catch {
-      // ignore
-    }
-  };
-  return { wsUrl, cleanup };
 }
 
 // Executed inside the browser page at each viewport width
@@ -313,9 +221,10 @@ async function main() {
     ? opts.target
     : pathToFileURL(path.resolve(opts.target)).href;
 
-  const chromeBin = findChromeBinary();
-  const { wsUrl, cleanup } = await launchHeadlessCDP(chromeBin);
-  const cdp = new CDPClient(wsUrl);
+  const cdp = await launchChromeCdp({
+    prefix: "jp-ed-cdp-",
+    extraArgs: ["--allow-file-access-from-files"],
+  });
 
   const report = {
     target: opts.target,
@@ -504,15 +413,14 @@ async function main() {
     } else {
       console.log(`\n=== Total detected Web typesetting issues: ${report.total_issues} ===`);
     }
+    process.exitCode = report.total_issues > 0 ? 1 : 0;
   } finally {
-    cdp.close();
-    cleanup();
+    await cdp.close();
   }
-
-  process.exit(report.total_issues > 0 ? 1 : 0);
 }
 
 main().catch((err) => {
+  if (err?.code === "ERR_CDP_SIGNAL_ABORT") return;
   console.error(err);
-  process.exit(2);
+  if (!process.exitCode) process.exitCode = 2;
 });

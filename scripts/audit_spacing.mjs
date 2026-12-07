@@ -19,12 +19,10 @@
  *   node scripts/audit_spacing.mjs --text "思考を止めない、新しいワークスペース。" --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro" --proof proof.png
  */
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatOpticalHeadingHtml } from "../web/editorial.mjs";
-import { findChrome } from "./lib/cdp.mjs";
+import { launchChromeCdp } from "./lib/cdp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.dirname(__dirname);
@@ -884,54 +882,13 @@ async function main() {
     opts.text = "思考を止めない、新しいワークスペース。";
   }
 
-  const chromeBin = findChrome();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jp-ed-audit-spacing-"));
-  const args = [
-    "--headless=new",
-    "--disable-gpu",
-    "--allow-file-access-from-files",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${tmpDir}`,
-    "about:blank",
-  ];
-  if (typeof process.geteuid === "function" && process.geteuid() === 0) args.unshift("--no-sandbox");
-  const proc = spawn(chromeBin, args, { stdio: ["ignore", "ignore", "pipe"] });
+  const cdp = await launchChromeCdp({
+    prefix: "jp-ed-audit-spacing-",
+    extraArgs: ["--allow-file-access-from-files"],
+  });
+  const { call, tmpDir } = cdp;
 
   try {
-    const wsUrl = await new Promise((resolve, reject) => {
-      let buf = "";
-      const t = setTimeout(() => reject(new Error("Chrome launch timeout")), 10000);
-      proc.stderr.on("data", (d) => {
-        buf += d.toString();
-        const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-        if (m) {
-          clearTimeout(t);
-          resolve(m[1]);
-        }
-      });
-    });
-
-    const ws = new WebSocket(wsUrl);
-    await new Promise((r, rej) => {
-      ws.addEventListener("open", r);
-      ws.addEventListener("error", rej);
-    });
-    let seq = 0;
-    const call = (method, params = {}, sessionId = undefined) =>
-      new Promise((resolve, reject) => {
-        const id = ++seq;
-        const onMsg = (ev) => {
-          const msg = JSON.parse(String(ev.data));
-          if (msg.id === id) {
-            ws.removeEventListener("message", onMsg);
-            if (msg.error) reject(new Error(msg.error.message));
-            else resolve(msg.result);
-          }
-        };
-        ws.addEventListener("message", onMsg);
-        ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
-      });
-
     const { targetInfos } = await call("Target.getTargets");
     const { sessionId } = await call("Target.attachToTarget", {
       targetId: targetInfos.find((t) => t.type === "page").targetId,
@@ -1039,8 +996,8 @@ async function main() {
         }
         if (opts.proof) console.log(`  Proof PNG saved: ${path.resolve(opts.proof)}`);
       }
-      ws.close();
-      process.exit(activeTarget.issues.length > 0 ? 1 : 0);
+      process.exitCode = activeTarget.issues.length > 0 ? 1 : 0;
+      return;
     }
 
     // Document mode (`audit_spacing.mjs page.html`)
@@ -1064,21 +1021,15 @@ async function main() {
         console.log(`FAILED: ${totalIssues} spacing issues detected.`);
       }
     }
-    ws.close();
-    process.exit(totalIssues > 0 ? 1 : 0);
+    process.exitCode = totalIssues > 0 ? 1 : 0;
+    return;
   } finally {
-    proc.kill("SIGKILL");
-    await new Promise((r) => {
-      proc.once("exit", r);
-      setTimeout(r, 250);
-    });
-    try {
-      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-    } catch {}
+    await cdp.close();
   }
 }
 
 main().catch((err) => {
+  if (err?.code === "ERR_CDP_SIGNAL_ABORT") return;
   console.error("audit_spacing error:", err.message || err);
-  process.exit(1);
+  if (!process.exitCode) process.exitCode = 1;
 });

@@ -199,7 +199,8 @@ async function main() {
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
   main().catch((err) => {
+    if (err?.code === "ERR_CDP_SIGNAL_ABORT") return;
     console.error("prekern_html error:", err.message || err);
-    process.exit(1);
+    if (!process.exitCode) process.exitCode = 1;
   });
 }

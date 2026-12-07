@@ -14,8 +14,9 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { launchChromeCdp } from "../scripts/lib/cdp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -41,130 +42,6 @@ const MIME_TYPES = {
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
 };
-
-function findChromeBinary() {
-  if (process.env.CHROME_BIN && fs.existsSync(process.env.CHROME_BIN)) {
-    return process.env.CHROME_BIN;
-  }
-  const cmds = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"];
-  for (const cmd of cmds) {
-    try {
-      const out = execFileSync("which", [cmd], { stdio: ["ignore", "pipe", "ignore"] })
-        .toString()
-        .trim()
-        .split(/\r?\n/)[0];
-      if (out && fs.existsSync(out)) return out;
-    } catch {
-      // ignore
-    }
-  }
-  const paths = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  ];
-  for (const p of paths) {
-    if (fs.existsSync(p)) return p;
-  }
-  throw new Error("Chrome/Chromium binary not found.");
-}
-
-class CDPClient {
-  constructor(wsUrl) {
-    this.ws = new WebSocket(wsUrl);
-    this.seq = 0;
-    this.pending = new Map();
-    this.listeners = new Map();
-    this.ready = new Promise((resolve, reject) => {
-      this.ws.addEventListener("open", () => resolve());
-      this.ws.addEventListener("error", (e) => reject(e));
-    });
-    this.ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(String(ev.data));
-      if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        else resolve(msg.result);
-      } else if (msg.method) {
-        const set = this.listeners.get(msg.method);
-        if (set) {
-          for (const fn of set) fn(msg.params);
-        }
-      }
-    });
-  }
-
-  on(method, fn) {
-    if (!this.listeners.has(method)) this.listeners.set(method, new Set());
-    this.listeners.get(method).add(fn);
-  }
-
-  async send(method, params = {}, sessionId = undefined) {
-    await this.ready;
-    const id = ++this.seq;
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify(payload));
-    });
-  }
-
-  close() {
-    try {
-      this.ws.close();
-    } catch {
-      // ignore
-    }
-  }
-}
-
-async function launchHeadlessCDP(chromeBin) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "jp-ed-pills-cdp-"));
-  const args = [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--remote-debugging-port=0",
-    "--font-render-hinting=none",
-    "--disable-lcd-text",
-    `--user-data-dir=${userDataDir}`,
-    "about:blank",
-  ];
-  const proc = spawn(chromeBin, args, { stdio: ["ignore", "ignore", "pipe"] });
-  const wsUrl = await new Promise((resolve, reject) => {
-    let stderrBuf = "";
-    const timer = setTimeout(() => reject(new Error(`Timed out launching Chrome: ${stderrBuf}`)), 15000);
-    proc.stderr.on("data", (chunk) => {
-      stderrBuf += chunk.toString();
-      const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    });
-    proc.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited early (${code}): ${stderrBuf}`));
-    });
-  });
-
-  const cleanup = () => {
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-      // ignore
-    }
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
-    } catch {
-      // ignore
-    }
-  };
-  return { wsUrl, cleanup };
-}
 
 function startLocalServer(routes, outDir) {
   return new Promise((resolve, reject) => {
@@ -2448,17 +2325,32 @@ async function main() {
   };
 
   const { server, port } = await startLocalServer(dynamicRoutes, outDir);
-  const chromeBin = findChromeBinary();
-  const { wsUrl, cleanup } = await launchHeadlessCDP(chromeBin);
-  const cdp = new CDPClient(wsUrl);
+  const closeServer = () =>
+    new Promise((resolve) => {
+      try {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
 
   const consoleErrors = [];
   const pageExceptions = [];
   const failedRequests = [];
   const httpErrors = [];
-  const tmpFramesRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jp-ed-pill-frames-"));
+  let cdp = null;
+  let tmpFramesRoot = null;
 
   try {
+    cdp = await launchChromeCdp({
+      prefix: "jp-ed-pills-cdp-",
+      extraArgs: ["--font-render-hinting=none", "--disable-lcd-text"],
+    });
+    cdp.addCleanup(closeServer);
+    tmpFramesRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jp-ed-pill-frames-"));
+    cdp.addTempDir(tmpFramesRoot);
+
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     await cdp.send("Page.enable", {}, sessionId);
@@ -2794,14 +2686,17 @@ async function main() {
       throw new Error(`Expected 0 prose canvas calls, got ${cReport.proseCanvasCalls}`);
     }
   } finally {
-    cdp.close();
-    cleanup();
-    fs.rmSync(tmpFramesRoot, { recursive: true, force: true });
-    await new Promise((r) => server.close(r));
+    if (cdp) {
+      await cdp.close();
+    } else {
+      if (tmpFramesRoot) fs.rmSync(tmpFramesRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      await closeServer();
+    }
   }
 }
 
 main().catch((err) => {
+  if (err?.code === "ERR_CDP_SIGNAL_ABORT") return;
   console.error(err);
-  process.exit(1);
+  if (!process.exitCode) process.exitCode = 1;
 });
