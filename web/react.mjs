@@ -14,6 +14,7 @@ import {
   groupOpticalRuns,
   normalizeJapaneseKana,
   splitGraphemes,
+  tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
 import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 
@@ -37,7 +38,7 @@ function extractPlainTextFromChildren(children) {
     } else if (React.isValidElement(child)) {
       const tag = typeof child.type === "string" ? child.type.toLowerCase() : "";
       if (tag === "br") acc += " ";
-      else if (tag !== "svg" && child.props && child.props.children != null) {
+      else if (tag !== "svg" && tag !== "rt" && tag !== "rp" && child.props && child.props.children != null) {
         acc += extractPlainTextFromChildren(child.props.children);
       }
     }
@@ -78,6 +79,8 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     minTailChars = 5,
     maxOpticalLength = 180,
     tcy = true,
+    strength,
+    kerningMap,
   } = options;
 
   const graphemes = splitGraphemes(text);
@@ -92,9 +95,20 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     fontWeight,
     darkMode,
     tone,
+    strength,
     fontFamily,
     tcy,
   });
+
+  const preSolved = kerningMap && Array.isArray(kerningMap[text]) && kerningMap[text].length === kerned.length
+    ? kerningMap[text]
+    : null;
+  if (preSolved) {
+    for (let i = 0; i < kerned.length; i++) {
+      const v = Number(preSolved[i]) || 0;
+      kerned[i] = { ...kerned[i], trackingEm: Math.abs(v) >= 0.004 ? Number(v.toFixed(4)) : 0, measured: true };
+    }
+  }
 
   const wbrIndices = computeOpticalWbrIndices(wordSegs, kerned, splitGraphemes);
 
@@ -142,7 +156,12 @@ export function renderOpticalHeadingNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const inner = renderOpticalFragmentNodes(text, options);
-  const optProps = options.tcy === false ? { className: "ed-optical", "data-ed-tcy": "false" } : { className: "ed-optical" };
+  const mapEntry = options.kerningMap && options.kerningMap[text];
+  const mapMatches = Array.isArray(mapEntry) && mapEntry.length === tokenizeOpticalUnits(text, { fontFamily: options.fontFamily || "", direction: options.direction || "horizontal" }).length;
+  const optProps = { className: "ed-optical" };
+  if (options.tcy === false) optProps["data-ed-tcy"] = "false";
+  if (options.strength !== undefined && options.strength !== null) optProps["data-ed-strength"] = String(options.strength);
+  if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
   return createElement(
     "span",
     optProps,
@@ -231,6 +250,8 @@ function transformChildren(children, mode, options) {
         tag === "pre" ||
         tag === "svg" ||
         tag === "wbr" ||
+        tag === "rt" ||
+        tag === "rp" ||
         /\b(?:nowrap|ed-nowrap)\b/.test(cls)
       ) {
         return child;
@@ -336,6 +357,8 @@ export function EditorialHeading({
   tcy = true,
   vertical = false,
   tone = "neutral",
+  strength,
+  kerningMap,
   darkMode = false,
   fontSizePx = 32,
   fontWeight = 600,
@@ -352,7 +375,9 @@ export function EditorialHeading({
   ]
     .filter(Boolean)
     .join(" ");
-  const dataAttrs = typeof tone === "string" ? { "data-ed-tone": tone } : {};
+  const dataAttrs = {};
+  if (typeof tone === "string") dataAttrs["data-ed-tone"] = tone;
+  if (strength !== undefined && strength !== null) dataAttrs["data-ed-strength"] = String(strength);
   const opts = {
     protect,
     minTailChars,
@@ -360,6 +385,8 @@ export function EditorialHeading({
     tcy,
     direction,
     tone,
+    strength,
+    kerningMap,
     darkMode,
     fontSizePx,
     fontWeight,
@@ -371,7 +398,12 @@ export function EditorialHeading({
 
   const plainText = extractPlainTextFromChildren(children);
   const visualNodes = transformChildren(children, "optical-inner", opts);
-  const optProps = tcy === false ? { className: "ed-optical", "data-ed-tcy": "false" } : { className: "ed-optical" };
+  const mapEntry = kerningMap && plainText ? kerningMap[plainText] : null;
+  const mapMatches = Array.isArray(mapEntry) && mapEntry.length === tokenizeOpticalUnits(plainText, { direction }).length;
+  const optProps = { className: "ed-optical" };
+  if (tcy === false) optProps["data-ed-tcy"] = "false";
+  if (strength !== undefined && strength !== null) optProps["data-ed-strength"] = String(strength);
+  if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
   return createElement(
     as,
     { className: classes, ...dataAttrs, ...rest },

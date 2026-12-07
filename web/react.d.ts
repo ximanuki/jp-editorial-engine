@@ -1,5 +1,6 @@
 import type { ElementType, ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import type { EditorialOptions, SpacingTone } from "./editorial.js";
+import type { OpticalStrength } from "./optical-kerning.js";
 
 export declare function renderEditorialNodes(text: string, options?: EditorialOptions): ReactNode;
 export declare function renderOpticalHeadingNodes(text: string, options?: EditorialOptions): ReactNode;
@@ -21,6 +22,10 @@ export type BaseEditorialProps<T extends ElementType> = {
 export type EditorialHeadingProps<T extends ElementType = "h2"> = BaseEditorialProps<T> & {
   /** Enable 1-grapheme 2D optical kerning with `.ed-sr-only` WAI-ARIA 1.2 screen-reader protection (default: `true`). */
   optical?: boolean;
+  /** Optical tsume strength (`0..1` or `"book" | "editorial" | "display" | "poster"`). */
+  strength?: OpticalStrength;
+  /** Optional pre-solved kerning map (`text -> trackingEm[]`) emitted by `prekern_html.mjs --emit-map`. */
+  kerningMap?: Record<string, number[]>;
   fontSizePx?: number;
   fontWeight?: number;
 };

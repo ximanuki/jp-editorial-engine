@@ -16,6 +16,7 @@ import {
   groupOpticalRuns,
   normalizeJapaneseKana,
   splitGraphemes,
+  tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
 import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 
@@ -49,7 +50,7 @@ function extractHastPlainText(node) {
   if (node.type === "text") return node.value || "";
   if (node.type === "element") {
     const tag = String(node.tagName || "").toLowerCase();
-    if (tag === "svg" || tag === "script" || tag === "style") return "";
+    if (tag === "svg" || tag === "script" || tag === "style" || tag === "rt" || tag === "rp") return "";
     if (tag === "br") return " ";
     return (node.children || []).map(extractHastPlainText).join("");
   }
@@ -84,6 +85,8 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     protect = [],
     minTailChars = 5,
     tcy = true,
+    strength,
+    kerningMap,
   } = options;
   const fontSizePx = OPTICAL_HEADING_SIZES[tag] || 28;
   const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
@@ -93,8 +96,18 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     fontWeight: 600,
     darkMode,
     tone,
+    strength,
     tcy,
   });
+  const preSolved = kerningMap && Array.isArray(kerningMap[text]) && kerningMap[text].length === kerned.length
+    ? kerningMap[text]
+    : null;
+  if (preSolved) {
+    for (let i = 0; i < kerned.length; i++) {
+      const v = Number(preSolved[i]) || 0;
+      kerned[i] = { ...kerned[i], trackingEm: Math.abs(v) >= 0.004 ? Number(v.toFixed(4)) : 0, measured: true };
+    }
+  }
 
   const wbrIndices = computeOpticalWbrIndices(wordSegs, kerned, splitGraphemes);
 
@@ -197,6 +210,8 @@ export default function rehypeEditorial(options = {}) {
     opticalHeadings = true,
     direction = "horizontal",
     tone,
+    strength,
+    kerningMap,
     darkMode = false,
   } = options;
 
@@ -227,11 +242,22 @@ export default function rehypeEditorial(options = {}) {
             direction,
             darkMode,
             tone,
+            strength,
+            kerningMap,
             protect,
             tcy,
             minTailChars: Math.max(5, minTailChars),
           });
-          const optProps = tcy === false ? { className: ["ed-optical"], "data-ed-tcy": "false" } : { className: ["ed-optical"] };
+          const mapEntry = kerningMap ? kerningMap[plain] : null;
+          const mapMatches =
+            Array.isArray(mapEntry) &&
+            node.children.length === 1 &&
+            node.children[0].type === "text" &&
+            mapEntry.length === tokenizeOpticalUnits(plain, { direction }).length;
+          const optProps = { className: ["ed-optical"] };
+          if (tcy === false) optProps["data-ed-tcy"] = "false";
+          if (strength !== undefined && strength !== null) optProps["data-ed-strength"] = String(strength);
+          if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
           node.children = [
             {
               type: "element",

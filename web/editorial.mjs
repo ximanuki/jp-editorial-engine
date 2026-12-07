@@ -359,7 +359,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
   if (!htmlStr) return "";
   const stashed = [];
   const staged = htmlStr.replace(
-    /<(svg|pre|code|style|script|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi,
+    /<(svg|pre|code|style|script|textarea|rt|rp)\b[^>]*>[\s\S]*?<\/\1>/gi,
     (match) => {
       stashed.push(match);
       return `<x-ed-stash-${stashed.length - 1}/>`;
@@ -487,6 +487,8 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     maxOpticalLength = 180,
     includeSrOnly = true,
     tcy = true,
+    strength,
+    kerningMap,
   } = options;
 
   const graphemes = splitGraphemes(text);
@@ -502,9 +504,20 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     fontWeight,
     darkMode,
     tone,
+    strength,
     fontFamily,
     tcy,
   });
+
+  const preSolved = kerningMap && Array.isArray(kerningMap[text]) && kerningMap[text].length === nodes.length
+    ? kerningMap[text]
+    : null;
+  if (preSolved) {
+    for (let i = 0; i < nodes.length; i++) {
+      const v = Number(preSolved[i]) || 0;
+      nodes[i] = { ...nodes[i], trackingEm: Math.abs(v) >= 0.004 ? Number(v.toFixed(4)) : 0, measured: true };
+    }
+  }
 
   // Compute unit indices where `<wbr>` is permitted (aligned to optical units, never splitting Latin tokens!)
   const wbrIndices = computeOpticalWbrIndices(wordSegs, nodes, splitGraphemes);
@@ -549,7 +562,9 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     return pieces.join("");
   }
   const tcyAttr = tcy === false ? ' data-ed-tcy="false"' : "";
-  return `<span class="ed-optical"${tcyAttr}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
+  const strAttr = strength !== undefined && strength !== null ? ` data-ed-strength="${escapeHtml(String(strength))}"` : "";
+  const hydAttr = preSolved ? ' data-ed-hydrated="prekern-map"' : "";
+  return `<span class="ed-optical"${tcyAttr}${strAttr}${hydAttr}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
 }
 
 /**

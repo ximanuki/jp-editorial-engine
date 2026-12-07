@@ -1,12 +1,14 @@
 /* ==========================================================================
-   editorial-web.css (v3.0)
+   editorial-web.css (v3.1)
    Full-Spectrum Japanese & Latin Editorial Stylesheet for Next.js / Astro / React
+   - Wrapped in `@layer editorial` for frictionless Tailwind v4 / CSS Modules coexistence
    - Native Latin Metrics + GPOS `kern` / `liga` / `font-optical-sizing: auto`
-   - ALL CAPS 5.5% tracking (`--ed-caps-tracking: 0.055em`) + GPOS `kern` preservation
+   - ALL CAPS tracking (`--ed-caps-tracking`) + GPOS `kern` preservation
    - Smartphone-and-up Hakogumi (`>= 300px` justify + `palt` + `--ed-fit-offset`)
-   - Dark-mode irradiation compensation, mood tones, vertical-rl + `.ed-tcy`
+   - Dark-mode irradiation compensation, mood tones, vertical-rl + `.ed-tcy`, `.ed-hanging`
    ========================================================================== */
 
+@layer editorial {
 :root {
   --ed-latin-scale: 1;
   --ed-latin-shift: 0em;
@@ -186,6 +188,17 @@
   line-height: 0;
 }
 
+/* Preserve full hit-target / highlight / underline box when inline Latin lives inside links or marks */
+a .ed-latin,
+a .ed-caps,
+mark .ed-latin,
+mark .ed-caps,
+u .ed-latin,
+.ed-inline-box .ed-latin,
+.ed-inline-box .ed-caps {
+  line-height: inherit;
+}
+
 /* Pure-Latin headings (zero CJK on the line): keep exact 100% font size & native word-spacing */
 .ed-latin-pure {
   font-size: 1em !important;
@@ -322,7 +335,13 @@
   font-style: normal;
 }
 
+/* Optional hanging punctuation for flush right/bottom optical edges (JLReq §3.8.2) */
+.ed-hanging {
+  hanging-punctuation: allow-end;
+}
+
 .ed-nowrap,
 .nowrap {
   white-space: nowrap;
 }
+} /* end @layer editorial */

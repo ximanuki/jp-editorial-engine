@@ -739,7 +739,8 @@ export function measureOpticalLineGeometry(rawText, options = {}) {
  *     from the real rendered contours of the two facing glyphs.
  */
 export function solveCanvasOpticalKerning(rawText, options = {}) {
-  const { fontFamily = "sans-serif", strength = 1 } = options;
+  const { fontFamily = "sans-serif" } = options;
+  const strength = resolveOpticalStrength(options.strength, 1);
 
   if (isCursiveFontFamily(fontFamily)) {
     return [{ char: normalizeJapaneseKana(rawText), kind: "cursive_locked", trackingEm: 0, measured: true }];
@@ -1114,6 +1115,8 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
   let updated = 0;
 
   for (const optEl of nodes) {
+    // Respect SSR pre-kerned headings populated from `prekern_html.mjs --emit-map` (0-canvas, hydration-safe).
+    if (optEl.getAttribute("data-ed-hydrated") === "prekern-map") continue;
     const host = optEl.closest("h1, h2, h3, h4, h5, h6, .ed-heading, .ed-lead") || optEl.parentElement || optEl;
     const cs = getComputedStyle(host);
     const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
@@ -1135,6 +1138,8 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const isDark =
       host.classList.contains("ed-on-dark") || Boolean(host.closest(".dark, [data-theme='dark']"));
     const tone = host.getAttribute("data-ed-tone") || "neutral";
+    const strengthAttr = optEl.getAttribute("data-ed-strength") ?? host.getAttribute("data-ed-strength");
+    const strength = resolveOpticalStrength(strengthAttr, 1);
     const paltActive = isFontFeatureEnabled(cs.fontFeatureSettings, "palt");
     const vpalActive = isFontFeatureEnabled(cs.fontFeatureSettings, "vpal");
     const tcyEnabled = optEl.getAttribute("data-ed-tcy") !== "false" && host.getAttribute("data-ed-tcy") !== "false";
@@ -1154,6 +1159,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             fontWeight: fw,
             darkMode: isDark,
             tone,
+            strength,
             fontFamily: cs.fontFamily,
             vpalActive,
             tcy: tcyEnabled,
@@ -1163,6 +1169,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             fontWeight: fw,
             darkMode: isDark,
             tone,
+            strength,
             fontFamily: cs.fontFamily,
             latinFontFamily: latCs.fontFamily,
             latinScale: latScale,

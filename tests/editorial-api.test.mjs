@@ -166,3 +166,96 @@ test("solveOpticalLine keeps distinct memoized references for default vs overrid
   const c = optical.solveOpticalLine(geom, { model: { depthEm: 0.25 } });
   assert.notEqual(c.reference, a.reference);
 });
+
+test("resolveOpticalStrength handles presets, numeric clamping, and fallbacks", () => {
+  assert.equal(editorial.resolveOpticalStrength("book"), 0.55);
+  assert.equal(editorial.resolveOpticalStrength("editorial"), 0.8);
+  assert.equal(editorial.resolveOpticalStrength("display"), 1.0);
+  assert.equal(editorial.resolveOpticalStrength("poster"), 1.0);
+  assert.equal(editorial.resolveOpticalStrength("0.65"), 0.65);
+  assert.equal(editorial.resolveOpticalStrength(1.5), 1);
+  assert.equal(editorial.resolveOpticalStrength(-0.2), 0);
+  assert.equal(editorial.resolveOpticalStrength("invalid", 0.75), 0.75);
+  assert.equal(editorial.resolveOpticalStrength(undefined, 1), 1);
+});
+
+test("formatOpticalHeadingHtml supports strength attribute and hydration-safe kerningMap", () => {
+  const withStrength = formatOpticalHeadingHtml("思考を止めない", { strength: "editorial" });
+  assert.ok(withStrength.includes('data-ed-strength="editorial"'));
+  assert.ok(!withStrength.includes('data-ed-hydrated="prekern-map"'));
+
+  const text = "生成AI時代";
+  // Units: ["生", "成", "AI", "時", "代"] (length 5)
+  const map = { [text]: [0.012, -0.025, 0.031, 0, 0] };
+  const prekerned = formatOpticalHeadingHtml(text, { kerningMap: map });
+  assert.ok(prekerned.includes('data-ed-hydrated="prekern-map"'));
+  assert.ok(prekerned.includes("letter-spacing:0.012em"));
+  assert.ok(prekerned.includes("letter-spacing:-0.025em"));
+  assert.ok(prekerned.includes("--ed-wao-right:0.031em"));
+
+  // Mismatched map length must NOT stamp data-ed-hydrated="prekern-map"
+  const stale = formatOpticalHeadingHtml(text, { kerningMap: { [text]: [0.01] } });
+  assert.ok(!stale.includes('data-ed-hydrated="prekern-map"'));
+});
+
+test("ruby readings (<rt>/<rp>) are untouched by HTML and Rehype formatters", () => {
+  const html = formatEditorialHtml("<p><ruby>組版<rp>(</rp><rt>くみはんNext</rt><rp>)</rp></ruby>の基礎</p>");
+  assert.ok(html.includes("<rt>くみはんNext</rt>"), html);
+  assert.ok(html.includes("<rp>(</rp>"), html);
+
+  const tree = {
+    type: "root",
+    children: [
+      {
+        type: "element",
+        tagName: "h2",
+        properties: {},
+        children: [
+          {
+            type: "element",
+            tagName: "ruby",
+            properties: {},
+            children: [
+              { type: "text", value: "組版" },
+              { type: "element", tagName: "rt", properties: {}, children: [{ type: "text", value: "くみはん" }] },
+            ],
+          },
+          { type: "text", value: "の設計" },
+        ],
+      },
+    ],
+  };
+  rehypeEditorial({})(tree);
+  const sr = findElements(tree, (el) => el.properties?.className?.includes("ed-sr-only"))[0];
+  assert.equal(collectText(sr), "組版の設計");
+  const rt = findElements(tree, (el) => el.tagName === "rt")[0];
+  assert.equal(rt.children.length, 1);
+  assert.equal(rt.children[0].value, "くみはん");
+});
+
+test("unified vertical 2D solver API is re-exported cleanly", () => {
+  assert.equal(typeof editorial.measureVerticalOpticalLineGeometry, "function");
+  assert.equal(editorial.measureVerticalOpticalLineGeometry("紙の呼吸"), null);
+  assert.equal(editorial.VERTICAL_OPTICAL_MODEL, optical.VERTICAL_OPTICAL_MODEL);
+  assert.ok(editorial.VERTICAL_OPTICAL_MODEL.verticalStrengthScale > 0);
+});
+
+test("CLI arg parsers handle batch prekern inputs, reject multi-file -o, and accept calibrate --size", async () => {
+  const { parsePrekernArgs } = await import("../scripts/prekern_html.mjs");
+  const { parseCalibrateArgs } = await import("../scripts/calibrate_fonts.mjs");
+
+  const multi = parsePrekernArgs(["node", "prekern_html.mjs", "a.html", "b.html", "--emit-map", "map.json", "--no-write"]);
+  assert.deepEqual(multi.inputs, ["a.html", "b.html"]);
+  assert.equal(multi.emitMap, "map.json");
+  assert.equal(multi.writeHtml, false);
+
+  assert.throws(
+    () => parsePrekernArgs(["node", "prekern_html.mjs", "a.html", "b.html", "-o", "out.html"]),
+    /single input/
+  );
+
+  const cal = parseCalibrateArgs(["node", "calibrate_fonts.mjs", "--jp", "Shippori Mincho", "--en", "Newsreader", "--weight", "600", "--size", "48", "--json"]);
+  assert.equal(cal.size, 48);
+  assert.equal(cal.weight, 600);
+  assert.equal(cal.json, true);
+});

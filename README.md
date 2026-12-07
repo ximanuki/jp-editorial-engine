@@ -91,8 +91,8 @@ pip install -r ~/.agents/skills/jp-editorial-engine/requirements.txt
 ### One-Command Quick Start (Calibrate / Proof Sheet / Web Audit / PDF Build)
 
 ```bash
-# 1. Measure & generate zero-CLS CSS for ANY (Japanese, Latin) font pair
-node scripts/calibrate_fonts.mjs --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro"
+# 1. Measure & generate zero-CLS CSS for ANY (Japanese, Latin) font pair (matches runtime companion-Latin opsz)
+node scripts/calibrate_fonts.mjs --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro" --size 40
 
 # 2. Run 9-invariant 2D optical spacing audit & output a 4-stage designer proofing sheet PNG
 node scripts/audit_spacing.mjs --text "思考を止めない、新しいワークスペース。" --proof spacing-proof.png
@@ -121,8 +121,8 @@ export default function FeatureSection() {
       {/* document.fonts.ready 後に和欧自動較正 + 2D HTLS 光学カーニング + 動的箱組み追い込みを実行 */}
       <EditorialClientHydrator jpFont="A P-OTF A1 Mincho StdN" latinFont="Adobe Garamond Pro" />
 
-      {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護 + WAI-ARIA .ed-sr-only */}
-      <EditorialHeading as="h1" fontSizePx={40} tone="neutral">
+      {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護 + WAI-ARIA .ed-sr-only（strength: 0..1 / book / editorial / display） */}
+      <EditorialHeading as="h1" fontSizePx={40} tone="neutral" strength="display">
         生成AI時代のEditorial Designと品質基準
       </EditorialHeading>
 
@@ -160,8 +160,11 @@ export default defineConfig({
 ```
 
 ```bash
-# SSG 出力後の静的 HTML に <canvas> HTLS 光学値と和欧 CSS 変数を事前焼き込み（クライアント JS ゼロ運用も可能）
-node scripts/prekern_html.mjs dist/index.html
+# SSG 出力後の静的 HTML へ 1 回の Chrome 起動でバッチ事前焼き込み（クライアント JS ゼロ運用）
+node scripts/prekern_html.mjs dist/**/*.html
+
+# Next.js / React SSR 向け Hydration 安全な JSON カーニングマップ出力（<EditorialHeading kerningMap={map} />）
+node scripts/prekern_html.mjs dist/**/*.html --emit-map kerning-map.json --no-write
 ```
 
 ---
@@ -214,8 +217,8 @@ node scripts/prekern_html.mjs dist/index.html
    </details>
 2. **欧文 GPOS `kern`・合字（`ffi`/`fl`）・語間の無分割保護**  
    英単語や連続欧文フレーズを1文字 `<span>` に分割せず単一ランとして保持することで、HarfBuzz の GPOS カーニング（`WA`, `AV`, `LT`, `Ty`, `Of`）と合字を 100% 維持。純欧文見出し（`.ed-latin-pure`）の等倍維持、単独 ALL CAPS 見出し（`.ed-caps-phrase`）での字間 `+0.045em` × 語間 `word-spacing: +0.09em` 連動、および和欧境界の左右対称クッション（`--ed-wao-right`）を備えます。
-3. **縦組み（`vertical-rl`）2D 垂直輪郭ソルバー・自動縦中横・天地箱組み**  
-   文字リストなしで扁平字（`一`・`二`）の上下アキを均等化し、縦回転して縦棒になる長音 `ー` を正確に識別。`1〜2桁数字`・`%`・`2文字略語（AI / UI）`・`！？` は正立縦中横（`.ed-tcy`）へ、`Official Typography` や `Next.js 15` は横倒し一体保護へ自動振り分けし、縦組み本文では天（上端）・地（下端）が揃う箱組みを実現します。
+3. **縦組み（`vertical-rl`）統一 2D 垂直輪郭ソルバー・自動縦中横・天地箱組み**  
+   横組みと同一の純粋 2D モデル（`web/core/optical-model.mjs`）へ `colTop`/`colBot` を 90° 転置して入力（文字リスト・字種別係数なし）。扁平字（`一`・`二`）の上下アキを自然に均等化し、縦回転する長音 `ー` を正確に識別。`1〜2桁数字`・`%`・`2文字略語（AI / UI）`・`！？` は正立縦中横（`.ed-tcy`）へ（`tcy: false` で無効化可）、`Official Typography` や `Next.js 15` は横倒し一体保護へ自動振り分けし、縦組み本文では天（上端）・地（下端）が揃う箱組みを実現します。
 4. **スマホ幅（`>= 300px`）〜デスクトップ動的箱組み追い込み（`fitProseParagraphs`）**  
    `持続可能性` や `Next.js 15` の語中分断を防ぎつつ、狭いスマホカラムや縦組み段での字間間延び・短行落ちを `-0.038em .. +0.042em` の不可視トラッキングで自動収束させます。
 5. **9項目光学スペーシング監査 ＆ 4段客観視校正シート（`scripts/audit_spacing.mjs`）**  
@@ -249,41 +252,48 @@ python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --mi
 
 ```text
 jp-editorial-engine/
-├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.0)
-├── package.json                     # Zero-dependency ESM package (/react, /client, /rehype, /optical, /wao, /css)
+├── .github/workflows/ci.yml         # Unit/invariant tests, demo build, npm pack & .d.ts typecheck CI
+├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.1)
+├── package.json                     # Zero-dependency ESM package (/react, /client, /rehype, /optical, /model, /hakogumi, /wao, /css)
 ├── requirements.txt                 # Python deps for PDF workflow (janome, pymupdf, budoux)
 ├── vercel.json                      # Vercel static deployment config for the live interactive demo
 ├── demo/
-│   ├── index.html                   # 1-page interactive specimen (2D HTLS, width slider, vertical-rl)
+│   ├── index.html                   # 1-page interactive specimen (2D HTLS, WAO input/copy, width slider, vertical-rl)
 │   └── build.mjs                    # Zero-dependency static builder for demo/dist (excluded from npm pack)
 ├── web/
-│   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + compound/suffix/UAX#14 merger + 3-tier formatters
-│   ├── optical-kerning.mjs (.d.ts)  # Horizontal & vertical 2D <canvas> HTLS solvers + Hakogumi micro-fitter
-│   ├── client.mjs (.d.ts)           # <EditorialClientHydrator>, <EditorialOpticalHydrator> & useEditorialClient
-│   ├── wao-calibrate.mjs (.d.ts)    # First-principles Wao-konshoku geometry & runtime auto-calibrator
+│   ├── core/
+│   │   ├── optical-model.mjs        # Pure-math ASCII-only 2D pairwise contour gap model (zero DOM / zero tables)
+│   │   ├── hakogumi-fit.mjs         # Fast single-line-node JLReq responsive Hakogumi micro-fitter (0 canvas)
+│   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner & `strength` presets
+│   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + compound/suffix/UAX#14 merger + 3-tier formatters + ruby guard
+│   ├── optical-kerning.mjs (.d.ts)  # Horizontal & vertical 2D <canvas> HTLS facade + `hydrateOpticalElements`
+│   ├── client.mjs (.d.ts)           # <EditorialClientHydrator> (MutationObserver SPA tracking + ResizeObserver)
+│   ├── wao-calibrate.mjs (.d.ts)    # First-principles companion-Latin Wao geometry & runtime auto-calibrator
 │   ├── react.mjs (.d.ts)            # Next.js RSC & React <EditorialHeading>, <EditorialLead>, <EditorialText>
 │   └── rehype-editorial.mjs (.d.ts) # Astro / @next/mdx / Unified Rehype AST plugin
 ├── tests/
-│   ├── invariants.test.mjs          # Zero-table / ASCII pure-math / GPOS protection / 0-canvas prose tests
+│   ├── invariants.test.mjs          # Full-module ASCII pure-math / zero-table / GPOS / 0-canvas prose tests
 │   ├── optical-model.test.mjs       # 2D contour envelope, bypass, Euclidean stop & symmetry unit tests
 │   ├── wao-calibrate.test.mjs       # Companion-Latin scaling, baseline shift & word-space clamp tests
-│   └── editorial-api.test.mjs       # HTML/Lead/Rehype parity, `tcy: false`, entity safety & feature flag tests
+│   └── editorial-api.test.mjs       # API parity, `tcy: false`, `strength`, `kerningMap`, `<ruby>`, CLI parser tests
 ├── scripts/
-│   ├── calibrate_fonts.mjs          # Build-time zero-CLS (JP, Latin) font-pair calibrator CLI
-│   ├── prekern_html.mjs             # Build-time Headless Chrome HTLS optical pre-kerner CLI
+│   ├── lib/cdp.mjs                  # Shared zero-dependency Chrome/Chromium launcher & CDP client
+│   ├── calibrate_fonts.mjs          # Build-time zero-CLS (JP, Latin) calibrator CLI (`probeFontPairOnCanvas` unified)
+│   ├── prekern_html.mjs             # Single-Chrome batch HTML pre-kerner CLI + `--emit-map` JSON exporter
 │   ├── audit_spacing.mjs            # 9-invariant 2D scanline optical auditor & 4-stage PNG generator
 │   ├── audit_web.mjs                # Multi-viewport horizontal & vertical-rl Chrome CDP Hakogumi auditor
 │   ├── kern_calibrator.mjs          # Interactive kerning calibration studio launcher (uses scripts/kern-calibrator/)
 │   ├── kern-calibrator/             # Browser UI assets for pairwise optical ground-truth calibration
-│   ├── render_readme_assets.mjs     # Reproducible Headless Chrome README & OGP asset renderer (dev-only)
-│   ├── render_banner_pills.mjs      # Reproducible Headless Chrome Pill Live Demo banner renderer (dev-only)
 │   ├── build_pdf.py                 # 1-command Markdown -> pre-kerned Hakogumi PDF + coordinate audit CLI
-│   ├── word_segmenter.py            # Janome POS morphological <wbr> + UAX#14 \u2060 + Wao isolator
+│   ├── word_segmenter.py            # Janome POS morphological <wbr> + UAX#14 \u2060 + optional domain term lists
 │   ├── audit_typesetting.py         # PyMuPDF 5-point coordinate bbox auditor CLI
 │   └── fitting_helpers.py           # Optical PDF headings, Pandoc sanitizer & Chromium PDF runner
+├── tools/
+│   ├── render_readme_assets.mjs     # Dev-only Headless Chrome README & OGP asset renderer
+│   └── render_banner_pills.mjs      # Dev-only Headless Chrome Pill Live Demo banner renderer
 └── assets/
-    ├── editorial-web.css            # Full-spectrum Web stylesheet (GPOS Metrics, Wao, vertical Hakogumi, tcy)
-    ├── editorial-hakogumi.css       # Reference A4 print stylesheet (1L rhythm, Wao & vertical support)
+    ├── editorial-web.css            # `@layer editorial` Web stylesheet (GPOS, Wao, vertical Hakogumi, tcy, `.ed-hanging`)
+    ├── editorial-hakogumi.css       # Reference A4 print stylesheet (v3.1 parity, `--ed-font-latin-display`)
     ├── hero-banner-light.png        # Silver Paper masthead monograph header
     ├── live-demo-banner-{dark,light}.png # Inverted Editorial Pill clickable README demo banner (Dark / Light)
     ├── specimen-comparison-light.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
