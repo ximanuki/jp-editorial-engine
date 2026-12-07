@@ -58,7 +58,12 @@
     "README.md",
     "LICENSE",
     "web/",
-    "scripts/*.mjs",
+    "scripts/audit_spacing.mjs",
+    "scripts/audit_web.mjs",
+    "scripts/calibrate_fonts.mjs",
+    "scripts/prekern_html.mjs",
+    "scripts/kern_calibrator.mjs",
+    "scripts/kern-calibrator/",
     "assets/*.css"
   ],
   "peerDependencies": {

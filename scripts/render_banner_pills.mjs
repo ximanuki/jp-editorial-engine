@@ -620,7 +620,7 @@ function buildPillABHtml() {
             <div class="pilla-sub">
               <span>文章入力</span><span class="sep">·</span>
               <span>書体切替</span><span class="sep">·</span>
-              <span>幅 <span class="mono">375–1280px</span></span><span class="sep">·</span>
+              <span>段幅 <span class="mono">300–660px</span></span><span class="sep">·</span>
               <span>縦組み対応</span>
             </div>
           </div>
@@ -1929,7 +1929,7 @@ function buildGithubPillsContextHtml(theme) {
       <span>prefers-color-scheme: ${theme}</span>
     </div>
     <div class="gh-md">
-      <img class="plate" src="/assets/hero-banner-${suf}.png" />
+      <img class="plate" src="/assets/hero-banner-light.png" />
       <div class="badges">
         <span class="badge is-jade"><span class="l">LIVE DEMO</span><span class="r">INTERACTIVE SPECIMEN</span></span>
         <span class="badge"><span class="l">AGENT SKILL</span><span class="r">CLAUDE | CODEX | ANTIGRAVITY</span></span>
@@ -1954,7 +1954,7 @@ function buildGithubPillsContextHtml(theme) {
 
       <h2>Before / After — 従来の CSS 組版との違い</h2>
       <div class="fig-note">STATIC RECTANGULAR PLATE BELOW (FIG. 01) — CONTRAST AGAINST FULL-CAPSULE PILLS ABOVE</div>
-      <img class="plate" src="/assets/specimen-comparison-${suf}.png" />
+      <img class="plate" src="/assets/specimen-comparison-light.png" />
     </div>
   </div>
 </body>
@@ -2245,7 +2245,7 @@ function buildInteractivePillsGalleryHtml(fileStats) {
         <span>Click any pill → jp-editorial-engine.vercel.app</span>
       </div>
       <div class="gh-md">
-        <img class="plate" data-dark="context-assets/hero-banner-dark.png" data-light="context-assets/hero-banner-light.png" src="context-assets/hero-banner-dark.png" alt="Hero Banner" />
+        <img class="plate" data-dark="context-assets/hero-banner-light.png" data-light="context-assets/hero-banner-light.png" src="context-assets/hero-banner-light.png" alt="Hero Banner" />
 
         <div class="badges">
           <span class="badge is-jade"><span class="l">LIVE DEMO</span><span class="r">INTERACTIVE SPECIMEN</span></span>
@@ -2295,7 +2295,7 @@ function buildInteractivePillsGalleryHtml(fileStats) {
 
         <h2>Before / After — 従来の CSS 組版との違い</h2>
         <div class="ref-note">STATIC RECTANGULAR REFERENCE PLATE (FIG. 01) — COMPARE AGAINST FULL-CAPSULE PILLS ABOVE</div>
-        <img class="plate" data-dark="context-assets/specimen-comparison-dark.png" data-light="context-assets/specimen-comparison-light.png" src="context-assets/specimen-comparison-dark.png" alt="FIG. 01 Specimen Comparison" />
+        <img class="plate" data-dark="context-assets/specimen-comparison-light.png" data-light="context-assets/specimen-comparison-light.png" src="context-assets/specimen-comparison-light.png" alt="FIG. 01 Specimen Comparison" />
       </div>
     </div>
   </main>
@@ -2415,9 +2415,7 @@ async function main() {
   fs.mkdirSync(contextAssetsDir, { recursive: true });
 
   for (const fname of [
-    "hero-banner-dark.png",
     "hero-banner-light.png",
-    "specimen-comparison-dark.png",
     "specimen-comparison-light.png",
   ]) {
     fs.copyFileSync(path.join(ASSETS_DIR, fname), path.join(contextAssetsDir, fname));

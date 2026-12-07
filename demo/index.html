@@ -480,12 +480,15 @@
       transition: border-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .prologue-sub {
+    .prologue-sub,
+    .prologue-sub.ed-prose {
       margin: 0;
       max-width: 580px;
       font-size: 13.5px;
       color: var(--ink-secondary);
       line-height: 1.8;
+      text-align: left;
+      text-wrap: pretty;
       transition: color var(--dur-polarity) var(--ease-dissolve);
     }
 
@@ -1547,7 +1550,7 @@
           </div>
           <div class="bay-foot">
             <div class="delta-list" id="bay1-deltas"></div>
-            <span style="font-family: var(--font-mono); font-size: 11px;">JADE = 補正した字間</span>
+            <span style="font-family: var(--font-mono); font-size: 11px;">JADE 帯 = 字間 · 緑枠 = 広げ / 灰枠 = 詰め</span>
           </div>
         </article>
 
@@ -1662,7 +1665,7 @@
           <h2 class="folio-title is-sans">スマホ狭幅からPC幅まで、複合語を切らずに右端を揃える</h2>
         </div>
         <p class="folio-desc ed-prose">
-          本文では canvas 計測を一切呼び出しません（0回）。最小語境界の折り返しと微細追い込みだけで、14行前後の長文も端正な箱に収めます。
+          本文では canvas 計測を一切呼び出しません（0回）。最小語境界の折り返しと微細追い込みだけで、10〜14行前後の長文も端正な箱に収めます。
         </p>
       </div>
 
@@ -1710,7 +1713,7 @@
             <span class="hako-diag"><span class="nb">語中分断 0 /</span> <span class="nb">canvas 0回</span></span>
           </div>
           <div class="hako-body" id="prose-engine"></div>
-          <p class="hako-note ed-prose">複合語を守りつつ最小語境界で折り返し、微細追い込みで14行前後を端正な箱に収めます。</p>
+          <p class="hako-note ed-prose">複合語を守りつつ最小語境界で折り返し、微細追い込みで10〜14行前後を端正な箱に収めます。</p>
         </article>
       </div>
     </div>
@@ -1725,7 +1728,7 @@
           <h2 class="folio-title is-serif">十数行が並ぶからこそ効く、縦組みの天地揃えと自動縦中横</h2>
         </div>
         <p class="folio-desc ed-prose">
-          二桁数字や二文字略語（12・35・UI・AI）を自動で正立させ、扁平字やかなの垂直アキを均しながら、全17行の天と地をぴたりと揃えます。
+          二桁数字や二文字略語（12・35・UI・AI）を自動で正立させ、扁平字やかなの垂直アキを均しながら、並ぶすべての行の天と地をぴたりと揃えます。
         </p>
       </div>
 
@@ -1808,10 +1811,10 @@
         <div class="arch-cell">
           <div>
             <h3>ランタイム自動補正</h3>
-            <p class="ed-prose">LP、ブログ、CMS連携など見出し25個以下の動的ページ向け。初回のみ数ミリ秒で完了します。</p>
+            <p class="ed-prose">LP、ブログ、CMS連携など見出し25個以下の動的ページ向け。初回のみ輪郭を計測し、以降はキャッシュで即座に適用します。</p>
           </div>
           <div class="arch-meta">
-            <span>実行負荷 <strong>2–6 ms</strong></span>
+            <span>実行負荷 <strong>初回 ~10–17 ms / キャッシュ後 &lt; 1 ms</strong></span>
             <span>API <strong>EditorialClientHydrator</strong></span>
           </div>
         </div>
@@ -1856,7 +1859,7 @@
 
   <script type="module">
     import { formatEditorialHtml, formatOpticalHeadingHtml } from "./web/editorial.mjs";
-    import { hydrateOpticalElements, fitProseParagraphs } from "./web/optical-kerning.mjs";
+    import { hydrateOpticalElements, fitProseParagraphs, ensureFontsForText } from "./web/optical-kerning.mjs";
     import { autoCalibrateWao } from "./web/wao-calibrate.mjs";
 
     const HEADING_PRESETS = {
@@ -2236,24 +2239,31 @@
 
     function renderDeltas(liveEl, targetRow) {
       targetRow.textContent = "";
-      let count = 0;
-      liveEl.querySelectorAll("[data-ed-u]").forEach((u) => {
+      const entries = [];
+      liveEl.querySelectorAll("[data-ed-u]").forEach((u, idx) => {
         const ls = parseFloat(u.dataset.solvedLs || "0") || 0;
         const wr = parseFloat(u.dataset.solvedWr || "0") || 0;
         const val = Math.abs(wr) >= 0.004 ? wr : ls;
-        if (Math.abs(val) < 0.006 || count >= 6) return;
+        if (Math.abs(val) < 0.006) return;
+        entries.push({ idx, glyph: u.textContent || "", val });
+      });
+      // Highlight the 6 largest optical adjustments in natural reading order so major punctuation/kana moves stay visible.
+      const top = entries
+        .sort((a, b) => Math.abs(b.val) - Math.abs(a.val))
+        .slice(0, 6)
+        .sort((a, b) => a.idx - b.idx);
+      for (const item of top) {
         const chip = document.createElement("span");
-        chip.className = `delta-chip ${val > 0 ? "is-open" : ""}`;
+        chip.className = `delta-chip ${item.val > 0 ? "is-open" : ""}`;
         const glyphSpan = document.createElement("span");
         glyphSpan.className = "g";
-        glyphSpan.textContent = u.textContent || "";
+        glyphSpan.textContent = item.glyph;
         const valSpan = document.createElement("span");
-        valSpan.textContent = `${val > 0 ? "+" : ""}${val.toFixed(3)}em`;
+        valSpan.textContent = `${item.val > 0 ? "+" : ""}${item.val.toFixed(3)}em`;
         chip.append(glyphSpan, valSpan);
         targetRow.appendChild(chip);
-        count++;
-      });
-      if (!count) {
+      }
+      if (!top.length) {
         const chip = document.createElement("span");
         chip.className = "delta-chip";
         chip.textContent = "GPOS 0.000em";
@@ -2706,6 +2716,8 @@
         const pillar = liveEl.classList.contains("is-gothic") ? "gothic" : "mincho";
         const cal = await getPairCalibration(pillar, weight, parseFloat(getComputedStyle(liveEl).fontSize) || sizePx);
         if (isCurrentSeq(liveEl, token)) applyCalibration(liveEl, cal);
+        const liveCs = getComputedStyle(liveEl);
+        await ensureFontsForText(`${weight} ${parseFloat(liveCs.fontSize) || sizePx}px ${liveCs.fontFamily}`, `${text}国東永書`);
         t0 = performance.now();
         await hydrateOpticalElements(liveEl);
       } finally {
@@ -2855,6 +2867,8 @@
         fontWeight: 600,
         darkMode: isDark,
       });
+      const prologueCs = getComputedStyle(el);
+      await ensureFontsForText(`600 ${parseFloat(prologueCs.fontSize) || 54}px ${prologueCs.fontFamily}`, "文字の呼吸を整えれば、言葉はもっと静かに届く。国東永書");
       const t0 = performance.now();
       await hydrateOpticalElements(el);
       const ms = (performance.now() - t0).toFixed(1);
@@ -3232,20 +3246,49 @@
       requestAnimationFrame(() => syncVerticalStages({ resetScroll: true }));
     }
 
+    function setActiveNav(sceneId) {
+      document.querySelectorAll("[data-nav]").forEach((b) => {
+        const active = b.dataset.nav === sceneId;
+        b.classList.toggle("is-active", active);
+        if (active) b.setAttribute("aria-current", "location");
+        else b.removeAttribute("aria-current");
+      });
+    }
+
     // Bindings
     document.querySelectorAll("[data-nav]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("[data-nav]").forEach((b) => {
-          b.classList.remove("is-active");
-          b.removeAttribute("aria-current");
-        });
-        btn.classList.add("is-active");
-        btn.setAttribute("aria-current", "location");
+        setActiveNav(btn.dataset.nav);
         document.getElementById(btn.dataset.nav)?.scrollIntoView({
           behavior: prefersReducedMotion() ? "auto" : "smooth",
         });
       });
     });
+
+    if (typeof IntersectionObserver === "function") {
+      const navIds = ["scene-01", "scene-02", "scene-03", "scene-04"];
+      const ratios = new Map(navIds.map((id) => [id, 0]));
+      const spy = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) ratios.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0);
+          let bestId = null;
+          let bestRatio = 0;
+          for (const id of navIds) {
+            const r = ratios.get(id) || 0;
+            if (r > bestRatio) {
+              bestRatio = r;
+              bestId = id;
+            }
+          }
+          if (bestId) setActiveNav(bestId);
+        },
+        { rootMargin: "-18% 0px -45% 0px", threshold: [0, 0.15, 0.35, 0.6, 0.85] }
+      );
+      navIds.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) spy.observe(el);
+      });
+    }
 
     document.querySelectorAll("[data-set-polarity]").forEach((btn) => {
       btn.addEventListener("click", () => {

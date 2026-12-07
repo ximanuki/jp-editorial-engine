@@ -95,7 +95,7 @@ pip install -r ~/.agents/skills/jp-editorial-engine/requirements.txt
 node scripts/calibrate_fonts.mjs --jp "A P-OTF A1 Mincho StdN" --en "Adobe Garamond Pro"
 
 # 2. Run 9-invariant 2D optical spacing audit & output a 4-stage designer proofing sheet PNG
-node scripts/audit_spacing.mjs --text "美しいTypographyとひらがなの呼吸" --proof spacing-proof.png
+node scripts/audit_spacing.mjs --text "思考を止めない、新しいワークスペース。" --proof spacing-proof.png
 
 # 3. Audit horizontal & vertical-rl Web Hakogumi across mobile/tablet/desktop viewports
 node scripts/audit_web.mjs http://localhost:3000 --viewports 375,768,1280
@@ -123,22 +123,22 @@ export default function FeatureSection() {
 
       {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護 + WAI-ARIA .ed-sr-only */}
       <EditorialHeading as="h1" fontSizePx={40} tone="neutral">
-        美しいTypographyと和文組版の統合設計
+        生成AI時代のEditorial Designと品質基準
       </EditorialHeading>
 
       {/* Tier 2: 小書き・疎な仮名ペア選択補正 + 和欧分離 */}
       <EditorialLead>
-        ちょっと待って、Officialな見出しや本文の文字間が崩れていませんか？
+        見出しの光学カーニングと本文の箱組みを、最小限のマークアップで自動化します。
       </EditorialLead>
 
-      {/* Tier 3: スマホ〜PC箱組み + 持続可能性 / Next.js 15 保護 + 欧文小文字 0em ロック */}
-      <EditorialText protect={["自社プロダクト名"]}>
-        デジタル出版における組版品質と開発速度の持続可能性を両立するため、見出しの光学カーニングから本文の箱組みまでを一貫して自動化する設計基盤が求められています。Next.js 15やAstroなどの現代的なWeb環境においても、印刷物と変わらない端正な読書体験を実現します。
+      {/* Tier 3: スマホ〜PC箱組み + 複合語 / Next.js 15 保護 + 欧文小文字 0em ロック */}
+      <EditorialText protect={["自社プロダクト名", "デザインシステム"]}>
+        プロダクトの信頼性は、機能の多さだけでなく画面上のテキストがストレスなく読めるかどうかで左右されます。Next.js 15やAstroなどの現代的なWeb環境でも、複合語を守りながらスマホ幅からPC幅まで端正な箱組みを維持します。
       </EditorialText>
 
-      {/* 縦組み見出し・本文: 1〜2桁数字・AI・！？の自動縦中横 (.ed-tcy) + 天地箱組み */}
+      {/* 縦組み見出し・本文: 1〜2桁数字・AI・UI・！？・%の自動縦中横 (.ed-tcy) + 天地箱組み */}
       <EditorialHeading as="h2" vertical>
-        12月4日開催・第38回AI会議
+        二〇二六年12月・編集とUIをめぐる対話
       </EditorialHeading>
     </section>
   );
@@ -174,7 +174,7 @@ node scripts/prekern_html.mjs dist/index.html
 1. **本文（`.ed-prose` / `<EditorialText>`）では `<canvas>` 計測を一切行いません（`0回`）**。  
    本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結し、`fitProseParagraphs` も段落の行数・伸縮率を軽量チェックするだけです。
 2. **`<canvas>` 2D スキャンライン計測が走るのは見出し（`.ed-optical`：`h1`〜`h3`）のみ**です。  
-   さらに `(フォント, OpenType 特徴量, 文字)` 単位でピクセル輪郭をメモリキャッシュ（`_GLYPH_CACHE`）するため、一般的な記事ページ（見出し 5〜15 個・ユニーク 40〜80 文字）での実行時間は **`約 2〜6 ms`**（`document.fonts.ready` 後に 1 回のみ、スクロール中の再計算ゼロ）です。
+   `(フォント, OpenType 特徴量, バリアブル軸, 文字)` 単位でピクセル輪郭をメモリキャッシュ（`_GLYPH_CACHE`）し、インク外接矩形のみを読み出すため、実測（Chrome / `LINE Seed JP`・`Shippori Mincho`）では **初回キャッシュ構築込みで約 7〜17 ms / 見出し、キャッシュ後は約 0.2 ms / 見出し**（見出し 5〜15 個でも合計数 ms、`document.fonts.ready` 後に 1 回のみ、スクロール中の再計算ゼロ）で完了します。
 3. **安全弁（Safety Valves）**：  
    - `<EditorialHeading maxOpticalLength={180}>`：誤って長文段落を見出しコンポーネントに渡した場合でも、180 文字超で自動的に軽量な Tier 2 リード処理へフォールバックします。
    - `<EditorialClientHydrator fitProse={false} />`：1 万字超の単一長文ドキュメントなどで `ResizeObserver` による段落測定すら省きたい場合に無効化できます。
@@ -183,7 +183,7 @@ node scripts/prekern_html.mjs dist/index.html
 
 | パターン | おすすめの用途・ページ規模 | クライアント負荷 / JS 量 | 使う API・コマンド |
 | :--- | :--- | :--- | :--- |
-| **① ランタイム自動補正**<br>（まず試す標準構成） | LP・コーポレートサイト・ブログ記事・CMS 連携などの動的ページ（1 ページの見出し `〜25 個` 目安） | `document.fonts.ready` 後に **`約 2〜6 ms`**<br>（本文 `<canvas>` 計測ゼロ） | `<EditorialHeading>` + `<EditorialText>` + `<EditorialClientHydrator />`<br>※ 事前に `calibrate_fonts.mjs` の CSS を貼ると和欧 CLS もゼロ |
+| **① ランタイム自動補正**<br>（まず試す標準構成） | LP・コーポレートサイト・ブログ記事・CMS 連携などの動的ページ（1 ページの見出し `〜25 個` 目安） | `document.fonts.ready` 後に **初回 `約 7〜17 ms` / 見出し**<br>キャッシュ後は **`約 0.2 ms` / 見出し**（本文 `<canvas>` 計測ゼロ） | `<EditorialHeading>` + `<EditorialText>` + `<EditorialClientHydrator />`<br>※ 事前に `calibrate_fonts.mjs` の CSS を貼ると和欧 CLS もゼロ |
 | **② ビルド時事前焼き込み (`prekern`)**<br>（長文・SSG・JS ゼロ運用） | 見出しが **`30 個以上`** 並ぶ長文ドキュメント／書籍ページ、Astro・Next.js 静的書き出し（SSG）、**クライアント JS `0 KB`・完全ゼロ CLS** を求める本番サイト、PDF 生成 | **ブラウザ実行 `0 ms`**<br>（HTML に `letter-spacing` と和欧変数を静的出力済み） | ビルド後に `node scripts/prekern_html.mjs dist/**/*.html` ＋ `node scripts/calibrate_fonts.mjs` |
 | **③ 本文箱組み＋和欧較正のみ**<br>（フィード・大量テキスト一覧） | SNS タイムライン、検索結果、数百件のカード一覧など、見出しの 1 文字光学カーニングが不要で「語中分割ゼロの改行＋和欧サイズ調和」だけ効かせたい場面 | **ブラウザ計測 `0 ms`**<br>（純粋な `<wbr>` 分割 ＋ CSS のみ） | `<EditorialText>` / `rehypeEditorial` ＋ `calibrate_fonts.mjs`（Hydrator 不要） |
 
@@ -198,7 +198,20 @@ node scripts/prekern_html.mjs dist/index.html
 </p>
 
 1. **ペア単位の 2D 光学ギャップ解法（`web/optical-kerning.mjs`）**  
-   DOM 接続 `<canvas>` に実際の書体・ウェイト・`palt`・オプティカルサイズで描いた字形から、走査線ごとの白（送り幅の端からインクまでの距離）を読み取ります。各字は自分の凹みの白を深さ `0.15em` までだけ持ち、インクのない走査線は `45°` で閉じます（HT Letterspacer の `setDepth` / `diagonize` を、隣り合う 2 字の向かい合う輪郭に対して評価）。知覚上のアキは「平均の白」と「最接近距離」の合成で、目標値はその書体自身の漢字（`国東永書`）どうしのリズムから実測します。字種別の目標値や文字・ペアの対応表は持ちません。詰めは余分な白を取るだけで、その書体の漢字間のインク間隔（走査線上の最接近と字面の水平距離の両方）で止まり、開けるのは書体の送り幅のままでは衝突する組だけです。幅が半角に満たない字（読点・句点・中黒、括弧、一本棒の仮名）は、設計された半角ボディの一部を残します。送り幅の片側に寄せて置かれた字（左右のサイドベアリングの差が `0.25〜0.45em` 以上ある字。読点・句点・括弧がこれに当たりますが、文字の一覧ではなく字形の寸法で判定します）は、開いている側に間を残します。残す量は、詰めの下限に `0.08em` と字形に応じた分を足した値で、背の低い記号はシルエット面積の平方根の `0.8` 倍（句点は読点より大きいので、句点の後ろの方が広くなります）、背の高い括弧はインク幅の `0.35` 倍です。このため括弧の外側は内側より広く残ります。同じ側に寄った字が続く所（`。」`、`（「`）はベタで組み、開いた側どうしが向き合う所（`」「`）で残す間の下限は、2 つ分の和ではなく大きい方の 1 つ分です（1 か所で詰める量の上限 `0.8em` は変えていないので、実際の間はこれより広く残ることがあります）。また、インクの外接矩形どうしの距離がその書体の漢字間の半分ほどを下回り、しかも輪郭が別の高さですれ違っている組（濁点と横棒など）は、漢字間と同じ距離まで開けます。
+   DOM 接続 `<canvas>` に実書体・ウェイト・`palt`・オプティカルサイズで描画した字形から走査線ごとの白を読み取り、隣り合う 2 字の向かい合う輪郭を直接解きます。各字の凹みは深さ `0.15em` まで保持して `45°` で閉じ（HT Letterspacer の `setDepth` / `diagonize`）、**平均の白**と**最接近距離**の合成をその書体自身の漢字（`国東永書`）のリズムへ合わせます。字種別の目標値や文字・ペアの対応表は一切持ちません。
+
+   <details>
+   <summary>約物・括弧・すれ違い輪郭の幾何ルール詳細（定数と条件）</summary>
+
+   - **詰めと開きの境界**: 詰めは余分な白を取り除くだけで、その書体の漢字間のインク間隔（走査線上の最接近と字面の水平距離の両方）で止めます。開けるのは、書体の送り幅のままでは衝突する組だけです。
+   - **半角未満の字形**: 読点・句点・中黒・括弧・一本棒の仮名のようにインク幅が半角に満たない字は、設計された半角ボディの一部を残します。
+   - **片寄り字形（約物・括弧）の「間」**: 左右のサイドベアリング差が `0.25〜0.45em` 以上ある字は、文字一覧ではなく寸法から判定し、開いている側に「詰めの下限 ＋ `0.08em` ＋ 字形に応じた分」を残します。
+     - 背の低い記号: シルエット面積の平方根 × `0.8`（句点は読点より大きいため、句点の後ろの方が広く残ります）
+     - 背の高い括弧: インク幅 × `0.35`（括弧の外側が内側より広く残ります）
+   - **連続約物・括弧の扱い**: 同じ側に寄った字が続く所（`。」`、`（「`）はベタで組み、開いた側どうしが向き合う所（`」「`）で残す下限は 2 つ分の和ではなく大きい方の 1 つ分です（1 か所の詰め上限 `0.8em` は共通のため、実際の間は下限より広く残ることがあります）。
+   - **異高さすれ違いの補修**: インクの外接矩形どうしの距離が漢字間の半分ほどを下回り、かつ輪郭が別の高さですれ違う組（濁点と横棒など）は、漢字間と同じ距離まで開けます。
+
+   </details>
 2. **欧文 GPOS `kern`・合字（`ffi`/`fl`）・語間の無分割保護**  
    英単語や連続欧文フレーズを1文字 `<span>` に分割せず単一ランとして保持することで、HarfBuzz の GPOS カーニング（`WA`, `AV`, `LT`, `Ty`, `Of`）と合字を 100% 維持。純欧文見出し（`.ed-latin-pure`）の等倍維持、単独 ALL CAPS 見出し（`.ed-caps-phrase`）での字間 `+0.045em` × 語間 `word-spacing: +0.09em` 連動、および和欧境界の左右対称クッション（`--ed-wao-right`）を備えます。
 3. **縦組み（`vertical-rl`）2D 垂直輪郭ソルバー・自動縦中横・天地箱組み**  
@@ -250,13 +263,20 @@ jp-editorial-engine/
 │   ├── wao-calibrate.mjs (.d.ts)    # First-principles Wao-konshoku geometry & runtime auto-calibrator
 │   ├── react.mjs (.d.ts)            # Next.js RSC & React <EditorialHeading>, <EditorialLead>, <EditorialText>
 │   └── rehype-editorial.mjs (.d.ts) # Astro / @next/mdx / Unified Rehype AST plugin
+├── tests/
+│   ├── invariants.test.mjs          # Zero-table / ASCII pure-math / GPOS protection / 0-canvas prose tests
+│   ├── optical-model.test.mjs       # 2D contour envelope, bypass, Euclidean stop & symmetry unit tests
+│   ├── wao-calibrate.test.mjs       # Companion-Latin scaling, baseline shift & word-space clamp tests
+│   └── editorial-api.test.mjs       # HTML/Lead/Rehype parity, `tcy: false`, entity safety & feature flag tests
 ├── scripts/
 │   ├── calibrate_fonts.mjs          # Build-time zero-CLS (JP, Latin) font-pair calibrator CLI
 │   ├── prekern_html.mjs             # Build-time Headless Chrome HTLS optical pre-kerner CLI
 │   ├── audit_spacing.mjs            # 9-invariant 2D scanline optical auditor & 4-stage PNG generator
 │   ├── audit_web.mjs                # Multi-viewport horizontal & vertical-rl Chrome CDP Hakogumi auditor
-│   ├── render_readme_assets.mjs     # Reproducible Headless Chrome Darkroom & Silver Paper README asset renderer
-│   ├── render_banner_pills.mjs      # Reproducible Headless Chrome Pill Live Demo banner renderer
+│   ├── kern_calibrator.mjs          # Interactive kerning calibration studio launcher (uses scripts/kern-calibrator/)
+│   ├── kern-calibrator/             # Browser UI assets for pairwise optical ground-truth calibration
+│   ├── render_readme_assets.mjs     # Reproducible Headless Chrome README & OGP asset renderer (dev-only)
+│   ├── render_banner_pills.mjs      # Reproducible Headless Chrome Pill Live Demo banner renderer (dev-only)
 │   ├── build_pdf.py                 # 1-command Markdown -> pre-kerned Hakogumi PDF + coordinate audit CLI
 │   ├── word_segmenter.py            # Janome POS morphological <wbr> + UAX#14 \u2060 + Wao isolator
 │   ├── audit_typesetting.py         # PyMuPDF 5-point coordinate bbox auditor CLI
@@ -264,11 +284,11 @@ jp-editorial-engine/
 └── assets/
     ├── editorial-web.css            # Full-spectrum Web stylesheet (GPOS Metrics, Wao, vertical Hakogumi, tcy)
     ├── editorial-hakogumi.css       # Reference A4 print stylesheet (1L rhythm, Wao & vertical support)
-    ├── hero-banner-{dark,light}.png # Masthead monograph header (Darkroom / Silver Paper + hero-banner.png fallback)
-    ├── live-demo-banner-{dark,light}.png # Inverted Editorial Pill clickable README demo banner (Darkroom / Silver Paper)
-    ├── specimen-comparison-{dark,light}.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
-    ├── spacing-proof-{dark,light}.png # FIG. 02 2D pairwise optical contour & WAO proof plate
-    ├── architecture-flow-{dark,light}.png # FIG. 03 Unified Web & Print PDF closed-loop schematic
+    ├── hero-banner-light.png        # Silver Paper masthead monograph header
+    ├── live-demo-banner-{dark,light}.png # Inverted Editorial Pill clickable README demo banner (Dark / Light)
+    ├── specimen-comparison-light.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
+    ├── spacing-proof-light.png      # FIG. 02 2D pairwise optical contour & WAO proof plate
+    ├── architecture-flow-light.png  # FIG. 03 Unified Web & Print PDF closed-loop schematic
     └── og-image.png                 # 1280x640 GitHub Social Preview & Vercel OGP card
 ```
 
