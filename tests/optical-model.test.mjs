@@ -629,7 +629,49 @@ test("sides without raw profiles are solved by the envelope rules alone", () => 
   const strip = (s) => ({ script: s.script, lead: s.lead, trail: s.trail, fullBody: s.fullBody, leadInk: s.leadInk, trailInk: s.trailInk, leadPause: s.leadPause, trailPause: s.trailPause });
   const plain = solveOpticalGaps(full.sides.map(strip), full.reference, { stepEm: STEP });
   const off = solveOpticalLine(line([diag, BLOCK, diag]), {
-    model: { ...NO_PITCH, ...NO_AIR, overhangGain: 0, overhangDeadzoneEm: 9, projectionBoost: 0, euclidRatio: 0, minInkClearanceEm: 0 },
+    model: { ...NO_PITCH, ...NO_AIR, overhangGain: 0, overhangDeadzoneEm: 9, projectionBoost: 0, euclidRatio: 0, minInkClearanceEm: 0, pinchMaxReliefEm: 0 },
   });
   for (let i = 0; i < plain.delta.length; i++) close(plain.delta[i], off.delta[i]);
+});
+
+test("local edge pinch relieves a narrow corner protrusion without relaxing walls or 2D clearance", () => {
+  // Narrow corner protrusion (top ~6% of core rows sits at 0.08em, the rest wide open at 0.34em)
+  const cornerPinch = glyph(
+    () => 0.2,
+    (t) => (t <= 0.06 ? 0.08 : 0.34),
+  );
+  // Wide vertical wall facing at the same 0.08em across half the core height
+  const flatWall = glyph(
+    () => 0.2,
+    (t) => (t <= 0.5 ? 0.08 : 0.34),
+  );
+  // Narrow protrusion in the middle of the face (not near top/bottom edge)
+  const midPinch = glyph(
+    () => 0.2,
+    (t) => (t >= 0.47 && t <= 0.53 ? 0.08 : 0.34),
+  );
+  const receiver = glyph(() => 0.08, () => 0.2);
+
+  const offCorner = solveOpticalLine(line([cornerPinch, receiver]), { model: { pinchMaxReliefEm: 0 }, trace: true });
+  const onCorner = solveOpticalLine(line([cornerPinch, receiver]), { trace: true });
+  const onWall = solveOpticalLine(line([flatWall, receiver]), { trace: true });
+  const onMid = solveOpticalLine(line([midPinch, receiver]), { trace: true });
+
+  assert.ok(onCorner.gaps[0].trace.pinchRelief > 0.01, "expected positive pinchRelief on narrow corner protrusion");
+  assert.ok(onCorner.delta[0] < offCorner.delta[0] - 0.01, "corner protrusion should tighten beyond baseline");
+  assert.equal(onWall.gaps[0].trace.pinchRelief, 0, "wide wall must receive zero pinchRelief");
+  assert.equal(onMid.gaps[0].trace.pinchRelief, 0, "mid-face protrusion must receive zero pinchRelief");
+
+  // Mirror symmetry holds with pinchRelief active
+  const mirroredL = glyph(() => 0.2, () => 0.08);
+  const mirroredR = glyph((t) => (t <= 0.06 ? 0.08 : 0.34), () => 0.2);
+  const mir = solveOpticalLine(line([mirroredL, mirroredR]), { trace: true });
+  close(onCorner.delta[0], mir.delta[0]);
+  close(onCorner.gaps[0].trace.pinchRelief, mir.gaps[0].trace.pinchRelief);
+
+  // Absolute 2D clearance floor is never violated even when pinch relief is large
+  const veryClose = glyph(() => 0.2, (t) => (t <= 0.06 ? 0.04 : 0.38));
+  const closeRecv = glyph(() => 0.04, () => 0.2);
+  const safe = solveOpticalLine(line([veryClose, closeRecv]), { trace: true });
+  assert.ok(safe.delta[0] >= 0, "minInkClearanceEm must prevent tightening an already tight pinch");
 });

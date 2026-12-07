@@ -125,6 +125,20 @@ export interface OpticalModel {
   collisionMinEm: number;
   /** Two formed inks are never left closer than this in 2D (em). */
   minInkClearanceEm: number;
+  /** Local edge pinch relief: minimum `mean - min` span (em) on same-script formed pairs. */
+  pinchMinSpanEm: number;
+  /** Vertical band above the closest raw same-row gap counted as part of the pinch (em). */
+  pinchBandEm: number;
+  /** Maximum share of core rows allowed inside `pinchBandEm` for a pinch (vs a wall). */
+  pinchMaxCover: number;
+  /** Only a near point within this distance of the top or bottom face edge qualifies (em), and its fade. */
+  pinchEdgeReachEm: number;
+  pinchEdgeFadeEm: number;
+  /** Relief gain per em of span beyond `pinchMinSpanEm`, capped at `pinchMaxReliefEm`. */
+  pinchGain: number;
+  pinchMaxReliefEm: number;
+  /** Share of `pinchRelief` applied to the perceived rhythm gap target. */
+  pinchTargetShare: number;
 }
 
 export declare const OPTICAL_MODEL: Readonly<OpticalModel>;
@@ -135,6 +149,7 @@ export declare const VERTICAL_OPTICAL_MODEL: Readonly<{
   fullBodyStrength: number;
   scriptSwitchEm: number;
   verticalStrengthScale: number;
+  pinchMaxReliefEm: number;
 }>;
 export declare const OPTICAL_STRENGTH_PRESETS: Readonly<Record<OpticalStrengthPreset, number>>;
 export declare function resolveOpticalStrength(value: unknown, fallback?: number): number;

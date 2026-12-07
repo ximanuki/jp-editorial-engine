@@ -820,6 +820,7 @@ export const VERTICAL_OPTICAL_MODEL = Object.freeze({
   fullBodyStrength: 0.15,
   scriptSwitchEm: 0.045,
   verticalStrengthScale: 0.45,
+  pinchMaxReliefEm: 0,
 });
 
 function getJpVerticalReferenceBand(jpFontCss, cFeatures, jpVariation = "normal") {
@@ -1076,6 +1077,7 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
     minInkClearanceEm: VERTICAL_OPTICAL_MODEL.minInkClearanceEm,
     fullBodyStrength: VERTICAL_OPTICAL_MODEL.fullBodyStrength,
     scriptSwitchEm: VERTICAL_OPTICAL_MODEL.scriptSwitchEm,
+    pinchMaxReliefEm: VERTICAL_OPTICAL_MODEL.pinchMaxReliefEm,
     ...(options.model || {}),
   };
   const { delta, gaps } = solveOpticalLine(geometry, {

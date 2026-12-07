@@ -136,6 +136,18 @@ export const OPTICAL_MODEL = Object.freeze({
   collisionMinEm: 0.03,
   // Two formed inks are never left closer than this in 2D (0.08em once the output's 0.004em dead zone is taken off)
   minInkClearanceEm: 0.084,
+  // Local edge pinch (same script, two formed glyphs). When facing contours come close only in a
+  // narrow vertical band near the top or bottom edge of the face (e.g. a small diacritic corner or tip)
+  // while the rest of the boundary stays wide open (`mean - min` above `pinchMinSpanEm`), relieve the
+  // single-row approach/2D floors and perceived target without relaxing `minInkClearanceEm`.
+  pinchMinSpanEm: 0.115,
+  pinchBandEm: 0.055,
+  pinchMaxCover: 0.13,
+  pinchEdgeReachEm: 0.12,
+  pinchEdgeFadeEm: 0.06,
+  pinchGain: 1.9,
+  pinchMaxReliefEm: 0.06,
+  pinchTargetShare: 0.9,
 });
 
 /**
@@ -348,6 +360,7 @@ export function solveOpticalGaps(sides, reference, options = {}) {
     let openAir = 0;
     let approachAir = 0;
     let heavyAir = 0;
+    let pinchRelief = 0;
     const shaped = formed && aWest === bWest && Number.isFinite(a.densityTrail) && Number.isFinite(b.densityLead);
     if (shaped) {
       const maxDensity = Math.max(a.densityTrail, b.densityLead);
@@ -360,22 +373,55 @@ export function solveOpticalGaps(sides, reference, options = {}) {
       heavyAir = clamp01(1 - 0.5 * (maxDensity + minDensity)) * heavyExcess * model.heavyStrokeGain;
       openAir = mutualSparse * model.sparsityTargetEm + barAir + heavyAir;
       approachAir = mutualSparse * model.sparsityApproachEm + model.tJunctionApproachShare * barAir + model.heavyApproachShare * heavyAir;
+
+      if (barAir === 0 && model.pinchMaxReliefEm > 0) {
+        const pinchSpan = gStd.mean - gStd.min;
+        if (pinchSpan > model.pinchMinSpanEm) {
+          const edgeEm = Math.min(gStd.nearRow, gStd.coreRows - 1 - gStd.nearRow) * stepEm;
+          const edge = clamp01((model.pinchEdgeReachEm - edgeEm) / Math.max(1e-6, model.pinchEdgeFadeEm));
+          if (edge > 0) {
+            const pStart = core ? core.start : 0;
+            const pEnd = core ? core.end : Math.min(a.rawTrail.length, b.rawLead.length);
+            const pLen = Math.max(1, pEnd - pStart);
+            let minRaw = Infinity;
+            for (let r = pStart; r < pEnd; r++) {
+              const rd = a.rawTrail[r] + b.rawLead[r];
+              if (rd < minRaw) minRaw = rd;
+            }
+            if (Number.isFinite(minRaw)) {
+              const bandLim = minRaw + model.pinchBandEm;
+              let closeRows = 0;
+              for (let r = pStart; r < pEnd; r++) {
+                if (a.rawTrail[r] + b.rawLead[r] <= bandLim) closeRows++;
+              }
+              const cover = closeRows / pLen;
+              const narrow = clamp01((model.pinchMaxCover - cover) / Math.max(1e-6, model.pinchMaxCover * 0.5));
+              const bodyScale = a.fullBody && b.fullBody ? model.fullBodyStrength : 1;
+              pinchRelief = Math.min(
+                model.pinchMaxReliefEm,
+                edge * narrow * bodyScale * model.pinchGain * (pinchSpan - model.pinchMinSpanEm)
+              );
+            }
+          }
+        }
+      }
     }
 
     // 4. Tsume removes excess white: the perceived gap is pulled DOWN to the font's own rhythm, never up.
-    let tighten = Math.min(0, reference.targetGap + extra + openAir - g.gap + model.deadbandEm);
+    const perceivedGap = g.gap + model.pinchTargetShare * pinchRelief;
+    let tighten = Math.min(0, reference.targetGap + extra + openAir - perceivedGap + model.deadbandEm);
     if (a.fullBody && b.fullBody) tighten *= model.fullBodyStrength;
     tighten *= strength;
     const wanted = tighten;
 
     // ...and stops at the first of these floors:
     // (a) the closest approach of the two envelopes reaches the font's own ink gap
-    const stopApproach = model.minApproachRatio * reference.minInk + extra + approachAir - wedgeRelief - g.min;
+    const stopApproach = model.minApproachRatio * reference.minInk + extra + approachAir - wedgeRelief - pinchRelief - g.min;
     // (b) the true 2D distance between the two inks reaches the font's own ink clearance (two parallel
     //     diagonals are closer than any single scanline shows)
     let stopEuclid = -Infinity;
     if (formed && reference.minEuclid > 0) {
-      const radius = model.euclidRatio * reference.minEuclid + extra + model.euclidAirShare * approachAir - wedgeRelief;
+      const radius = model.euclidRatio * reference.minEuclid + extra + model.euclidAirShare * approachAir - wedgeRelief - pinchRelief;
       if (radius > 0) stopEuclid = measureEuclidStop(a.rawTrail, b.rawLead, radius, stepEm) - kern;
     }
     // (c) the two ink boxes reach the font's own box gap, relieved by the vertical bypass
@@ -432,7 +478,7 @@ export function solveOpticalGaps(sides, reference, options = {}) {
     else if (stop === stopProj) g.rule = "box";
     else g.rule = "approach";
     if (options.trace) {
-      g.trace = { wanted, stopApproach, stopEuclid, stopProj, stopPitch, stopPause, extra, openAir, approachAir, heavyAir, wedgeRelief, wallOpen, open, beta };
+      g.trace = { wanted, stopApproach, stopEuclid, stopProj, stopPitch, stopPause, extra, openAir, approachAir, heavyAir, wedgeRelief, pinchRelief, wallOpen, open, beta };
     }
   }
   return { delta, gaps };
