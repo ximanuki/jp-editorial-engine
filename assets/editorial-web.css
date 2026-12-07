@@ -1,11 +1,12 @@
 /* ==========================================================================
-   editorial-web.css (v3.1)
+   editorial-web.css (v3.2)
    Full-Spectrum Japanese & Latin Editorial Stylesheet for Next.js / Astro / React
    - Wrapped in `@layer editorial` for frictionless Tailwind v4 / CSS Modules coexistence
+   - Orthogonal tracking (`--ed-tracking`) + 9 agent-ready medium presets (`[data-ed-preset]`)
    - Native Latin Metrics + GPOS `kern` / `liga` / `font-optical-sizing: auto`
    - ALL CAPS tracking (`--ed-caps-tracking`) + GPOS `kern` preservation
    - Smartphone-and-up Hakogumi (`>= 300px` justify + `palt` + `--ed-fit-offset`)
-   - Dark-mode irradiation compensation, mood tones, vertical-rl + `.ed-tcy`, `.ed-hanging`
+   - Dark-mode irradiation compensation, 6 mood tones, vertical-rl + `.ed-tcy`, `.ed-hanging`
    ========================================================================== */
 
 @layer editorial {
@@ -17,7 +18,11 @@
   --ed-wao-right: 0em;
   --ed-caps-scale: 0.96;
   --ed-caps-tracking: 0.045em;
+  --ed-caps-tracking-ratio: 0.45;
 
+  /* Orthogonal tracking variables: leave `--ed-tracking` unset at `:root` so explicit
+     `--ed-tracking` overrides preset tier defaults (`--ed-heading-tracking`, etc.) cleanly. */
+  --ed-heading-tracking: 0em;
   --ed-tone-offset: 0em;
   --ed-irradiation-offset: 0em;
   --ed-fit-offset: 0em;
@@ -51,6 +56,145 @@
 [data-ed-tone="airy"] {
   --ed-tone-offset: 0.028em;
 }
+[data-ed-tone="relaxed"] {
+  --ed-tone-offset: 0.065em;
+}
+[data-ed-tone="spacious"] {
+  --ed-tone-offset: 0.12em;
+}
+[data-ed-tone="monumental"] {
+  --ed-tone-offset: 0.2em;
+}
+
+/* Agent-ready Medium Presets (`data-ed-preset="..."`, synced with `web/core/presets.mjs`) */
+[data-ed-preset="ui"] {
+  --ed-heading-tracking: 0em;
+  --ed-lead-tracking: 0.005em;
+  --ed-prose-tracking: 0.005em;
+  --ed-heading-line-height: 1.28;
+  --ed-lead-line-height: 1.6;
+  --ed-prose-line-height: 1.65;
+  --ed-measure-min: 28ch;
+  --ed-measure-max: 42ch;
+  --ed-caps-tracking-ratio: 0.35;
+}
+[data-ed-preset="lp"] {
+  --ed-heading-tracking: -0.01em;
+  --ed-lead-tracking: 0.015em;
+  --ed-prose-tracking: 0.015em;
+  --ed-heading-line-height: 1.16;
+  --ed-lead-line-height: 1.7;
+  --ed-prose-line-height: 1.78;
+  --ed-measure-min: 30ch;
+  --ed-measure-max: 40ch;
+  --ed-caps-tracking-ratio: 0.4;
+}
+[data-ed-preset="editorial"] {
+  --ed-heading-tracking: 0.01em;
+  --ed-lead-tracking: 0.018em;
+  --ed-prose-tracking: 0.018em;
+  --ed-heading-line-height: 1.3;
+  --ed-lead-line-height: 1.78;
+  --ed-prose-line-height: 1.85;
+  --ed-measure-min: 32ch;
+  --ed-measure-max: 42ch;
+  --ed-caps-tracking-ratio: 0.45;
+}
+[data-ed-preset="book"] {
+  --ed-heading-tracking: 0.035em;
+  --ed-lead-tracking: 0.028em;
+  --ed-prose-tracking: 0.028em;
+  --ed-heading-line-height: 1.42;
+  --ed-lead-line-height: 1.88;
+  --ed-prose-line-height: 1.95;
+  --ed-measure-min: 32ch;
+  --ed-measure-max: 40ch;
+  --ed-caps-tracking-ratio: 0.45;
+}
+[data-ed-preset="magazine"] {
+  --ed-heading-tracking: 0.045em;
+  --ed-lead-tracking: 0.025em;
+  --ed-prose-tracking: 0.02em;
+  --ed-heading-line-height: 1.24;
+  --ed-lead-line-height: 1.78;
+  --ed-prose-line-height: 1.82;
+  --ed-measure-min: 22ch;
+  --ed-measure-max: 34ch;
+  --ed-caps-tracking-ratio: 0.45;
+}
+[data-ed-preset="luxury"] {
+  --ed-heading-tracking: 0.14em;
+  --ed-lead-tracking: 0.06em;
+  --ed-prose-tracking: 0.045em;
+  --ed-heading-line-height: 1.45;
+  --ed-lead-line-height: 1.95;
+  --ed-prose-line-height: 2.05;
+  --ed-measure-min: 24ch;
+  --ed-measure-max: 36ch;
+  --ed-caps-tracking-ratio: 0.55;
+}
+[data-ed-preset="poster"] {
+  --ed-heading-tracking: 0.18em;
+  --ed-lead-tracking: 0.08em;
+  --ed-prose-tracking: 0.03em;
+  --ed-heading-line-height: 1.18;
+  --ed-lead-line-height: 1.72;
+  --ed-prose-line-height: 1.75;
+  --ed-measure-min: 20ch;
+  --ed-measure-max: 32ch;
+  --ed-caps-tracking-ratio: 0.6;
+}
+[data-ed-preset="docs"] {
+  --ed-heading-tracking: 0.005em;
+  --ed-lead-tracking: 0.012em;
+  --ed-prose-tracking: 0.012em;
+  --ed-heading-line-height: 1.34;
+  --ed-lead-line-height: 1.7;
+  --ed-prose-line-height: 1.76;
+  --ed-measure-min: 38ch;
+  --ed-measure-max: 48ch;
+  --ed-caps-tracking-ratio: 0.35;
+}
+[data-ed-preset="slide"] {
+  --ed-heading-tracking: 0.02em;
+  --ed-lead-tracking: 0.02em;
+  --ed-prose-tracking: 0.015em;
+  --ed-heading-line-height: 1.22;
+  --ed-lead-line-height: 1.55;
+  --ed-prose-line-height: 1.6;
+  --ed-measure-min: 18ch;
+  --ed-measure-max: 30ch;
+  --ed-caps-tracking-ratio: 0.45;
+}
+
+[data-ed-preset] .ed-heading,
+.ed-heading[data-ed-preset] {
+  line-height: var(--ed-heading-line-height);
+}
+[data-ed-preset] .ed-lead,
+.ed-lead[data-ed-preset] {
+  line-height: var(--ed-lead-line-height);
+}
+[data-ed-preset] .ed-prose,
+.ed-prose[data-ed-preset] {
+  line-height: var(--ed-prose-line-height);
+}
+[data-ed-preset="ui"] .ed-prose,
+[data-ed-preset="poster"] .ed-prose,
+[data-ed-preset="slide"] .ed-prose,
+.ed-prose[data-ed-preset="ui"],
+.ed-prose[data-ed-preset="poster"],
+.ed-prose[data-ed-preset="slide"] {
+  text-align: left;
+}
+[data-ed-preset="book"] .ed-prose,
+[data-ed-preset="magazine"] .ed-prose,
+[data-ed-preset="luxury"] .ed-prose,
+.ed-prose[data-ed-preset="book"],
+.ed-prose[data-ed-preset="magazine"],
+.ed-prose[data-ed-preset="luxury"] {
+  hanging-punctuation: allow-end;
+}
 
 /* 1. Tier 3 Prose Paragraphs, Lists & Table Cells (.ed-prose) */
 .ed-prose,
@@ -66,7 +210,7 @@
   font-optical-sizing: auto;
   text-spacing-trim: trim-start;
   text-autospace: normal;
-  letter-spacing: calc(0.012em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
+  letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   text-align: left;
 }
 
@@ -89,7 +233,7 @@
   .ed-container dd,
   .ed-container blockquote {
     font-feature-settings: "palt" 1, "kern" 1;
-    letter-spacing: calc(0.006em + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
+    letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.006em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   }
 }
 
@@ -102,7 +246,7 @@
   font-optical-sizing: auto;
   font-feature-settings: "palt" 1, "kern" 1;
   text-autospace: normal;
-  letter-spacing: calc(0.015em + var(--ed-tone-offset) + var(--ed-irradiation-offset));
+  letter-spacing: calc(var(--ed-tracking, var(--ed-lead-tracking, 0.015em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset));
   text-align: left;
   text-wrap: pretty;
 }
@@ -122,7 +266,7 @@
   font-optical-sizing: auto;
   font-feature-settings: "palt" 1;
   text-autospace: normal;
-  letter-spacing: calc(var(--ed-tone-offset) + var(--ed-irradiation-offset));
+  letter-spacing: calc(var(--ed-tracking, var(--ed-heading-tracking, 0em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset));
   text-align: left;
   text-wrap: balance;
 }
@@ -130,14 +274,18 @@
 .ed-optical {
   letter-spacing: 0em;
   text-autospace: no-autospace;
+  --ed-opt-track: var(--ed-tracking, var(--ed-heading-tracking, 0em));
 }
 
 /* CJK optical units are single glyphs whose gaps are solved from their real contours.
    Font pair-kerning between them is switched off so the rendered gap is exactly the solved one:
    Blink applies a CJK GPOS pair only when both neighbours happen to share one letter-spacing value,
-   which would make the result depend on unrelated deltas. Latin runs keep `font-kerning: normal`. */
-.ed-optical [data-ed-u]:not(.ed-latin):not(.ed-caps):not(.ed-caps-phrase):not(.ed-caps-optical):not(.ed-tcy) {
+   which would make the result depend on unrelated deltas. Latin runs keep `font-kerning: normal`.
+   Uniform air (`--ed-opt-track`) rides on `margin-inline-end` orthogonally to inline `letter-spacing`,
+   so tight & wide aki-gumi (horizontal and vertical-rl) work with zero canvas re-solve and no `maxOpenEm` cap. */
+.ed-optical [data-ed-u]:where(:not(.ed-latin):not(.ed-caps):not(.ed-caps-phrase):not(.ed-caps-optical):not(.ed-tcy)) {
   font-kerning: none;
+  margin-inline-end: var(--ed-opt-track, 0em);
 }
 
 .ed-sr-only {
@@ -162,7 +310,7 @@
   vertical-align: var(--ed-latin-shift, 0em);
   letter-spacing: var(--ed-latin-tracking, 0em) !important;
   word-spacing: var(--ed-latin-word-space, 0em);
-  margin-inline-end: var(--ed-wao-right, 0em);
+  margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
   font-kerning: normal;
   font-optical-sizing: auto;
   font-variant-ligatures: common-ligatures contextual;
@@ -216,9 +364,10 @@ u .ed-latin,
    so inter-word spaces stay >= 2x wider than tracked inter-letter stems while preserving GPOS (`AV`, `LT`)! */
 .ed-caps-phrase {
   font-size: 1em;
-  letter-spacing: calc(0.045em + var(--ed-irradiation-offset)) !important;
-  word-spacing: 0.09em !important;
-  margin-inline-end: var(--ed-wao-right, 0em);
+  --ed-caps-extra: calc(max(0em, var(--ed-opt-track, 0em)) * var(--ed-caps-tracking-ratio, 0.45));
+  letter-spacing: calc(0.045em + var(--ed-irradiation-offset) + var(--ed-caps-extra)) !important;
+  word-spacing: calc(0.09em + max(0em, var(--ed-opt-track, 0em)) * 0.9) !important;
+  margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
   font-kerning: normal;
   font-optical-sizing: auto;
   font-feature-settings: "kern" 1, "cpsp" 1;
@@ -228,8 +377,9 @@ u .ed-latin,
 .ed-caps {
   font-size: calc(1em * var(--ed-caps-scale, 0.96));
   vertical-align: var(--ed-latin-shift, 0em);
-  letter-spacing: calc(var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)) !important;
-  margin-inline-end: calc(var(--ed-wao-right, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset)));
+  --ed-caps-extra: calc(max(0em, var(--ed-opt-track, 0em)) * var(--ed-caps-tracking-ratio, 0.45));
+  letter-spacing: calc(var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra)) !important;
+  margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra)));
   font-kerning: normal;
   font-optical-sizing: auto;
   font-feature-settings: "kern" 1, "cpsp" 1;
@@ -239,7 +389,7 @@ u .ed-latin,
   font-size: calc(1em * var(--ed-caps-scale, 0.96));
   vertical-align: var(--ed-latin-shift, 0em);
   letter-spacing: 0em;
-  margin-inline-end: var(--ed-wao-right, 0em);
+  margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
   font-kerning: normal;
   font-feature-settings: "kern" 1, "cpsp" 1;
 }
@@ -313,8 +463,18 @@ u .ed-latin,
   letter-spacing: 0em !important;
   text-indent: 0;
   vertical-align: baseline;
-  margin-inline-end: var(--ed-wao-right, 0em);
+  margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
   font-feature-settings: "tnum" 1, "hwid" 0;
+}
+
+/* Trailing optical unit carries zero extra tracking so centered/right-aligned headings stay optically balanced */
+.ed-optical [aria-hidden="true"] > [data-ed-u]:last-child,
+.ed-optical [aria-hidden="true"] > :last-child > [data-ed-u]:last-child {
+  margin-inline-end: 0em;
+}
+.ed-optical [aria-hidden="true"] > .ed-caps:last-child,
+.ed-optical [aria-hidden="true"] > :last-child > .ed-caps:last-child {
+  margin-inline-end: calc(-1 * (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra, 0em)));
 }
 
 /* 6. Utilities */
@@ -338,6 +498,11 @@ u .ed-latin,
 /* Optional hanging punctuation for flush right/bottom optical edges (JLReq §3.8.2) */
 .ed-hanging {
   hanging-punctuation: allow-end;
+}
+
+/* Optional comfortable line measure driven by the active `[data-ed-preset]` (defaults to 42ch) */
+.ed-measure {
+  max-inline-size: var(--ed-measure-max, 42ch);
 }
 
 .ed-nowrap,

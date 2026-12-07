@@ -1,7 +1,10 @@
-export type WritingDirection = "horizontal" | "vertical";
-export type SpacingTone = "tight" | "neutral" | "airy" | number;
+import type { MediumPresetName } from "./presets.js";
 
-export type OpticalStrengthPreset = "book" | "editorial" | "display" | "poster";
+export type WritingDirection = "horizontal" | "vertical";
+export type SpacingTonePreset = "tight" | "neutral" | "airy" | "relaxed" | "spacious" | "monumental";
+export type SpacingTone = SpacingTonePreset | number;
+
+export type OpticalStrengthPreset = "none" | "subtle" | "book" | "editorial" | "display" | "poster";
 export type OpticalStrength = number | OpticalStrengthPreset;
 
 export interface OpticalKerningOptions {
@@ -9,7 +12,12 @@ export interface OpticalKerningOptions {
   fontSizePx?: number;
   fontWeight?: number;
   darkMode?: boolean;
+  /** Agent-ready medium preset (`"ui" | "lp" | "editorial" | "book" | "magazine" | "luxury" | "poster" | "docs" | "slide"`). */
+  preset?: MediumPresetName;
+  /** Spacing mood axis (`"tight" | "neutral" | "airy" | "relaxed" | "spacious" | "monumental"` or numeric `em`). */
   tone?: SpacingTone;
+  /** Explicit uniform tracking (`em` number or `"0.14em"` string) applied orthogonally via `--ed-tracking` (overrides preset tracking). */
+  tracking?: number | string;
   fontFamily?: string;
   latinFontFamily?: string;
   latinScale?: number;
@@ -152,7 +160,11 @@ export declare const VERTICAL_OPTICAL_MODEL: Readonly<{
   pinchMaxReliefEm: number;
 }>;
 export declare const OPTICAL_STRENGTH_PRESETS: Readonly<Record<OpticalStrengthPreset, number>>;
+export declare const SPACING_TONE_PRESETS: Readonly<Record<SpacingTonePreset, number>>;
 export declare function resolveOpticalStrength(value: unknown, fallback?: number): number;
+export declare function resolveSpacingTone(value: unknown, fallback?: number): number;
+export declare function resolveTrackingEm(value: unknown, fallback?: number): number;
+export declare function formatEmValue(value: number): string;
 
 export interface PairGap {
   /** Mean distance between the two facing envelopes on the core rows (em). */

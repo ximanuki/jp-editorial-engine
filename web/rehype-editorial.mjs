@@ -18,7 +18,24 @@ import {
   splitGraphemes,
   tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
-import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
+import {
+  tokenizeWaoSegment,
+  computeOpticalWbrIndices,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
+} from "./core/wao-tokens.mjs";
+import { getMediumPreset } from "./core/presets.mjs";
+
+function appendInlineStyle(node, decl) {
+  node.properties = node.properties || {};
+  const cur = typeof node.properties.style === "string" ? node.properties.style.trim() : "";
+  if (!cur) {
+    node.properties.style = decl;
+  } else {
+    node.properties.style = cur.endsWith(";") ? `${cur} ${decl}` : `${cur}; ${decl}`;
+  }
+}
 
 const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math", "rt", "rp"]);
 const TARGET_CONTAINERS = new Set(["p", "li", "td", "th", "blockquote", "dd", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]);
@@ -203,17 +220,21 @@ function transformOpticalHeadingChildren(children, tag, opts) {
 export default function rehypeEditorial(options = {}) {
   const {
     protect = [],
-    minTailChars = 4,
     addClasses = true,
     waoIsolate = true,
     tcy = true,
     opticalHeadings = true,
     direction = "horizontal",
+    preset,
     tone,
+    tracking,
     strength,
     kerningMap,
     darkMode = false,
   } = options;
+  const presetDef = getMediumPreset(preset);
+  const minTailChars = options.minTailChars !== undefined ? options.minTailChars : presetDef ? presetDef.minTailChars : 4;
+  const effStrength = strength !== undefined && strength !== null ? strength : presetDef ? presetDef.heading.strength : undefined;
 
   function transformNode(node, insideTarget) {
     if (!node || typeof node !== "object") return;
@@ -229,8 +250,15 @@ export default function rehypeEditorial(options = {}) {
         addClass(node, isHeading ? "ed-heading" : "ed-prose");
         if (direction === "vertical") addClass(node, "ed-vertical");
         if (darkMode) addClass(node, "ed-on-dark");
-        if (typeof tone === "string") {
-          node.properties["data-ed-tone"] = tone;
+        if (presetDef) node.properties["data-ed-preset"] = presetDef.id;
+        if (typeof tone === "string" && tone.trim()) {
+          node.properties["data-ed-tone"] = tone.trim();
+        } else if (typeof tone === "number" && Number.isFinite(tone)) {
+          node.properties["data-ed-tone"] = String(tone);
+          appendInlineStyle(node, `--ed-tone-offset:${formatEmValue(resolveSpacingTone(tone, 0))}`);
+        }
+        if (tracking !== undefined && tracking !== null && tracking !== "") {
+          appendInlineStyle(node, `--ed-tracking:${formatEmValue(resolveTrackingEm(tracking, 0))}`);
         }
       }
 
@@ -242,7 +270,7 @@ export default function rehypeEditorial(options = {}) {
             direction,
             darkMode,
             tone,
-            strength,
+            strength: effStrength,
             kerningMap,
             protect,
             tcy,
@@ -255,8 +283,10 @@ export default function rehypeEditorial(options = {}) {
             node.children[0].type === "text" &&
             mapEntry.length === tokenizeOpticalUnits(plain, { direction }).length;
           const optProps = { className: ["ed-optical"] };
+          if (presetDef) optProps["data-ed-preset"] = presetDef.id;
           if (tcy === false) optProps["data-ed-tcy"] = "false";
-          if (strength !== undefined && strength !== null) optProps["data-ed-strength"] = String(strength);
+          if (effStrength !== undefined && effStrength !== null) optProps["data-ed-strength"] = String(effStrength);
+          if (tone !== undefined && tone !== null && tone !== "neutral" && tone !== "") optProps["data-ed-tone"] = String(tone);
           if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
           node.children = [
             {

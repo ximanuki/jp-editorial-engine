@@ -1689,10 +1689,28 @@
             <strong id="val-optical">100%</strong>
           </label>
           <label class="rail-slider">
+            <span>ゆとり</span>
+            <input type="range" id="slider-tracking" min="-4" max="24" step="1" value="0" aria-label="全体の字間トラッキング（em）" />
+            <strong id="val-tracking">0.00em</strong>
+          </label>
+          <label class="rail-slider">
             <span>文字サイズ</span>
             <input type="range" id="slider-fontsize" min="36" max="80" value="54" />
             <strong id="val-fontsize">54px</strong>
           </label>
+        </div>
+        <div class="rail-group" data-testid="rail-medium-presets" style="width:100%;padding-top:8px;border-top:1px solid var(--hairline);">
+          <span class="rail-tag">MEDIUM</span>
+          <button type="button" class="rail-btn" data-medium-preset="ui" aria-pressed="false">UI</button>
+          <button type="button" class="rail-btn" data-medium-preset="lp" aria-pressed="false">LP</button>
+          <button type="button" class="rail-btn" data-medium-preset="editorial" aria-pressed="false">記事</button>
+          <button type="button" class="rail-btn" data-medium-preset="book" aria-pressed="false">書籍</button>
+          <button type="button" class="rail-btn" data-medium-preset="magazine" aria-pressed="false">雑誌</button>
+          <button type="button" class="rail-btn" data-medium-preset="luxury" aria-pressed="false">美術館・旅館</button>
+          <button type="button" class="rail-btn" data-medium-preset="poster" aria-pressed="false">展示ポスター</button>
+          <button type="button" class="rail-btn" data-medium-preset="docs" aria-pressed="false">白書PDF</button>
+          <button type="button" class="rail-btn" data-medium-preset="slide" aria-pressed="false">スライド</button>
+          <span id="medium-preset-note" style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-left:auto;max-width:100%;overflow-wrap:anywhere;">data-ed-preset / --ed-tracking: 0.00em</span>
         </div>
       </div>
 
@@ -1718,7 +1736,7 @@
             <div class="bay-row is-before" data-testid="bay1-before">
               <div class="bay-row-label">
                 <span>BEFORE · ブラウザ既定（素の描画）</span>
-                <span class="is-fault">字間はフォントの送り幅のまま</span>
+                <span class="is-fault" id="bay1-before-note">字間はフォントの送り幅のまま</span>
               </div>
               <div class="loupe-raw-wrap">
                 <p class="loupe-raw not-prose is-gothic" id="bay1-raw" style="--bay-size: 54px;"></p>
@@ -1757,7 +1775,7 @@
             <div class="bay-row is-before" data-testid="bay2-before">
               <div class="bay-row-label">
                 <span>BEFORE · ブラウザ既定（素の描画）</span>
-                <span class="is-fault">字間はフォントの送り幅のまま</span>
+                <span class="is-fault" id="bay2-before-note">字間はフォントの送り幅のまま</span>
               </div>
               <div class="loupe-raw-wrap">
                 <p class="loupe-raw not-prose is-mincho" id="bay2-raw" style="--bay-size: 50px;"></p>
@@ -1935,6 +1953,11 @@
         </div>
         <div class="rail-group">
           <label class="rail-slider">
+            <span>見出しのゆとり</span>
+            <input type="range" id="slider-v-tracking" min="0" max="22" step="1" value="0" style="width: 120px;" aria-label="縦書き見出しの字間トラッキング（em）" />
+            <strong id="val-v-tracking">0.00em</strong>
+          </label>
+          <label class="rail-slider">
             <span>縦の高さ</span>
             <input type="range" id="slider-v-height" min="360" max="520" step="10" value="440" style="width: 140px;" />
             <strong id="val-v-height">440px</strong>
@@ -2055,6 +2078,7 @@
     import { formatEditorialHtml, formatOpticalHeadingHtml } from "./web/editorial.mjs";
     import { hydrateOpticalElements, fitProseParagraphs, ensureFontsForText } from "./web/optical-kerning.mjs";
     import { autoCalibrateWao } from "./web/wao-calibrate.mjs";
+    import { MEDIUM_PRESETS, formatEmValue } from "./web/core/presets.mjs";
 
     const HEADING_PRESETS = {
       lp: {
@@ -2128,6 +2152,9 @@
     let currentBay2Text = HEADING_PRESETS.lp.counterText;
     let currentBay2Scene = HEADING_PRESETS.lp.counterScene;
     let opticalRatio = 1.0;
+    let currentTrackingEm = 0;
+    let activeMediumPresetId = null;
+    let currentVTrackingEm = 0;
     let currentArticleIdx = 0;
     let currentWaoIdx = 0;
     let autoWaoScalePct = 100;
@@ -3915,15 +3942,86 @@
       e.target.setAttribute("aria-pressed", String(next === "on"));
     });
 
+    function formatSignedEm(em) {
+      const n = Number(em.toFixed(2));
+      if (n === 0) return "0.00em";
+      return `${n > 0 ? "+" : ""}${n.toFixed(2)}em`;
+    }
+
+    function applyHeadingTracking(em, { presetId = undefined } = {}) {
+      currentTrackingEm = Math.max(-0.04, Math.min(0.24, Number(em) || 0));
+      if (presetId !== undefined) activeMediumPresetId = presetId;
+      const trackVal = `${Number(currentTrackingEm.toFixed(4))}em`;
+      const lbl = document.getElementById("val-tracking");
+      if (lbl) lbl.textContent = formatSignedEm(currentTrackingEm);
+      const sl = document.getElementById("slider-tracking");
+      if (sl) sl.value = String(Math.round(currentTrackingEm * 100));
+
+      for (const live of [bay1Live, bay2Live]) {
+        if (Math.abs(currentTrackingEm) < 0.0005) live.style.removeProperty("--ed-tracking");
+        else live.style.setProperty("--ed-tracking", trackVal);
+      }
+      // Apply the exact same uniform tracking to BEFORE so users can compare raw letter-spacing vs equalized aki-gumi!
+      for (const raw of [bay1Raw, bay2Raw, bay1Ghost, bay2Ghost]) {
+        if (Math.abs(currentTrackingEm) < 0.0005) raw.style.removeProperty("letter-spacing");
+        else raw.style.letterSpacing = trackVal;
+      }
+      const beforeMsg = Math.abs(currentTrackingEm) < 0.0005
+        ? "字間はフォントの送り幅のまま"
+        : `素の送り幅に一律 ${formatSignedEm(currentTrackingEm)} を加算（ムラが増幅）`;
+      for (const noteId of ["bay1-before-note", "bay2-before-note"]) {
+        const bNote = document.getElementById(noteId);
+        if (bNote) bNote.textContent = beforeMsg;
+      }
+      const mNote = document.getElementById("medium-preset-note");
+      if (mNote) {
+        const pDef = activeMediumPresetId ? MEDIUM_PRESETS[activeMediumPresetId] : null;
+        mNote.textContent = pDef
+          ? `preset="${pDef.id}" · strength ${Math.round(opticalRatio * 100)}% · tracking ${formatSignedEm(currentTrackingEm)} · 本文 ${pDef.prose.measureCh[0]}–${pDef.prose.measureCh[1]}ch`
+          : `custom · strength ${Math.round(opticalRatio * 100)}% · --ed-tracking: ${formatSignedEm(currentTrackingEm)}`;
+      }
+      document.querySelectorAll("[data-medium-preset]").forEach((b) => {
+        const on = Boolean(activeMediumPresetId && b.dataset.mediumPreset === activeMediumPresetId);
+        b.classList.toggle("is-jade", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      requestAnimationFrame(() => syncAllGhosts());
+    }
+
     document.getElementById("slider-optical").addEventListener("input", (e) => {
       const pct = Number(e.target.value);
       opticalRatio = pct / 100;
+      activeMediumPresetId = null;
       document.getElementById("val-optical").textContent = `${pct}%`;
       const sz1 = parseFloat(getComputedStyle(bay1Live).fontSize) || Number(document.getElementById("slider-fontsize").value);
       const sz2 = parseFloat(getComputedStyle(bay2Live).fontSize) || getBay2FontSize();
       snapshotAndMorph(bay1Live, opticalRatio, sz1);
       snapshotAndMorph(bay2Live, opticalRatio, sz2);
-      syncAllGhosts();
+      applyHeadingTracking(currentTrackingEm, { presetId: null });
+    });
+
+    document.getElementById("slider-tracking")?.addEventListener("input", (e) => {
+      const em = Number(e.target.value) / 100;
+      applyHeadingTracking(em, { presetId: null });
+    });
+
+    document.querySelectorAll("[data-medium-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.mediumPreset;
+        const pDef = MEDIUM_PRESETS[id];
+        if (!pDef) return;
+        const pct = Math.round(pDef.heading.strength * 100);
+        opticalRatio = pDef.heading.strength;
+        const opSlider = document.getElementById("slider-optical");
+        if (opSlider) opSlider.value = String(pct);
+        const opVal = document.getElementById("val-optical");
+        if (opVal) opVal.textContent = `${pct}%`;
+        const sz1 = parseFloat(getComputedStyle(bay1Live).fontSize) || Number(document.getElementById("slider-fontsize").value);
+        const sz2 = parseFloat(getComputedStyle(bay2Live).fontSize) || getBay2FontSize();
+        snapshotAndMorph(bay1Live, opticalRatio, sz1);
+        snapshotAndMorph(bay2Live, opticalRatio, sz2);
+        applyHeadingTracking(pDef.heading.trackingEm, { presetId: id });
+      });
     });
 
     let sizeSolveTimer = null;
@@ -3999,7 +4097,11 @@
         u.removeAttribute("data-slug");
         u.removeAttribute("data-line-end");
       });
-      const snippet = `<h1 class="ed-heading">${clone.innerHTML}</h1>`;
+      const attrs = ['class="ed-heading"'];
+      if (activeMediumPresetId) attrs.push(`data-ed-preset="${activeMediumPresetId}"`);
+      if (Math.abs(opticalRatio - 1) >= 0.005) attrs.push(`data-ed-strength="${Number(opticalRatio.toFixed(2))}"`);
+      if (Math.abs(currentTrackingEm) >= 0.0005) attrs.push(`style="--ed-tracking:${formatEmValue(currentTrackingEm)}"`);
+      const snippet = `<h1 ${attrs.join(" ")}>${clone.innerHTML}</h1>`;
       void flashCopyButton(e.currentTarget, snippet);
     });
 
@@ -4061,6 +4163,22 @@
         currentArticleIdx = Number(btn.dataset.prosePreset);
         renderProse({ animate: true });
       });
+    });
+
+    document.getElementById("slider-v-tracking")?.addEventListener("input", (e) => {
+      currentVTrackingEm = Math.max(0, Math.min(0.22, Number(e.target.value) / 100));
+      const vLbl = document.getElementById("val-v-tracking");
+      if (vLbl) vLbl.textContent = formatSignedEm(currentVTrackingEm);
+      const tv = `${Number(currentVTrackingEm.toFixed(4))}em`;
+      document.querySelectorAll("#v-after-inner .v-h, #v-after-inner .v-sub").forEach((el) => {
+        if (currentVTrackingEm < 0.0005) el.style.removeProperty("--ed-tracking");
+        else el.style.setProperty("--ed-tracking", tv);
+      });
+      document.querySelectorAll(".v-card.is-raw .v-h, .v-card.is-raw .v-sub").forEach((el) => {
+        if (currentVTrackingEm < 0.0005) el.style.removeProperty("letter-spacing");
+        else el.style.letterSpacing = tv;
+      });
+      requestAnimationFrame(() => syncVerticalStages({ resetScroll: false }));
     });
 
     let vHeightFitTimer = null;

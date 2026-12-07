@@ -173,6 +173,41 @@ node scripts/prekern_html.mjs dist/**/*.html
 
 # Next.js / React SSR 向け Hydration 安全な JSON カーニングマップ出力（<EditorialHeading kerningMap={map} />）
 node scripts/prekern_html.mjs dist/**/*.html --emit-map kerning-map.json --no-write
+
+# 媒体プリセットや任意の広い字間（アキ組み）を指定して焼き込み
+node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em
+```
+
+### 3. 詰めるだけじゃない — ゆとりのあるアキ組み ＆ 9 媒体プリセット（AI エージェント対応）
+
+良い文字組みは「詰めること」だけではありません。素のベタ組みに CSS `letter-spacing: 0.14em` を一律加算すると、もともと広い「`く　こ`」「`を、　東`」の穴がさらに目立ってバラバラになります。本エンジンは **① ペア間のムラ均等化（`strength: 0..1`）** と **② 全体の空気（`tracking` / `--ed-tracking`）** を直交分離しているため、**ムラを消したうえで横組み・縦組みとも `+0.14em` / `+0.20em` の優雅なアキ組み** が `<canvas>` 再計算ゼロ・上限クランプなしで効きます（欧文小文字は `0em` で GPOS `kern`/合字を保護し、ALL CAPS のみ連動拡大、末尾文字の余分なアキも自動除去）。
+
+| `preset` (`data-ed-preset`) | 想定媒体 | 見出し `strength` | 見出し `tracking` | 見出し行高 | 本文 `tracking` | 本文行高 | 目安行長 | 本文揃え |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
+| `ui` | SaaS・管理画面・アプリ UI | `0.85` | `0em` | `1.28` | `0.005em` | `1.65` | `28–42ch` | 左揃え |
+| `lp` | プロダクト LP・採用・キャンペーン | `1.0` | `-0.01em` | `1.16` | `0.015em` | `1.78` | `30–40ch` | 両端揃え |
+| `editorial` | Web 記事・ブログ・オウンドメディア | `0.8` | `0.01em` | `1.30` | `0.018em` | `1.85` | `32–42ch` | 両端揃え |
+| `book` | 書籍・小説・エッセイ・縦組み | `0.55` | `0.035em` | `1.42` | `0.028em` | `1.95` | `32–40ch` | 両端揃え（ぶら下げ） |
+| `magazine` | 雑誌・インタビュー・ライフスタイル | `0.9` | `0.045em` | `1.24` | `0.02em` | `1.82` | `22–34ch` | 両端揃え（ぶら下げ） |
+| `luxury` | 美術館・旅館・建築・ハイブランド | `0.9` | `0.14em` | `1.45` | `0.045em` | `2.05` | `24–36ch` | 両端揃え（ぶら下げ） |
+| `poster` | 展示会・映画タイトル・詩的 KV | `1.0` | `0.18em` | `1.18` | `0.03em` | `1.75` | `20–32ch` | 左揃え |
+| `docs` | 技術文書・仕様書・A4 白書 PDF | `0.7` | `0.005em` | `1.34` | `0.012em` | `1.76` | `38–48ch` | 両端揃え |
+| `slide` | プレゼン資料・X 図解・OG カード | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ch` | 左揃え |
+
+```tsx
+// 媒体プリセット 1 指定（個別に strength / tracking / tone で上書き可）
+<main data-ed-preset="luxury">
+  <EditorialHeading as="h1" preset="luxury">静けさの輪郭を、空間に刻む。</EditorialHeading>
+  <EditorialHeading as="h2" preset="luxury" tracking={0.2}>余白を設計する</EditorialHeading>
+  <EditorialText className="ed-measure">…</EditorialText>
+</main>
+```
+
+```js
+// AI エージェント向け: 自然言語ブリーフから最適プリセットと CSS 変数を取得
+import { recommendMediumPreset, formatPresetCss } from "jp-editorial-engine/presets";
+const { preset } = recommendMediumPreset("京都の老舗旅館のティザーLP"); // -> luxury
+console.log(formatPresetCss(preset.id));
 ```
 
 ---
@@ -281,7 +316,9 @@ jp-editorial-engine/
 │   ├── core/
 │   │   ├── optical-model.mjs        # Pure-math ASCII-only 2D pairwise contour gap model (zero DOM / zero tables)
 │   │   ├── hakogumi-fit.mjs         # Fast single-line-node JLReq responsive Hakogumi micro-fitter (0 canvas)
-│   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner & `strength` presets
+│   │   ├── presets.mjs              # 9 agent-ready medium presets, `recommendMediumPreset()`, `formatPresetCss()`
+│   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner, `strength` & `tone`/`tracking` resolvers
+│   ├── presets.d.ts                 # TypeScript declarations for `jp-editorial-engine/presets`
 │   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + compound/suffix/UAX#14 merger + 3-tier formatters + ruby guard
 │   ├── optical-kerning.mjs (.d.ts)  # Horizontal & vertical 2D <canvas> HTLS facade + `hydrateOpticalElements`
 │   ├── client.mjs (.d.ts)           # <EditorialClientHydrator> (MutationObserver SPA tracking + ResizeObserver)
@@ -311,8 +348,8 @@ jp-editorial-engine/
 └── assets/
     ├── editorial-web.css            # `@layer editorial` Web stylesheet (GPOS, Wao, vertical Hakogumi, tcy, `.ed-hanging`)
     ├── editorial-hakogumi.css       # Reference A4 print stylesheet (v3.1 parity, `--ed-font-latin-display`)
-    ├── hero-banner-light.png        # Silver Paper masthead monograph header
-    ├── live-demo-banner-{dark,light}.png # Inverted Editorial Pill clickable README demo banner (Dark / Light)
+    ├── hero-banner-{dark,light}.png # Darkroom & Silver Paper masthead monograph header (Dark / Light)
+    ├── live-demo-banner-{dark,light}.png # Transparent RGBA Inverted Editorial Pill README demo banner (Dark / Light)
     ├── specimen-comparison-light.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
     ├── spacing-proof-light.png      # FIG. 02 2D pairwise optical contour & WAO proof plate
     ├── architecture-flow-light.png  # FIG. 03 Unified Web & Print PDF closed-loop schematic

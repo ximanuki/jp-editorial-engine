@@ -9,14 +9,28 @@ export const WAO_TOKEN_RE =
 export const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
 export const OPTICAL_STRENGTH_PRESETS = Object.freeze({
+  none: 0,
+  subtle: 0.35,
   book: 0.55,
   editorial: 0.8,
   display: 1.0,
   poster: 1.0,
 });
 
+export const SPACING_TONE_PRESETS = Object.freeze({
+  tight: -0.015,
+  neutral: 0,
+  airy: 0.028,
+  relaxed: 0.065,
+  spacious: 0.12,
+  monumental: 0.2,
+});
+
+const TRACKING_MIN_EM = -0.08;
+const TRACKING_MAX_EM = 0.6;
+
 /**
- * Resolve an optical kerning strength value (0..1 or preset name `"book" | "editorial" | "display" | "poster"`).
+ * Resolve an optical kerning strength value (`0..1` or preset name).
  */
 export function resolveOpticalStrength(value, fallback = 1) {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -34,6 +48,45 @@ export function resolveOpticalStrength(value, fallback = 1) {
     }
   }
   return fallback;
+}
+
+/**
+ * Resolve a spacing tone value (preset name, numeric `em`, or `"0.12"` / `"0.12em"` string).
+ */
+export function resolveSpacingTone(value, fallback = 0) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.max(TRACKING_MIN_EM, Math.min(TRACKING_MAX_EM, value));
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim().toLowerCase();
+    if (!trimmed) return fallback;
+    if (Object.prototype.hasOwnProperty.call(SPACING_TONE_PRESETS, trimmed)) {
+      return SPACING_TONE_PRESETS[trimmed];
+    }
+    const stripped = trimmed.endsWith("em") ? trimmed.slice(0, -2).trim() : trimmed;
+    if (stripped) {
+      const parsed = Number(stripped);
+      if (Number.isFinite(parsed)) {
+        return Math.max(TRACKING_MIN_EM, Math.min(TRACKING_MAX_EM, parsed));
+      }
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Resolve an explicit uniform tracking value (`em` number or `"0.14em"` string, or tone preset name).
+ */
+export function resolveTrackingEm(value, fallback = 0) {
+  return resolveSpacingTone(value, fallback);
+}
+
+/**
+ * Format a numeric `em` value cleanly for CSS custom properties (e.g. `0em`, `0.14em`, `-0.01em`).
+ */
+export function formatEmValue(value) {
+  const n = Number.isFinite(value) ? Number(value.toFixed(4)) : 0;
+  return `${Object.is(n, -0) ? 0 : n}em`;
 }
 
 /**

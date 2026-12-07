@@ -377,9 +377,34 @@ h3 .ed-caps-phrase {
     letter-spacing: 0em !important;
     text-indent: 0;
     vertical-align: baseline;
-    margin-inline-end: var(--ed-wao-right, 0em);
+    margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
     font-feature-settings: "tnum" 1, "hwid" 0;
 }
+
+/* Orthogonal tracking & print medium preset parity (`--ed-tracking`, `[data-ed-preset]`) */
+.ed-optical {
+    --ed-opt-track: var(--ed-tracking, var(--ed-heading-tracking, 0em));
+}
+.ed-optical [data-ed-u]:where(:not(.ed-latin):not(.ed-caps):not(.ed-caps-phrase):not(.ed-caps-optical):not(.ed-tcy)) {
+    margin-inline-end: var(--ed-opt-track, 0em);
+}
+.ed-optical .ed-latin,
+.ed-optical .ed-caps-optical {
+    margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
+}
+.ed-optical [aria-hidden="true"] > [data-ed-u]:last-child,
+.ed-optical [aria-hidden="true"] > :last-child > [data-ed-u]:last-child {
+    margin-inline-end: 0em;
+}
+[data-ed-preset="ui"] { --ed-heading-tracking: 0em; --ed-prose-tracking: 0.005em; }
+[data-ed-preset="lp"] { --ed-heading-tracking: -0.01em; --ed-prose-tracking: 0.015em; }
+[data-ed-preset="editorial"] { --ed-heading-tracking: 0.01em; --ed-prose-tracking: 0.018em; }
+[data-ed-preset="book"] { --ed-heading-tracking: 0.035em; --ed-prose-tracking: 0.028em; }
+[data-ed-preset="magazine"] { --ed-heading-tracking: 0.045em; --ed-prose-tracking: 0.02em; }
+[data-ed-preset="luxury"] { --ed-heading-tracking: 0.14em; --ed-prose-tracking: 0.045em; }
+[data-ed-preset="poster"] { --ed-heading-tracking: 0.18em; --ed-prose-tracking: 0.03em; }
+[data-ed-preset="docs"] { --ed-heading-tracking: 0.005em; --ed-prose-tracking: 0.012em; }
+[data-ed-preset="slide"] { --ed-heading-tracking: 0.02em; --ed-prose-tracking: 0.015em; }
 
 /* 7. Micro-Fitting Tracking Utilities (Oikomi 追い込み / Tsukidashi 突き出し)
       Imperceptible DTP range (-28/1000 em to +44/1000 em) */

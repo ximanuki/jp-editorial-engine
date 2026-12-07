@@ -36,12 +36,25 @@ import {
   solveOpticalLine,
 } from "./core/optical-model.mjs";
 import { fitProseParagraphs, observeProseHakogumi } from "./core/hakogumi-fit.mjs";
-import { VERTICAL_TCY_RE, OPTICAL_STRENGTH_PRESETS, resolveOpticalStrength } from "./core/wao-tokens.mjs";
+import {
+  VERTICAL_TCY_RE,
+  OPTICAL_STRENGTH_PRESETS,
+  SPACING_TONE_PRESETS,
+  resolveOpticalStrength,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
+} from "./core/wao-tokens.mjs";
+import { getMediumPreset } from "./core/presets.mjs";
 
 export {
   OPTICAL_MODEL,
   OPTICAL_STRENGTH_PRESETS,
+  SPACING_TONE_PRESETS,
   resolveOpticalStrength,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
   buildSideEnvelope,
   measurePairGap,
   measureEdgePause,
@@ -178,10 +191,7 @@ export function computeContextualTrackingOffset({
     weightOff = Math.min(0.014, ((fontWeight - 600) / 300) * 0.014);
   }
   const darkOff = darkMode ? 0.018 : 0;
-  let toneOff = 0;
-  if (tone === "tight") toneOff = -0.015;
-  else if (tone === "airy") toneOff = 0.028;
-  else if (typeof tone === "number") toneOff = tone;
+  const toneOff = resolveSpacingTone(tone, 0);
 
   return Number((sizeOff + weightOff + darkOff + toneOff).toFixed(4));
 }
@@ -1139,9 +1149,20 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const fw = parseInt(cs.fontWeight, 10) || 600;
     const isDark =
       host.classList.contains("ed-on-dark") || Boolean(host.closest(".dark, [data-theme='dark']"));
-    const tone = host.getAttribute("data-ed-tone") || "neutral";
+    const toneAttr =
+      optEl.getAttribute("data-ed-tone") ??
+      host.getAttribute("data-ed-tone") ??
+      host.closest?.("[data-ed-tone]")?.getAttribute("data-ed-tone") ??
+      "neutral";
+    const tone = toneAttr;
+    const presetAttr =
+      optEl.getAttribute("data-ed-preset") ??
+      host.getAttribute("data-ed-preset") ??
+      host.closest?.("[data-ed-preset]")?.getAttribute("data-ed-preset") ??
+      null;
+    const presetDef = getMediumPreset(presetAttr);
     const strengthAttr = optEl.getAttribute("data-ed-strength") ?? host.getAttribute("data-ed-strength");
-    const strength = resolveOpticalStrength(strengthAttr, 1);
+    const strength = resolveOpticalStrength(strengthAttr, presetDef ? presetDef.heading.strength : 1);
     const paltActive = isFontFeatureEnabled(cs.fontFeatureSettings, "palt");
     const vpalActive = isFontFeatureEnabled(cs.fontFeatureSettings, "vpal");
     const tcyEnabled = optEl.getAttribute("data-ed-tcy") !== "false" && host.getAttribute("data-ed-tcy") !== "false";

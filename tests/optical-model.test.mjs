@@ -675,3 +675,21 @@ test("local edge pinch relieves a narrow corner protrusion without relaxing wall
   const safe = solveOpticalLine(line([veryClose, closeRecv]), { trace: true });
   assert.ok(safe.delta[0] >= 0, "minInkClearanceEm must prevent tightening an already tight pinch");
 });
+
+test("positive contextEm tracking is not clipped against maxOpenEm during wide aki-gumi", () => {
+  const neutral = side(flat(0.1), flat(0.1));
+  const base = solveOpticalGaps([neutral, neutral], REF, { model: { maxOpenEm: 0.08 } });
+  const wide = solveOpticalGaps([neutral, neutral], REF, {
+    contextEm: 0.25,
+    model: { maxOpenEm: 0.08 },
+  });
+  close(wide.delta[0], base.delta[0] + 0.25);
+  assert.ok(wide.delta[0] > 0.08, `expected wide aki-gumi delta past maxOpenEm (0.08), got ${wide.delta[0]}`);
+  // Pairwise open still clamps at maxOpenEm before contextEm is added
+  const tightCollision = side(flat(0.01), flat(0.01));
+  const col = solveOpticalGaps([tightCollision, tightCollision], REF, {
+    contextEm: 0.2,
+    model: { maxOpenEm: 0.08 },
+  });
+  assert.ok(col.delta[0] <= 0.28 + 1e-9, `expected pairwise open capped at maxOpenEm + contextEm, got ${col.delta[0]}`);
+});

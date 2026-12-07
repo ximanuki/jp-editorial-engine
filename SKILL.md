@@ -24,6 +24,37 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
 | **Vertical Typesetting (`vertical-rl`)** | `vertical={true}` / `.ed-vertical` + `.ed-tcy` + `solveVerticalCanvasOpticalKerning` | **2D vertical scanline solver** (centers shallow strokes `一, 二` without character lists; preserves rotated vertical bar `ー`), automatic **1–2 digit / 2-letter acronym / `！？` / `%` Tatechuyoko (`.ed-tcy`)**, sideways multi-word Latin protection, and **Top + Bottom Flush Vertical Hakogumi (`天地揃え`)**. |
 | **Long-Form A4/B5 PDF** | `scripts/build_pdf.py` (`prekern_html.mjs` + `word_segmenter.py` + `audit_typesetting.py`) | **Pre-baked `<canvas>` HTLS `h1`–`h3` kerning** + Janome POS minimal-word `<wbr>` + `1L` fixed baseline rhythm + PyMuPDF 5-point coordinate audit & micro-fitting (`exit 0`). |
 
+### 1.1 Agent Playbook: Orthogonal Two-Axis Spacing & 9 Medium Presets (`jp-editorial-engine/presets`)
+
+Good Japanese typography is **NOT** always tight (`tsume-gumi`). Wide, serene tracking (**aki-gumi / ゆとりのあるアキ組み**) needs 2D optical kerning *even more* than tight headlines: adding raw `letter-spacing: 0.14em` onto unkerned text magnifies kana/punctuation holes (`を、　東`, `く　こ`). Always control the two axes separately:
+
+1. **Equalization (`strength` / `data-ed-strength`: `0..1`)** — how strongly pairwise contour unevenness is removed (`none: 0`, `subtle: 0.35`, `book: 0.55`, `editorial: 0.8`, `display: 1.0`, `poster: 1.0`).
+2. **Overall air (`tracking` / `--ed-tracking` em, orthogonal via `margin-inline-end`)** — uniform breathing room layered *on top of* equalized pairs. Works identically in horizontal and `vertical-rl` with **zero `<canvas>` re-solve**, **zero `maxOpenEm` cap**, **zero trailing margin on `:last-child`**, native **lowercase Latin GPOS `kern`/`liga` kept at `0em`**, and **ALL-CAPS tracked proportionally** (`--ed-caps-tracking-ratio`, default `0.45`).
+   - Extended `tone` presets (`data-ed-tone`, also accepts numeric `em` like `0.12`): `tight (-0.015em)`, `neutral (0em)`, `airy (+0.028em)`, `relaxed (+0.065em)`, `spacious (+0.12em)`, `monumental (+0.20em)`.
+
+When generating any page, card, slide, or PDF, **pick one preset** (or query `recommendMediumPreset(userBrief)` from `jp-editorial-engine/presets`), set `data-ed-preset="<id>"` (or `preset="<id>"`), and override `strength` / `tracking` only if the brand asks for more or less air:
+
+| `preset` | Target Media | Heading `strength` | Heading `tracking` | Heading LH | Prose `tracking` | Prose LH | Measure (`ch`) | Prose Align | Hanging |
+|---|---|---:|---:|---:|---:|---:|---|---|---|
+| `ui` | SaaS dashboards, web apps, admin UI | `0.85` | `0em` | `1.28` | `0.005em` | `1.65` | `28–42ch` | `left` | — |
+| `lp` | Product LP, startup hero, campaign | `1.0` | `-0.01em` | `1.16` | `0.015em` | `1.78` | `30–40ch` | `justify` | — |
+| `editorial` | Web articles, blogs, owned media | `0.8` | `0.01em` | `1.30` | `0.018em` | `1.85` | `32–42ch` | `justify` | — |
+| `book` | Books, novels, essays, vertical-rl | `0.55` | `0.035em` | `1.42` | `0.028em` | `1.95` | `32–40ch` | `justify` | `allow-end` |
+| `magazine` | Interviews, culture features, lifestyle | `0.9` | `0.045em` | `1.24` | `0.02em` | `1.82` | `22–34ch` | `justify` | `allow-end` |
+| `luxury` | Museums, ryokan, hotels, architecture | `0.9` | `0.14em` | `1.45` | `0.045em` | `2.05` | `24–36ch` | `justify` | `allow-end` |
+| `poster` | Exhibitions, film titles, poetic KV | `1.0` | `0.18em` | `1.18` | `0.03em` | `1.75` | `20–32ch` | `left` | — |
+| `docs` | API docs, specs, A4 whitepaper PDF | `0.7` | `0.005em` | `1.34` | `0.012em` | `1.76` | `38–48ch` | `justify` | — |
+| `slide` | Pitch decks, keynotes, X cards, OGP | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ch` | `left` | — |
+
+```js
+import { recommendMediumPreset, formatPresetCss } from "jp-editorial-engine/presets";
+const { preset } = recommendMediumPreset("京都の老舗旅館のティザーLP"); // -> luxury (strength 0.9, tracking 0.14em)
+const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-heading-tracking: 0.14em; ... }
+```
+- **Precedence rule (no double-counting)**: setting `--ed-tracking` (or `tracking={0.16}` prop) **overrides** the preset's tier tracking (`--ed-heading-tracking` / `--ed-prose-tracking`); leaving it unset inherits the preset's tier tracking cleanly.
+- **Responsive air with zero re-solve**: `@media (max-width: 640px) { .hero-title { --ed-tracking: 0.06em; } }`.
+- **Static build/PDF CLI**: `node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em`.
+
 ---
 
 ## 2. Research-Backed Optical Spacing & Wao Architecture (v3.0)
@@ -109,6 +140,7 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
 ## 5. Bundled Resources
 
 - [`web/editorial.mjs`](web/editorial.mjs) (`.d.ts`): Core morphological segmenter (`0 KB` dict), compound/suffix merger, UAX#14 `\u2060` joiners, and 3-tier HTML formatters.
+- [`web/core/presets.mjs`](web/core/presets.mjs) ([`web/presets.d.ts`](web/presets.d.ts), export `jp-editorial-engine/presets`): 9 agent-ready medium presets (`ui`, `lp`, `editorial`, `book`, `magazine`, `luxury`, `poster`, `docs`, `slide`), `recommendMediumPreset()`, `resolveMediumPreset()`, `formatPresetCss()`, and `SPACING_TONE_PRESETS` resolvers.
 - [`web/optical-kerning.mjs`](web/optical-kerning.mjs) (`.d.ts`): Horizontal & vertical 2D `<canvas>` HT Letterspacer solvers (`solveCanvasOpticalKerning`, `solveVerticalCanvasOpticalKerning`), `hydrateOpticalElements`, and responsive `fitProseParagraphs` / `observeProseHakogumi`.
 - [`web/client.mjs`](web/client.mjs) (`.d.ts`): `<EditorialClientHydrator>` & `useEditorialClient` for Next.js App Router / React hydration.
 - [`web/wao-calibrate.mjs`](web/wao-calibrate.mjs) (`.d.ts`): Universal `(JP, Latin)` font-pair optical calibrator.

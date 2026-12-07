@@ -33,7 +33,11 @@ export {
   OPTICAL_MODEL,
   VERTICAL_OPTICAL_MODEL,
   OPTICAL_STRENGTH_PRESETS,
+  SPACING_TONE_PRESETS,
   resolveOpticalStrength,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
   isFontFeatureEnabled,
   buildSideEnvelope,
   measurePairGap,
@@ -57,6 +61,19 @@ export {
   formatCalibratedCss,
   resolveCssFontFamily,
 } from "./wao-calibrate.mjs";
+
+export {
+  MEDIUM_PRESETS,
+  MEDIUM_PRESET_NAMES,
+  getMediumPreset,
+  listMediumPresets,
+  resolveMediumPreset,
+  recommendMediumPreset,
+  formatPresetCss,
+} from "./core/presets.mjs";
+
+import { getMediumPreset } from "./core/presets.mjs";
+import { resolveTrackingEm, formatEmValue } from "./core/wao-tokens.mjs";
 
 import {
   solveOpticalKerning,
@@ -483,13 +500,17 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     tone = "neutral",
     fontFamily = "",
     protect = [],
-    minTailChars = 5,
     maxOpticalLength = 180,
     includeSrOnly = true,
     tcy = true,
+    preset,
+    tracking,
     strength,
     kerningMap,
   } = options;
+  const presetDef = getMediumPreset(preset);
+  const effStrength = strength !== undefined && strength !== null ? strength : presetDef ? presetDef.heading.strength : undefined;
+  const minTailChars = options.minTailChars !== undefined ? options.minTailChars : presetDef ? presetDef.minTailChars : 5;
 
   const graphemes = splitGraphemes(text);
   if (graphemes.length > maxOpticalLength) {
@@ -504,7 +525,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     fontWeight,
     darkMode,
     tone,
-    strength,
+    strength: effStrength,
     fontFamily,
     tcy,
   });
@@ -562,9 +583,16 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
     return pieces.join("");
   }
   const tcyAttr = tcy === false ? ' data-ed-tcy="false"' : "";
-  const strAttr = strength !== undefined && strength !== null ? ` data-ed-strength="${escapeHtml(String(strength))}"` : "";
+  const presetAttr = presetDef ? ` data-ed-preset="${escapeHtml(presetDef.id)}"` : "";
+  const strAttr = effStrength !== undefined && effStrength !== null ? ` data-ed-strength="${escapeHtml(String(effStrength))}"` : "";
+  const hasTone = tone !== undefined && tone !== null && tone !== "neutral" && tone !== "";
+  const toneAttr = hasTone ? ` data-ed-tone="${escapeHtml(String(tone))}"` : "";
+  const trackStyle =
+    tracking !== undefined && tracking !== null && tracking !== ""
+      ? ` style="--ed-tracking:${formatEmValue(resolveTrackingEm(tracking, 0))}"`
+      : "";
   const hydAttr = preSolved ? ' data-ed-hydrated="prekern-map"' : "";
-  return `<span class="ed-optical"${tcyAttr}${strAttr}${hydAttr}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
+  return `<span class="ed-optical"${presetAttr}${tcyAttr}${strAttr}${toneAttr}${hydAttr}${trackStyle}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
 }
 
 /**

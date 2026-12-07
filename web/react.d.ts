@@ -1,5 +1,5 @@
 import type { ElementType, ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
-import type { EditorialOptions, SpacingTone } from "./editorial.js";
+import type { EditorialOptions, SpacingTone, MediumPresetName } from "./editorial.js";
 import type { OpticalStrength } from "./optical-kerning.js";
 
 export declare function renderEditorialNodes(text: string, options?: EditorialOptions): ReactNode;
@@ -13,7 +13,12 @@ export type BaseEditorialProps<T extends ElementType> = {
   /** Wrap 1–2 digit numbers, 2-letter acronyms, `!?`, and `%` as `.ed-tcy` in vertical mode (default: `true`). */
   tcy?: boolean;
   vertical?: boolean;
+  /** Agent-ready medium preset (`"ui" | "lp" | "editorial" | "book" | "magazine" | "luxury" | "poster" | "docs" | "slide"`). */
+  preset?: MediumPresetName;
+  /** Spacing mood axis (`"tight" | "neutral" | "airy" | "relaxed" | "spacious" | "monumental"` or numeric `em`). */
   tone?: SpacingTone;
+  /** Explicit uniform tracking (`em` number or `"0.14em"` string) applied orthogonally via `--ed-tracking`. */
+  tracking?: number | string;
   darkMode?: boolean;
   className?: string;
   children?: ReactNode;

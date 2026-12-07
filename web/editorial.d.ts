@@ -1,18 +1,34 @@
 import type {
   WritingDirection,
   SpacingTone,
+  SpacingTonePreset,
+  OpticalStrength,
+  OpticalStrengthPreset,
   OpticalKerningOptions,
   GlyphKerningNode,
 } from "./optical-kerning.js";
 import type { WaoHarmonyResult, WaoMeasuredMetrics } from "./wao-calibrate.js";
+import type {
+  MediumPresetName,
+  MediumPreset,
+  ResolvedMediumPreset,
+  MediumPresetRecommendation,
+} from "./presets.js";
 
 export type {
   WritingDirection,
   SpacingTone,
+  SpacingTonePreset,
+  OpticalStrength,
+  OpticalStrengthPreset,
   OpticalKerningOptions,
   GlyphKerningNode,
   WaoHarmonyResult,
   WaoMeasuredMetrics,
+  MediumPresetName,
+  MediumPreset,
+  ResolvedMediumPreset,
+  MediumPresetRecommendation,
 };
 
 export {
@@ -35,7 +51,11 @@ export {
   OPTICAL_MODEL,
   VERTICAL_OPTICAL_MODEL,
   OPTICAL_STRENGTH_PRESETS,
+  SPACING_TONE_PRESETS,
   resolveOpticalStrength,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
   isFontFeatureEnabled,
   buildSideEnvelope,
   measurePairGap,
@@ -59,6 +79,16 @@ export {
   formatCalibratedCss,
   resolveCssFontFamily,
 } from "./wao-calibrate.js";
+
+export {
+  MEDIUM_PRESETS,
+  MEDIUM_PRESET_NAMES,
+  getMediumPreset,
+  listMediumPresets,
+  resolveMediumPreset,
+  recommendMediumPreset,
+  formatPresetCss,
+} from "./presets.js";
 
 export interface EditorialOptions extends OpticalKerningOptions {
   /** Additional proper nouns or brand terms that must never split internally. */

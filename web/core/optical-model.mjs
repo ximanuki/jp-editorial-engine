@@ -457,7 +457,11 @@ export function solveOpticalGaps(sides, reference, options = {}) {
     const interlock = apart * near * Math.max(0, reference.minProj - box);
     // ...and where a script switch sets two parallel walls closer than the rhythm of the line (`wallOpen`)
     const open = Math.max(0, collideInk + extra - gStd.min, collideBox + extra - gStd.proj, interlock, wallOpen) * strength;
-    let d = (open > 0 ? open : tighten) + contextEm;
+    // Clamp pairwise optical delta to [-maxTightenEm, +maxOpenEm] BEFORE adding intentional positive
+    // `contextEm` tracking (e.g. spacious/monumental/vertical aki-gumi), so wide uniform air is never
+    // clipped unevenly against `maxOpenEm` while `minInkClearanceEm` still guards against collisions.
+    const pairDelta = Math.max(-model.maxTightenEm, Math.min(model.maxOpenEm, open > 0 ? open : tighten));
+    let d = pairDelta + contextEm;
     // ...and two formed inks are never left closer than `minInkClearanceEm` in 2D, whether the font set them
     // so or the context offset would
     let clearance = -Infinity;
@@ -467,7 +471,8 @@ export function solveOpticalGaps(sides, reference, options = {}) {
     }
     const cleared = d < clearance;
     if (cleared) d = clearance;
-    delta[i] = Math.max(-model.maxTightenEm, Math.min(model.maxOpenEm, d));
+    const upperClamp = model.maxOpenEm + Math.max(0, contextEm);
+    delta[i] = Math.max(-model.maxTightenEm, Math.min(upperClamp, d));
     // Which rule set the pair (for calibration tools): the rhythm target, one of the floors, or an opening
     if (cleared) g.rule = "clearance";
     else if (open > 0) g.rule = "open";

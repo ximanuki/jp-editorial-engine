@@ -258,4 +258,91 @@ test("CLI arg parsers handle batch prekern inputs, reject multi-file -o, and acc
   assert.equal(cal.size, 48);
   assert.equal(cal.weight, 600);
   assert.equal(cal.json, true);
+
+  const prePreset = parsePrekernArgs(["node", "prekern_html.mjs", "a.html", "--preset", "luxury", "--strength", "book", "--tracking", "0.14em"]);
+  assert.equal(prePreset.preset, "luxury");
+  assert.equal(prePreset.strength, "book");
+  assert.equal(prePreset.tracking, "0.14em");
+  assert.throws(
+    () => parsePrekernArgs(["node", "prekern_html.mjs", "a.html", "--preset", "nonexistent"]),
+    /Unknown --preset/
+  );
+});
+
+test("resolveSpacingTone and medium presets support wide aki-gumi and agent routing", async () => {
+  const presetsMod = await import("../web/core/presets.mjs");
+  assert.equal(editorial.resolveSpacingTone("tight"), -0.015);
+  assert.equal(editorial.resolveSpacingTone("airy"), 0.028);
+  assert.equal(editorial.resolveSpacingTone("relaxed"), 0.065);
+  assert.equal(editorial.resolveSpacingTone("spacious"), 0.12);
+  assert.equal(editorial.resolveSpacingTone("monumental"), 0.2);
+  assert.equal(editorial.resolveSpacingTone(0.16), 0.16);
+  assert.equal(editorial.resolveSpacingTone("0.14em"), 0.14);
+  assert.equal(editorial.resolveSpacingTone(9), 0.6);
+  assert.equal(editorial.resolveSpacingTone(-5), -0.08);
+  assert.equal(editorial.resolveOpticalStrength("none"), 0);
+  assert.equal(editorial.resolveOpticalStrength("subtle"), 0.35);
+
+  const list = presetsMod.listMediumPresets();
+  assert.equal(list.length, 9);
+  assert.equal(presetsMod.recommendMediumPreset("京都の老舗旅館のLP").preset.id, "luxury");
+  assert.equal(presetsMod.recommendMediumPreset("SaaS admin dashboard").preset.id, "ui");
+  assert.equal(presetsMod.recommendMediumPreset("A4 whitepaper PDF").preset.id, "docs");
+  assert.equal(presetsMod.recommendMediumPreset("文庫本・縦書きエッセイ").preset.id, "book");
+  assert.equal(presetsMod.recommendMediumPreset("映画のタイトルポスター").preset.id, "poster");
+  assert.equal(presetsMod.recommendMediumPreset("X visual card pitch deck").preset.id, "slide");
+
+  const resolved = presetsMod.resolveMediumPreset("luxury", { tracking: 0.22 });
+  assert.equal(resolved.presetId, "luxury");
+  assert.equal(resolved.strength, 0.9);
+  assert.equal(resolved.trackingEm, 0.22);
+
+  const css = presetsMod.formatPresetCss("luxury", ":root");
+  assert.ok(css.includes("--ed-heading-tracking: 0.14em;"));
+  assert.ok(css.includes("--ed-prose-tracking: 0.045em;"));
+  assert.ok(css.includes("--ed-measure-max: 36ch;"));
+});
+
+test("preset, orthogonal tracking, and numeric tone emit consistent attributes in HTML and Rehype", () => {
+  const html = editorial.formatOpticalHeadingHtml("静けさの輪郭を、空間に刻む。", {
+    preset: "luxury",
+    tracking: 0.16,
+    tone: 0.08,
+  });
+  assert.ok(html.includes('data-ed-preset="luxury"'));
+  assert.ok(html.includes('data-ed-strength="0.9"'));
+  assert.ok(html.includes('data-ed-tone="0.08"'));
+  assert.ok(html.includes('style="--ed-tracking:0.16em"'));
+
+  // Explicit strength overrides preset default
+  const overridden = editorial.formatOpticalHeadingHtml("余白を設計する", { preset: "luxury", strength: "book" });
+  assert.ok(overridden.includes('data-ed-strength="book"'));
+
+  // Rehype preserves numeric tone (--ed-tone-offset), preset, and orthogonal --ed-tracking
+  const tree = {
+    type: "root",
+    children: [
+      { type: "element", tagName: "h1", properties: {}, children: [{ type: "text", value: "静けさの輪郭" }] },
+      { type: "element", tagName: "p", properties: { style: "color: inherit" }, children: [{ type: "text", value: "余白のある文章。" }] },
+    ],
+  };
+  rehypeEditorial({ preset: "luxury", tracking: "0.14em", tone: 0.05 })(tree);
+  const h1 = tree.children[0];
+  const p = tree.children[1];
+  assert.equal(h1.properties["data-ed-preset"], "luxury");
+  assert.equal(h1.properties["data-ed-tone"], "0.05");
+  assert.ok(String(h1.properties.style).includes("--ed-tracking:0.14em"));
+  assert.ok(String(h1.properties.style).includes("--ed-tone-offset:0.05em"));
+  assert.ok(String(p.properties.style).startsWith("color: inherit;"));
+  assert.ok(String(p.properties.style).includes("--ed-tracking:0.14em"));
+});
+
+test("editorial-web.css keeps all 9 medium presets in sync with web/core/presets.mjs", async () => {
+  const fs = await import("node:fs");
+  const css = fs.readFileSync(new URL("../assets/editorial-web.css", import.meta.url), "utf8");
+  for (const p of editorial.listMediumPresets()) {
+    assert.ok(css.includes(`[data-ed-preset="${p.id}"]`), `missing CSS selector for preset ${p.id}`);
+    assert.ok(css.includes(`--ed-heading-tracking: ${editorial.formatEmValue(p.heading.trackingEm)};`), `heading tracking drift for ${p.id}`);
+    assert.ok(css.includes(`--ed-prose-tracking: ${editorial.formatEmValue(p.prose.trackingEm)};`), `prose tracking drift for ${p.id}`);
+  }
 });

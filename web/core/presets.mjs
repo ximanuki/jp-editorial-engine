@@ -1,0 +1,360 @@
+/**
+ * web/core/presets.mjs — Agent-friendly medium presets & typographic rhythm descriptors.
+ *
+ * Orthogonal two-axis model:
+ *   1. `strength` (0..1): how strongly pairwise 2D optical unevenness is equalized (never changes overall air alone).
+ *   2. `trackingEm` (em): uniform air added via `--ed-tracking` on top of equalized pairs (works for tight LP headlines
+ *      AND wide luxury/gallery/book/vertical aki-gumi without collapsing punctuation holes or hitting `maxOpenEm`).
+ */
+
+import {
+  OPTICAL_STRENGTH_PRESETS,
+  SPACING_TONE_PRESETS,
+  resolveOpticalStrength,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
+} from "./wao-tokens.mjs";
+
+const freezePreset = (p) =>
+  Object.freeze({
+    ...p,
+    media: Object.freeze([...p.media]),
+    keywords: Object.freeze([...p.keywords]),
+    heading: Object.freeze({ ...p.heading }),
+    lead: Object.freeze({ ...p.lead }),
+    prose: Object.freeze({
+      ...p.prose,
+      measureCh: Object.freeze([...p.prose.measureCh]),
+    }),
+    caps: Object.freeze({ ...p.caps }),
+  });
+
+export const MEDIUM_PRESETS = Object.freeze({
+  ui: freezePreset({
+    id: "ui",
+    label: "UI / SaaS",
+    labelJa: "UI・管理画面",
+    summary: "Compact, crisp scannability for dashboards, product UI, tables, and dense navigation.",
+    media: ["SaaS dashboard", "web app", "admin console", "settings", "mobile UI"],
+    keywords: ["ui", "saas", "app", "dashboard", "admin", "console", "tool", "管理画面", "アプリ", "ダッシュボード", "業務"],
+    tone: "neutral",
+    writingMode: "horizontal",
+    heading: { strength: 0.85, trackingEm: 0, lineHeight: 1.28 },
+    lead: { trackingEm: 0.005, lineHeight: 1.6 },
+    prose: { trackingEm: 0.005, lineHeight: 1.65, justify: false, measureCh: [28, 42] },
+    caps: { trackingRatio: 0.35 },
+    minTailChars: 3,
+    tcy: true,
+    hanging: false,
+    fontPairingHint: "Modern grotesque / geometric JP sans (LINE Seed JP, Noto Sans JP, Hiragino Sans, Inter)",
+  }),
+  lp: freezePreset({
+    id: "lp",
+    label: "Product LP",
+    labelJa: "プロダクトLP",
+    summary: "Tight, high-impact hero headlines paired with balanced, justified marketing copy.",
+    media: ["product landing page", "startup homepage", "campaign hero", "launch site"],
+    keywords: ["lp", "landing", "startup", "product", "hero", "marketing", "campaign", "ランディング", "プロダクト", "スタートアップ", "採用"],
+    tone: "neutral",
+    writingMode: "horizontal",
+    heading: { strength: 1.0, trackingEm: -0.01, lineHeight: 1.16 },
+    lead: { trackingEm: 0.015, lineHeight: 1.7 },
+    prose: { trackingEm: 0.015, lineHeight: 1.78, justify: true, measureCh: [30, 40] },
+    caps: { trackingRatio: 0.4 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: false,
+    fontPairingHint: "Bold sans or crisp serif display + neutral sans body",
+  }),
+  editorial: freezePreset({
+    id: "editorial",
+    label: "Web Editorial",
+    labelJa: "記事・メディア",
+    summary: "Balanced rhythm for articles, blogs, newsrooms, case studies, and owned media.",
+    media: ["blog", "article", "owned media", "newsroom", "case study", "newsletter"],
+    keywords: ["editorial", "article", "blog", "media", "news", "journal", "case study", "note", "記事", "ブログ", "メディア", "ニュース", "コラム"],
+    tone: "neutral",
+    writingMode: "horizontal",
+    heading: { strength: 0.8, trackingEm: 0.01, lineHeight: 1.3 },
+    lead: { trackingEm: 0.018, lineHeight: 1.78 },
+    prose: { trackingEm: 0.018, lineHeight: 1.85, justify: true, measureCh: [32, 42] },
+    caps: { trackingRatio: 0.45 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: false,
+    fontPairingHint: "Serif heading + serif or humanist sans body (Shippori Mincho, Newsreader, AXIS Std)",
+  }),
+  book: freezePreset({
+    id: "book",
+    label: "Book / Essay",
+    labelJa: "書籍・エッセイ",
+    summary: "Gentle equalization with generous breathing room for long-form reading, novels, and vertical-rl spreads.",
+    media: ["book", "novel", "long-form essay", "literary journal", "bunkobon", "vertical-rl"],
+    keywords: ["book", "novel", "essay", "literary", "reading", "bunko", "vertical", "書籍", "小説", "文庫", "エッセイ", "文芸", "長文", "縦書き", "縦組み"],
+    tone: "airy",
+    writingMode: "either",
+    heading: { strength: 0.55, trackingEm: 0.035, lineHeight: 1.42 },
+    lead: { trackingEm: 0.028, lineHeight: 1.88 },
+    prose: { trackingEm: 0.028, lineHeight: 1.95, justify: true, measureCh: [32, 40] },
+    caps: { trackingRatio: 0.45 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: true,
+    fontPairingHint: "Classic Mincho paired with Old-Style serif (A1 Mincho, Shippori Mincho, Garamond)",
+  }),
+  magazine: freezePreset({
+    id: "magazine",
+    label: "Magazine",
+    labelJa: "雑誌・カルチャー",
+    summary: "Poised, airy editorial tension suited for interviews, features, and multi-column spreads.",
+    media: ["magazine", "interview", "culture feature", "lookbook", "multi-column spread"],
+    keywords: ["magazine", "interview", "culture", "feature", "fashion", "lifestyle", "ec", "雑誌", "インタビュー", "カルチャー", "特集", "ライフスタイル", "暮らし"],
+    tone: "airy",
+    writingMode: "either",
+    heading: { strength: 0.9, trackingEm: 0.045, lineHeight: 1.24 },
+    lead: { trackingEm: 0.025, lineHeight: 1.78 },
+    prose: { trackingEm: 0.02, lineHeight: 1.82, justify: true, measureCh: [22, 34] },
+    caps: { trackingRatio: 0.45 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: true,
+    fontPairingHint: "High-contrast serif display + narrow-measure sans or mincho body",
+  }),
+  luxury: freezePreset({
+    id: "luxury",
+    label: "Luxury / Gallery",
+    labelJa: "美術館・旅館",
+    summary: "Wide, serene aki-gumi (+0.14em) where pairwise unevenness is eliminated first so every gap breathes equally.",
+    media: ["museum", "gallery", "ryokan", "hotel", "architecture", "luxury brand", "craft"],
+    keywords: ["luxury", "brand", "museum", "gallery", "hotel", "ryokan", "architecture", "craft", "tea", "wine", "spa", "美術館", "ギャラリー", "旅館", "ホテル", "建築", "高級", "ハイブランド", "和風", "伝統", "工芸", "静か", "ゆとり"],
+    tone: "spacious",
+    writingMode: "either",
+    heading: { strength: 0.9, trackingEm: 0.14, lineHeight: 1.45 },
+    lead: { trackingEm: 0.06, lineHeight: 1.95 },
+    prose: { trackingEm: 0.045, lineHeight: 2.05, justify: true, measureCh: [24, 36] },
+    caps: { trackingRatio: 0.55 },
+    minTailChars: 5,
+    tcy: true,
+    hanging: true,
+    fontPairingHint: "Light-to-medium Mincho + classical serif or wide-tracked uppercase sans",
+  }),
+  poster: freezePreset({
+    id: "poster",
+    label: "Poster / Title",
+    labelJa: "展示ポスター",
+    summary: "Monumental display aki-gumi (+0.18em) for exhibitions, film titles, key visuals, and poetic statements.",
+    media: ["exhibition poster", "film title card", "key visual", "book cover", "poetic statement"],
+    keywords: ["poster", "exhibition", "cinema", "film", "movie", "title", "cover", "poem", "kv", "ポスター", "展示", "映画", "タイトル", "装丁", "表紙", "詩", "キービジュアル"],
+    tone: "monumental",
+    writingMode: "either",
+    heading: { strength: 1.0, trackingEm: 0.18, lineHeight: 1.18 },
+    lead: { trackingEm: 0.08, lineHeight: 1.72 },
+    prose: { trackingEm: 0.03, lineHeight: 1.75, justify: false, measureCh: [20, 32] },
+    caps: { trackingRatio: 0.6 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: false,
+    fontPairingHint: "Expressive display Mincho or geometric bold sans at >= 40px",
+  }),
+  docs: freezePreset({
+    id: "docs",
+    label: "Docs / Whitepaper",
+    labelJa: "技術文書・白書PDF",
+    summary: "Calm, low-fatigue precision for API docs, technical specs, proposals, and A4 print whitepapers.",
+    media: ["documentation", "API reference", "whitepaper", "proposal", "A4 PDF report", "manual"],
+    keywords: ["docs", "doc", "documentation", "api", "spec", "whitepaper", "report", "pdf", "proposal", "manual", "paper", "技術", "ドキュメント", "仕様書", "白書", "報告書", "提案書", "マニュアル", "論文"],
+    tone: "neutral",
+    writingMode: "horizontal",
+    heading: { strength: 0.7, trackingEm: 0.005, lineHeight: 1.34 },
+    lead: { trackingEm: 0.012, lineHeight: 1.7 },
+    prose: { trackingEm: 0.012, lineHeight: 1.76, justify: true, measureCh: [38, 48] },
+    caps: { trackingRatio: 0.35 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: false,
+    fontPairingHint: "High-legibility sans or serif + monospace code face (AXIS Std, BIZ UDPGothic, Geist Mono)",
+  }),
+  slide: freezePreset({
+    id: "slide",
+    label: "Slide / Social Card",
+    labelJa: "スライド・SNS図解",
+    summary: "Punchy, instantly readable short-measure typography for pitch decks, keynotes, X cards, and OG images.",
+    media: ["presentation slide", "pitch deck", "keynote", "X visual card", "social graphic", "OG image"],
+    keywords: ["slide", "deck", "pitch", "keynote", "presentation", "sns", "social", "twitter", "card", "og", "thumbnail", "スライド", "プレゼン", "資料", "図解", "サムネイル", "カード", "投稿"],
+    tone: "neutral",
+    writingMode: "horizontal",
+    heading: { strength: 1.0, trackingEm: 0.02, lineHeight: 1.22 },
+    lead: { trackingEm: 0.02, lineHeight: 1.55 },
+    prose: { trackingEm: 0.015, lineHeight: 1.6, justify: false, measureCh: [18, 30] },
+    caps: { trackingRatio: 0.45 },
+    minTailChars: 4,
+    tcy: true,
+    hanging: false,
+    fontPairingHint: "High-x-height sans or strong Mincho + tabular monospace for figures",
+  }),
+});
+
+export const MEDIUM_PRESET_NAMES = Object.freeze(Object.keys(MEDIUM_PRESETS));
+
+/**
+ * Look up a medium preset by name (case-insensitive). Returns `null` when unknown.
+ */
+export function getMediumPreset(name) {
+  if (typeof name !== "string") return null;
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  return Object.prototype.hasOwnProperty.call(MEDIUM_PRESETS, key) ? MEDIUM_PRESETS[key] : null;
+}
+
+/**
+ * Return all medium presets in canonical order for agent inspection / UI menus.
+ */
+export function listMediumPresets() {
+  return MEDIUM_PRESET_NAMES.map((k) => MEDIUM_PRESETS[k]);
+}
+
+/**
+ * Resolve a medium preset combined with explicit per-call overrides (`strength`, `tracking`, `tone`, `minTailChars`, `tcy`, `direction`).
+ * Explicit overrides always win over preset defaults.
+ */
+export function resolveMediumPreset(name, overrides = {}) {
+  const base = getMediumPreset(name);
+  const strength =
+    overrides.strength !== undefined && overrides.strength !== null
+      ? resolveOpticalStrength(overrides.strength, base ? base.heading.strength : 1)
+      : base
+        ? base.heading.strength
+        : undefined;
+  const trackingEm =
+    overrides.tracking !== undefined && overrides.tracking !== null
+      ? resolveTrackingEm(overrides.tracking, 0)
+      : base
+        ? base.heading.trackingEm
+        : 0;
+  const tone =
+    overrides.tone !== undefined && overrides.tone !== null
+      ? overrides.tone
+      : "neutral";
+  const toneEm = resolveSpacingTone(tone, 0);
+  const minTailChars =
+    typeof overrides.minTailChars === "number" && Number.isFinite(overrides.minTailChars)
+      ? overrides.minTailChars
+      : base
+        ? base.minTailChars
+        : undefined;
+  const tcy =
+    typeof overrides.tcy === "boolean"
+      ? overrides.tcy
+      : base
+        ? base.tcy
+        : true;
+  return {
+    preset: base,
+    presetId: base ? base.id : null,
+    strength,
+    trackingEm,
+    leadTrackingEm: base ? base.lead.trackingEm : 0,
+    proseTrackingEm: base ? base.prose.trackingEm : 0,
+    tone,
+    toneEm,
+    minTailChars,
+    tcy,
+    hanging: typeof overrides.hanging === "boolean" ? overrides.hanging : Boolean(base?.hanging),
+    justify: typeof overrides.justify === "boolean" ? overrides.justify : base ? base.prose.justify : true,
+    direction: overrides.direction || "horizontal",
+  };
+}
+
+/**
+ * Lightweight zero-dependency medium preset recommender for AI agents given a natural-language Japanese/English brief.
+ */
+export function recommendMediumPreset(query = "") {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) {
+    return {
+      preset: MEDIUM_PRESETS.editorial,
+      score: 0,
+      matchedKeywords: [],
+      reason: "Default balanced preset for general Japanese/Latin reading.",
+    };
+  }
+  const direct = getMediumPreset(q);
+  if (direct) {
+    return {
+      preset: direct,
+      score: 100,
+      matchedKeywords: [direct.id],
+      reason: `Exact preset match: ${direct.id} (${direct.label}).`,
+    };
+  }
+  let best = MEDIUM_PRESETS.editorial;
+  let bestScore = 0;
+  let bestMatches = [];
+  for (const preset of listMediumPresets()) {
+    const matches = [];
+    let score = 0;
+    for (const kw of preset.keywords) {
+      if (q.includes(kw.toLowerCase())) {
+        matches.push(kw);
+        score += kw.length >= 4 || /[^\x00-\x7F]/.test(kw) ? 3 : 2;
+      }
+    }
+    if (score > bestScore) {
+      best = preset;
+      bestScore = score;
+      bestMatches = matches;
+    }
+  }
+  return {
+    preset: best,
+    score: bestScore,
+    matchedKeywords: bestMatches,
+    reason:
+      bestScore > 0
+        ? `Matched ${bestMatches.join(", ")} -> ${best.id} (${best.labelJa}: heading strength ${best.heading.strength}, tracking ${formatEmValue(best.heading.trackingEm)}).`
+        : "No specific medium keyword matched; fell back to balanced `editorial` preset.",
+  };
+}
+
+/**
+ * Emit copy-pasteable CSS custom properties for a medium preset (usable standalone or scoped to a selector).
+ */
+export function formatPresetCss(name, options = {}) {
+  const preset = getMediumPreset(name) || MEDIUM_PRESETS.editorial;
+  const selector = typeof options === "string" ? options : options.selector || `[data-ed-preset="${preset.id}"]`;
+  const headingTrack =
+    typeof options === "object" && options.tracking !== undefined
+      ? resolveTrackingEm(options.tracking, preset.heading.trackingEm)
+      : preset.heading.trackingEm;
+  const proseTrack =
+    typeof options === "object" && options.proseTracking !== undefined
+      ? resolveTrackingEm(options.proseTracking, preset.prose.trackingEm)
+      : preset.prose.trackingEm;
+  const leadTrack =
+    typeof options === "object" && options.leadTracking !== undefined
+      ? resolveTrackingEm(options.leadTracking, preset.lead.trackingEm)
+      : preset.lead.trackingEm;
+  return [
+    `${selector} {`,
+    `  --ed-heading-tracking: ${formatEmValue(headingTrack)};`,
+    `  --ed-lead-tracking: ${formatEmValue(leadTrack)};`,
+    `  --ed-prose-tracking: ${formatEmValue(proseTrack)};`,
+    `  --ed-heading-line-height: ${preset.heading.lineHeight};`,
+    `  --ed-lead-line-height: ${preset.lead.lineHeight};`,
+    `  --ed-prose-line-height: ${preset.prose.lineHeight};`,
+    `  --ed-measure-min: ${preset.prose.measureCh[0]}ch;`,
+    `  --ed-measure-max: ${preset.prose.measureCh[1]}ch;`,
+    `  --ed-caps-tracking-ratio: ${preset.caps.trackingRatio};`,
+    `}`,
+  ].join("\n");
+}
+
+export {
+  OPTICAL_STRENGTH_PRESETS,
+  SPACING_TONE_PRESETS,
+  resolveOpticalStrength,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
+};

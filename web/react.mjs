@@ -16,7 +16,32 @@ import {
   splitGraphemes,
   tokenizeOpticalUnits,
 } from "./optical-kerning.mjs";
-import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
+import {
+  tokenizeWaoSegment,
+  computeOpticalWbrIndices,
+  resolveSpacingTone,
+  resolveTrackingEm,
+  formatEmValue,
+} from "./core/wao-tokens.mjs";
+import { getMediumPreset } from "./core/presets.mjs";
+
+function buildHostSpacingProps({ preset, tone, tracking, style }) {
+  const dataAttrs = {};
+  const presetDef = getMediumPreset(preset);
+  if (presetDef) dataAttrs["data-ed-preset"] = presetDef.id;
+  const extraStyle = {};
+  if (typeof tone === "string" && tone.trim()) {
+    dataAttrs["data-ed-tone"] = tone.trim();
+  } else if (typeof tone === "number" && Number.isFinite(tone)) {
+    dataAttrs["data-ed-tone"] = String(tone);
+    extraStyle["--ed-tone-offset"] = formatEmValue(resolveSpacingTone(tone, 0));
+  }
+  if (tracking !== undefined && tracking !== null && tracking !== "") {
+    extraStyle["--ed-tracking"] = formatEmValue(resolveTrackingEm(tracking, 0));
+  }
+  const mergedStyle = Object.keys(extraStyle).length > 0 ? { ...extraStyle, ...(style || {}) } : style;
+  return { presetDef, dataAttrs, mergedStyle };
+}
 
 function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true) {
   if (!waoIsolate) return seg;
@@ -274,17 +299,22 @@ function transformChildren(children, mode, options) {
 export function EditorialText({
   as = "p",
   protect,
-  minTailChars = 4,
+  minTailChars,
   waoIsolate = true,
   tcy = true,
   vertical = false,
+  preset,
   tone,
+  tracking,
   darkMode = false,
   className = "",
+  style,
   children,
   ...rest
 }) {
   const direction = vertical ? "vertical" : "horizontal";
+  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style });
+  const effMinTail = minTailChars !== undefined ? minTailChars : presetDef ? presetDef.minTailChars : 4;
   const classes = [
     "ed-prose",
     vertical ? "ed-vertical" : "",
@@ -293,11 +323,11 @@ export function EditorialText({
   ]
     .filter(Boolean)
     .join(" ");
-  const dataAttrs = typeof tone === "string" ? { "data-ed-tone": tone } : {};
+  const props = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
   return createElement(
     as,
-    { className: classes, ...dataAttrs, ...rest },
-    transformChildren(children, "body", { protect, minTailChars, waoIsolate, tcy, direction, tone, darkMode })
+    props,
+    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode })
   );
 }
 
@@ -307,18 +337,23 @@ export function EditorialText({
 export function EditorialLead({
   as = "p",
   protect,
-  minTailChars = 5,
+  minTailChars,
   waoIsolate = true,
   tcy = true,
   vertical = false,
+  preset,
   tone = "neutral",
+  tracking,
   darkMode = false,
   fontSizePx = 19,
   className = "",
+  style,
   children,
   ...rest
 }) {
   const direction = vertical ? "vertical" : "horizontal";
+  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style });
+  const effMinTail = minTailChars !== undefined ? minTailChars : presetDef ? Math.max(5, presetDef.minTailChars) : 5;
   const classes = [
     "ed-lead",
     vertical ? "ed-vertical" : "",
@@ -327,13 +362,13 @@ export function EditorialLead({
   ]
     .filter(Boolean)
     .join(" ");
-  const dataAttrs = typeof tone === "string" ? { "data-ed-tone": tone } : {};
+  const props = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
   return createElement(
     as,
-    { className: classes, ...dataAttrs, ...rest },
+    props,
     transformChildren(children, "lead", {
       protect,
-      minTailChars,
+      minTailChars: effMinTail,
       waoIsolate,
       tcy,
       direction,
@@ -352,21 +387,27 @@ export function EditorialHeading({
   as = "h2",
   optical = true,
   protect,
-  minTailChars = 5,
+  minTailChars,
   waoIsolate = true,
   tcy = true,
   vertical = false,
+  preset,
   tone = "neutral",
+  tracking,
   strength,
   kerningMap,
   darkMode = false,
   fontSizePx = 32,
   fontWeight = 600,
   className = "",
+  style,
   children,
   ...rest
 }) {
   const direction = vertical ? "vertical" : "horizontal";
+  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style });
+  const effStrength = strength !== undefined && strength !== null ? strength : presetDef ? presetDef.heading.strength : undefined;
+  const effMinTail = minTailChars !== undefined ? minTailChars : presetDef ? Math.max(5, presetDef.minTailChars) : 5;
   const classes = [
     "ed-heading",
     vertical ? "ed-vertical" : "",
@@ -375,17 +416,16 @@ export function EditorialHeading({
   ]
     .filter(Boolean)
     .join(" ");
-  const dataAttrs = {};
-  if (typeof tone === "string") dataAttrs["data-ed-tone"] = tone;
-  if (strength !== undefined && strength !== null) dataAttrs["data-ed-strength"] = String(strength);
+  if (effStrength !== undefined && effStrength !== null) dataAttrs["data-ed-strength"] = String(effStrength);
+  const hostProps = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
   const opts = {
     protect,
-    minTailChars,
+    minTailChars: effMinTail,
     waoIsolate,
     tcy,
     direction,
     tone,
-    strength,
+    strength: effStrength,
     kerningMap,
     darkMode,
     fontSizePx,
@@ -393,7 +433,7 @@ export function EditorialHeading({
   };
 
   if (!optical) {
-    return createElement(as, { className: classes, ...dataAttrs, ...rest }, transformChildren(children, "body", opts));
+    return createElement(as, hostProps, transformChildren(children, "body", opts));
   }
 
   const plainText = extractPlainTextFromChildren(children);
@@ -401,12 +441,14 @@ export function EditorialHeading({
   const mapEntry = kerningMap && plainText ? kerningMap[plainText] : null;
   const mapMatches = Array.isArray(mapEntry) && mapEntry.length === tokenizeOpticalUnits(plainText, { direction }).length;
   const optProps = { className: "ed-optical" };
+  if (presetDef) optProps["data-ed-preset"] = presetDef.id;
   if (tcy === false) optProps["data-ed-tcy"] = "false";
-  if (strength !== undefined && strength !== null) optProps["data-ed-strength"] = String(strength);
+  if (effStrength !== undefined && effStrength !== null) optProps["data-ed-strength"] = String(effStrength);
+  if (tone !== undefined && tone !== null && tone !== "neutral" && tone !== "") optProps["data-ed-tone"] = String(tone);
   if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
   return createElement(
     as,
-    { className: classes, ...dataAttrs, ...rest },
+    hostProps,
     plainText
       ? createElement(
           "span",

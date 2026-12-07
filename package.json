@@ -42,6 +42,10 @@
       "types": "./web/optical-kerning.d.ts",
       "default": "./web/core/hakogumi-fit.mjs"
     },
+    "./presets": {
+      "types": "./web/presets.d.ts",
+      "default": "./web/core/presets.mjs"
+    },
     "./wao": {
       "types": "./web/wao-calibrate.d.ts",
       "default": "./web/wao-calibrate.mjs"
