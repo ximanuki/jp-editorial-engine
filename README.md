@@ -353,7 +353,8 @@ jp-editorial-engine/
     ├── specimen-comparison-light.png # FIG. 01 Before/After heading, box prose & vertical-rl plate
     ├── spacing-proof-light.png      # FIG. 02 2D pairwise optical contour & WAO proof plate
     ├── architecture-flow-light.png  # FIG. 03 Unified Web & Print PDF closed-loop schematic
-    └── og-image.png                 # 1280x640 GitHub Social Preview & Vercel OGP card
+    ├── og-image.png                 # 1200x630 Web / X OGP card (live 2D optical specimen)
+    └── github-social-preview.png    # 1280x640 GitHub repository Social preview card
 ```
 
 ## License
