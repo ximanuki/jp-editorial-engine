@@ -603,16 +603,69 @@ test("Stage 2: solveKnuthPlassLineBreaks optimizes pitch dispersion, preserves e
   assert.equal(
     shouldAcceptParagraphBalance(baseM, { ...goodAfter, lineExpansions: [0.22, 0.22, 0.22, 0.22], maxStretch: 0.22, pitchSpread: 0.0 }),
     false,
-    "Revert guard must reject when stretching creates new river lines above stretchLimit without cutting a severe river"
+    "Revert guard must reject when stretching creates new river lines above stretchLimit"
   );
+  // Must-Fix #1: reject river multiplication (Plate 02 exact vector: 1 river -> 3 rivers, regressing C2 0.006 -> 0.345)
   assert.equal(
     shouldAcceptParagraphBalance(
-      { ...baseM, contentDimPx: 258, maxLineSpanPx: 258, maxStretch: 0.58, pitchSpread: 0.52, pitchStdDev: 0.17, lineExpansions: [0.36, 0.06, 0.24, 0.58, 0.22] },
-      { ...baseM, contentDimPx: 258, maxLineSpanPx: 258, maxStretch: 0.36, pitchSpread: 0.32, pitchStdDev: 0.14, lineExpansions: [0.36, 0.36, 0.36, 0.09, 0.04] }
+      { ...baseM, contentDimPx: 258, maxLineSpanPx: 258, maxStretch: 0.485, pitchSpread: 0.478, pitchStdDev: 0.159, lineExpansions: [0.306, 0.006, 0.185, 0.485, 0.173] },
+      { ...baseM, contentDimPx: 258, maxLineSpanPx: 258, maxStretch: 0.348, pitchSpread: 0.321, pitchStdDev: 0.146, lineExpansions: [0.348, 0.345, 0.345, 0.072, 0.027] }
     ),
-    true,
-    "Revert guard must accept major severe-river redistribution (-0.22em maxStretch) in narrow vertical columns"
+    false,
+    "Revert guard must reject multi-column river multiplication (C1-C3 at +0.345..+0.348em)"
   );
+  // Must-Fix #1: reject regressing a clean line (<= 0.12em) into a > 0.25em river even when total >0.25 count stays 1
+  assert.equal(
+    shouldAcceptParagraphBalance(
+      { ...baseM, contentDimPx: 320, maxLineSpanPx: 320, maxStretch: 0.42, pitchSpread: 0.37, pitchStdDev: 0.17, lineExpansions: [0.05, 0.42, 0.06] },
+      { ...baseM, contentDimPx: 320, maxLineSpanPx: 320, maxStretch: 0.29, pitchSpread: 0.22, pitchStdDev: 0.10, lineExpansions: [0.29, 0.08, 0.07] }
+    ),
+    false,
+    "Revert guard must reject regressing a clean line (<= 0.12em) into a > 0.25em river"
+  );
+  // Must-Fix #1: morphological boundary for 重んじてきました。 must never split き / ました。 (both tail and mid-paragraph)
+  assert.deepEqual(
+    segmentJapaneseWords("字送りを重んじてきました。"),
+    ["字送りを", "重んじて", "きました。"]
+  );
+  assert.deepEqual(
+    segmentJapaneseWords("字送りを重んじてきました。2026年の組版です。"),
+    ["字送りを", "重んじて", "きました。", "2026年の", "組版です。"]
+  );
+  // Must-Fix #2: reject stranded short non-final line (ragged right void, fillRatio < 0.88)
+  assert.equal(
+    shouldAcceptParagraphBalance(
+      { ...baseM, minNonFinalFillRatio: 0.98 },
+      { ...goodAfter, minNonFinalFillRatio: 0.55 }
+    ),
+    false,
+    "Revert guard must reject stranding a non-final line below 88% fill (ragged right void)"
+  );
+  // Must-Fix #2: DP solver must disallow stranding a short allCode segment alone on a non-final line
+  const strandedCodeSegs = [
+    { startPx: 0, endPx: 140, visLen: 8, coreLen: 8, justSlots: 8, allCode: false },
+    { startPx: 140, endPx: 310, visLen: 14, coreLen: 14, justSlots: 0, allCode: true }, // 170px = 53% of 320px
+    { startPx: 310, endPx: 540, visLen: 14, coreLen: 14, justSlots: 14, allCode: false },
+    { startPx: 540, endPx: 680, visLen: 8, coreLen: 8, justSlots: 8, allCode: false },
+  ];
+  const strandedSol = solveKnuthPlassLineBreaks(strandedCodeSegs, {
+    targetLines: 3,
+    contentDimPx: 320,
+    fontSizePx: 16,
+    minLastCore: 4,
+  });
+  if (strandedSol) {
+    for (let li = 0; li < strandedSol.lineRanges.length - 1; li++) {
+      const [a, b] = strandedSol.lineRanges[li];
+      const allCode = strandedCodeSegs.slice(a, b + 1).every((s) => s.allCode);
+      if (allCode) {
+        assert.ok(
+          strandedCodeSegs[b].endPx - strandedCodeSegs[a].startPx >= 320 * 0.88,
+          "DP must never strand an allCode line below 88% width on a non-final line"
+        );
+      }
+    }
+  }
   assert.equal(
     shouldAcceptParagraphBalance(baseM, { ...baseM, pitchSpread: 0.178, pitchStdDev: 0.069 }),
     false,
@@ -758,11 +811,16 @@ test(
       const pUniform = formatEditorialHtml(
         "日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版。"
       );
+      const pLongCodeEdge = formatEditorialHtml(
+        "長大な識別子 <code>very_long_unbreakable_identifier_filename_2026_v3.config.mjs</code> を含む段落では、過剰な圧縮や強制改行を避けつつ自然にフォールバックします。"
+      );
       const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><style>
         ${css}
         body { font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.85; padding: 20px; }
         .col { width: 520px; }
         .col-uniform { width: 320px; }
+        .col-mobile { width: 358px; font-size: 15px; }
+        .col-mobile p { font-size: 15px; line-height: 1.8; font-feature-settings: "palt" 1, "kern" 1; --ed-prose-tracking: 0.006em; }
         code { font-family: Menlo, monospace; font-size: 0.88em; padding: 1px 4px; }
       </style></head><body>
         <div class="col ed-container">
@@ -773,6 +831,9 @@ test(
         </div>
         <div class="col-uniform ed-container">
           <p id="p-uniform" class="ed-prose">${pUniform}</p>
+        </div>
+        <div class="col-mobile ed-container">
+          <p id="p-long-code" class="ed-prose">${pLongCodeEdge}</p>
         </div>
       </body></html>`;
       fs.writeFileSync(tmpHtml, html, "utf8");
@@ -801,6 +862,7 @@ test(
             const pReactOptIn = document.getElementById("p-react-optin");
             const pShort = document.getElementById("p-short");
             const pUniform = document.getElementById("p-uniform");
+            const pLongCode = document.getElementById("p-long-code");
 
             // Mark React-owned elements
             pReact.__reactFiber$test = {};
@@ -830,6 +892,39 @@ test(
             const uniformJoins = pUniform.querySelectorAll("[data-ed-kp-join]").length;
             const uniformWbrs = pUniform.querySelectorAll("[data-ed-kp-wbr]").length;
 
+            // Must-Fix #2 Chromium regression check: long unbreakable <code> must skip Stage 2 (0 joins)
+            // and keep every non-final line >= 0.88 fillRatio (zero stranded mid-paragraph ragged void)
+            const longCodeJoins = pLongCode.querySelectorAll("[data-ed-kp-join]").length;
+            const longCodeWbrs = pLongCode.querySelectorAll("[data-ed-kp-wbr]").length;
+            const lcRange = document.createRange();
+            const lcW = document.createTreeWalker(pLongCode, NodeFilter.SHOW_TEXT);
+            const lcLines = [];
+            let lcNode;
+            const lcBoxW = pLongCode.getBoundingClientRect().width;
+            while ((lcNode = lcW.nextNode())) {
+              const s = lcNode.nodeValue || "";
+              for (let i = 0; i < s.length; i++) {
+                if (s[i] === "\\u2060" || s[i] === "\\u200b") continue;
+                lcRange.setStart(lcNode, i);
+                lcRange.setEnd(lcNode, i + 1);
+                const rs = lcRange.getClientRects();
+                if (!rs.length) continue;
+                const b = rs[rs.length - 1];
+                if (b.width === 0 && /\\s/.test(s[i])) continue;
+                const midY = (b.top + b.bottom) * 0.5;
+                const prev = lcLines[lcLines.length - 1];
+                if (!prev || Math.abs(midY - prev.midY) > 7) {
+                  lcLines.push({ midY, left: b.left, right: b.right });
+                } else {
+                  prev.left = Math.min(prev.left, b.left);
+                  prev.right = Math.max(prev.right, b.right);
+                }
+              }
+            }
+            const longCodeMinNonFinalFill = lcLines.length >= 2
+              ? Math.min(...lcLines.slice(0, -1).map((l) => (l.right - l.left) / lcBoxW))
+              : 1;
+
             // Verify clean unwrap/restore idempotency
             hak.unwrapLastLineSpans(pNormal);
             hak.unwrapParagraphBalance(pNormal);
@@ -858,6 +953,9 @@ test(
               shortWbrs,
               uniformJoins,
               uniformWbrs,
+              longCodeJoins,
+              longCodeWbrs,
+              longCodeMinNonFinalFill,
               restoredExact,
               secondUnwrap,
               reactForcedJoins,
@@ -887,6 +985,12 @@ test(
       assert.equal(r.shortWbrs, 0);
       assert.equal(r.uniformJoins, 0, "Low-dispersion uniform paragraph must skip Stage 2 (0 DOM mutations)");
       assert.equal(r.uniformWbrs, 0);
+      assert.equal(r.longCodeJoins, 0, "Unbreakable long <code> paragraph must skip Stage 2 gracefully (0 kpJoins)");
+      assert.equal(r.longCodeWbrs, 0, "Unbreakable long <code> paragraph must skip Stage 2 gracefully (0 kpWbrs)");
+      assert.ok(
+        r.longCodeMinNonFinalFill >= 0.88,
+        `Every non-final line in long <code> fallback must stay >= 88% fill (got ${r.longCodeMinNonFinalFill.toFixed(3)})`
+      );
       assert.equal(r.restoredExact, true, "unwrapLastLineSpans + unwrapParagraphBalance must restore exact original innerHTML");
       assert.equal(r.secondUnwrap, 0, "Second unwrapParagraphBalance call must return 0");
       assert.equal(r.reactRestoredExact, true);

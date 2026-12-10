@@ -106,7 +106,7 @@ const BACKWARD_GRAMMAR_SET = new Set([
   "という", "といった", "による", "により", "によって", "における", "において", "について", "に関して",
   "に対する", "に対して", "にとって", "として", "とともに", "につれ", "にしたがい", "をめぐる", "を通じ", "を通じて",
   // Auxiliaries, copulas, polite endings & common inflectional tails
-  "だ", "です", "ます", "でした", "ました", "ません", "でしょう", "ましょう",
+  "だ", "です", "ます", "まし", "でした", "ました", "ません", "でしょう", "ましょう",
   "た", "だ", "ない", "ぬ", "ん", "れる", "られる", "せる", "させる", "たい", "たがる", "らしい", "よう", "そう",
   "し", "して", "した", "せず", "しろ", "せよ", "され", "される", "された", "できる", "でき", "できた",
   "いる", "いた", "いて", "います", "いました", "おく", "おいた", "いく", "いった", "くる", "きた",
@@ -289,8 +289,10 @@ export function segmentJapaneseWords(rawText, options = {}) {
 
   // Pass 4: Attach closing punctuation, suffixes, particles, auxiliaries, and okurigana backward
   const m4 = [];
-  for (const cur of m3) {
+  for (let i = 0; i < m3.length; i++) {
+    const cur = m3[i];
     const surf = cur.s;
+    const nextS = i + 1 < m3.length ? m3[i + 1].s : "";
     if (m4.length > 0 && !/^\s+$/.test(surf) && !/^\s+$/.test(m4[m4.length - 1].s)) {
       const prev = m4[m4.length - 1];
       const ps = prev.s;
@@ -309,6 +311,14 @@ export function segmentJapaneseWords(rawText, options = {}) {
           (coreLength(ps) >= 6 && surf.length >= 2) ||
           (coreLength(ps) >= 4 && /^(?:ながら|ばかり|くらい|ぐらい|として|とともに|によって|における|について|に関して|に対して)$/.test(surf))
         );
+      } else if (
+        // ICU Intl.Segmenter splits polite auxiliary "ました/まして/ません/ましょう" as "ま" + "した/..."
+        surf === "ま" &&
+        /^(?:した|して|せん|しょう|す)$/.test(nextS) &&
+        /[\u3041-\u3096]$/.test(ps) &&
+        coreLength(ps) < 6
+      ) {
+        attachBack = true;
       } else if (SUFFIX_KANJI_SET.has(surf) && KANJI_ONLY_RE.test(ps.slice(-1))) {
         attachBack = true;
       } else if (surf.length === 1 && KANJI_ONLY_RE.test(surf) && KANJI_ONLY_RE.test(ps.slice(-1)) && ps.length <= 2) {
@@ -321,9 +331,10 @@ export function segmentJapaneseWords(rawText, options = {}) {
       ) {
         attachBack = true;
       } else if (
-        // Short polite verb/auxiliary chains (e.g. 申し + 上げ -> 申し上げ)
+        // Short polite verb/auxiliary chains (e.g. 申し + 上げ -> 申し上げ, 重ん + じ -> 重んじ)
         (ps.endsWith("申し") && surf.startsWith("上げ")) ||
-        (ps.endsWith("寄せ") && surf.startsWith("られ"))
+        (ps.endsWith("寄せ") && surf.startsWith("られ")) ||
+        (ps.length >= 2 && ps.endsWith("ん") && KANJI_ONLY_RE.test(ps.slice(-2, -1)) && /^(?:じ|ぜ|ず|ずる|じた|じて)$/.test(surf))
       ) {
         attachBack = true;
       }

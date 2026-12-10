@@ -501,8 +501,16 @@ export declare function solveKnuthPlassLineBreaks(
   options?: KnuthPlassOptions
 ): KnuthPlassSolution | null;
 export declare function shouldAcceptParagraphBalance(
-  baseMetrics: HakogumiCandidateMetrics & { maxLineSpanPx?: number; contentDimPx?: number; fs?: number },
-  afterMetrics: HakogumiCandidateMetrics & { maxLineSpanPx?: number },
+  baseMetrics: HakogumiCandidateMetrics & {
+    maxLineSpanPx?: number;
+    minNonFinalFillRatio?: number;
+    contentDimPx?: number;
+    fs?: number;
+  },
+  afterMetrics: HakogumiCandidateMetrics & {
+    maxLineSpanPx?: number;
+    minNonFinalFillRatio?: number;
+  },
   options?: { contentDimPx?: number; fontSizePx?: number; minLastCore?: number }
 ): boolean;
 export declare function computeRepresentativeExpansion(lineExpansions: number[]): number;

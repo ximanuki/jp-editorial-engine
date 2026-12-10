@@ -225,7 +225,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
 
   let bestResult = null;
   const INF = 1e15;
-  const riverThresh1 = Math.min(stretchLimit * 0.85, Math.max(0.12, baseMean + 0.035));
+  const riverThresh1 = Math.min(stretchLimit * 0.85, Math.max(0.145, baseMean + 0.04));
   const riverThresh2 = stretchLimit;
   const meanCap = Math.min(stretchLimit * 0.85, Math.max(0.11, baseMean + 0.04));
 
@@ -252,6 +252,9 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
           const info = lineInfo(i, j, line === 1);
           if (j > i && info.natPx > maxFitPx) break;
           if (j > i && info.expEm < maxCompressionEm) continue;
+          // Must-Fix #2: never strand a short all-code / zero-slot unexpandable token alone on a non-final line
+          // where CSS justification cannot stretch it to the right/bottom edge (causes a mid-paragraph ragged void).
+          if ((info.allCode || info.slots <= 1) && info.natPx < contentDimPx * 0.88) continue;
           const singleOversize = j === i && info.natPx > contentDimPx + 2;
           const effExp = singleOversize || info.allCode ? targetAvg : info.expEm;
           const diff = effExp - targetAvg;
@@ -259,11 +262,17 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
           if (!singleOversize && !info.allCode) {
             if (effExp > riverThresh1) {
               const r1 = effExp - riverThresh1;
-              cost += r1 * r1 * 8;
+              cost += r1 * r1 * 10;
             }
+            if (effExp > 0.22) {
+              const r22 = effExp - 0.22;
+              cost += r22 * r22 * 40;
+            }
+            // Must-Fix #1: discrete per-line severe river surcharge prevents trading 1 river for 2-3 new rivers
+            if (effExp > 0.25) cost += 0.22;
             if (effExp > riverThresh2) {
               const r2 = effExp - riverThresh2;
-              cost += r2 * r2 * 30;
+              cost += 0.35 + r2 * r2 * 60;
             }
             if (info.visLen < 4 && effExp > 0.2) cost += 50;
           }
@@ -337,10 +346,17 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
     const lastInfo = lineInfo(lastRange[0], lastRange[1], false);
     const disp = computePitchDispersion(validExps);
     let riverPen = 0;
+    let over25Count = 0;
+    let overStretchCount = 0;
     for (let k = 0; k < validExps.length; k++) {
       const e = validExps[k];
       if (e > riverThresh1) riverPen += (e - riverThresh1) * (e - riverThresh1) * 10;
-      if (e > riverThresh2) riverPen += (e - riverThresh2) * (e - riverThresh2) * 36;
+      if (e > 0.22) riverPen += (e - 0.22) * (e - 0.22) * 40;
+      if (e > 0.25) over25Count++;
+      if (e > riverThresh2) {
+        overStretchCount++;
+        riverPen += (e - riverThresh2) * (e - riverThresh2) * 60;
+      }
     }
     const widowPen =
       lastInfo.coreLen > 0 && lastInfo.coreLen < minLastCore ? (minLastCore - lastInfo.coreLen) * 25 : 0;
@@ -349,6 +365,8 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
       disp.stdDev * disp.stdDev * 14 +
       disp.spread * disp.spread * 6 +
       riverPen +
+      over25Count * 0.35 +
+      overStretchCount * 0.5 +
       widowPen +
       meanPen +
       protectedSplits * 0.002;
@@ -657,6 +675,7 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
       pitchMax: 0,
       validLineCount: 0,
       maxLineSpanPx: visLines.length === 1 ? visLines[0].spanPx : 0,
+      minNonFinalFillRatio: 1,
       contentDimPx,
       fs,
       lsPx,
@@ -667,10 +686,15 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
   let maxStretch = 0;
   let minExtra = 0;
   let maxLineSpanPx = 0;
+  let minNonFinalFillRatio = 1;
   const lineExpansions = [];
 
   for (let i = 0; i < visLines.length; i++) {
     if (visLines[i].spanPx > maxLineSpanPx) maxLineSpanPx = visLines[i].spanPx;
+    if (i < visLines.length - 1 && contentDimPx > 0) {
+      const fr = visLines[i].spanPx / contentDimPx;
+      if (fr < minNonFinalFillRatio) minNonFinalFillRatio = fr;
+    }
   }
 
   for (let i = 0; i < visLines.length - 1; i++) {
@@ -749,6 +773,7 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
     pitchMax: disp.max,
     validLineCount: disp.count,
     maxLineSpanPx,
+    minNonFinalFillRatio,
     contentDimPx,
     fs,
     lsPx,
@@ -763,7 +788,7 @@ function _isElementHidden(el) {
   return cs.display === "none" || cs.visibility === "hidden";
 }
 
-function _extractParagraphSegments(el, gSeg, range, isVertical) {
+function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0) {
   if (el.querySelector(_KP_SKIP_BLOCK_DESC_SEL)) return null;
 
   const segs = [];
@@ -1030,6 +1055,12 @@ function _extractParagraphSegments(el, gSeg, range, isVertical) {
       }
       seg.startPx = minS;
       seg.endPx = maxE;
+      // Must-Fix #2: if any single opaque token (e.g. an unbreakable long `<code>` or URL) exceeds
+      // 95% of contentDimPx, Blink must break inside it via `word-break: break-all` / `overflow-wrap`;
+      // abort Stage 2 cleanly (0 DOM mutations) so its wrapped tail is never stranded alone on a line.
+      if (contentDimPx > 0 && seg.hasInlineEl && maxE - minS > contentDimPx * 0.95) {
+        return null;
+      }
     }
   } finally {
     el.style.textAlign = savedTextAlign;
@@ -1199,7 +1230,8 @@ function _applyParagraphBalance(el, extracted, solution, contentDimPx) {
 
 /**
  * Pure helper (Stage 2 verification guard): accept a Stage 2 Knuth-Plass balance only when
- * line count is preserved, zero overflow/new-widow/new-stretch/crowding is introduced,
+ * line count is preserved, zero overflow/ragged-void/new-widow/crowding is introduced,
+ * rivers are NEVER multiplied (`> stretchLimit`, `> 0.25em`, or clean `<= 0.12em` → `> 0.25em`),
  * and pitch dispersion (or severe river stretch) genuinely improved.
  */
 export function shouldAcceptParagraphBalance(baseMetrics, afterMetrics, opts = {}) {
@@ -1210,20 +1242,43 @@ export function shouldAcceptParagraphBalance(baseMetrics, afterMetrics, opts = {
 
   const capEm = Math.max(12, contentDimPx > 0 ? contentDimPx / fs : 20);
   const stretchLimit = Math.max(0.19, 5.2 / capEm);
-  const countStretched = (exps) => {
+  const baseExps = Array.isArray(baseMetrics.lineExpansions) ? baseMetrics.lineExpansions : [];
+  const afterExps = Array.isArray(afterMetrics.lineExpansions) ? afterMetrics.lineExpansions : [];
+  const countAbove = (exps, thresh) => {
     let n = 0;
-    for (let i = 0; i < exps.length; i++) if (exps[i] > stretchLimit) n++;
+    for (let i = 0; i < exps.length; i++) if (exps[i] > thresh) n++;
     return n;
   };
-  const baseStretched = countStretched(baseMetrics.lineExpansions || []);
-  const afterStretched = countStretched(afterMetrics.lineExpansions || []);
+  const baseStretched = countAbove(baseExps, stretchLimit);
+  const afterStretched = countAbove(afterExps, stretchLimit);
+  const baseOver25 = countAbove(baseExps, 0.25);
+  const afterOver25 = countAbove(afterExps, 0.25);
+
+  // Must-Fix #1: reject if any previously clean line (<= 0.12em) regressed into a severe river (> 0.25em)
+  let cleanLineRegressed = false;
+  if (baseExps.length > 0 && baseExps.length === afterExps.length) {
+    for (let i = 0; i < baseExps.length; i++) {
+      if (baseExps[i] <= 0.12 && afterExps[i] > 0.25) {
+        cleanLineRegressed = true;
+        break;
+      }
+    }
+  }
+
+  // Must-Fix #2: verify every non-final line stays flush (no stranded short <code> ragged void)
+  const baseMinFill =
+    typeof baseMetrics.minNonFinalFillRatio === "number" ? baseMetrics.minNonFinalFillRatio : 1;
+  const afterMinFill =
+    typeof afterMetrics.minNonFinalFillRatio === "number" ? afterMetrics.minNonFinalFillRatio : 1;
+  const minAllowedFill = baseMinFill >= 0.88 ? 0.88 : Math.max(0.85, baseMinFill - 0.03);
+  const noRaggedVoid = afterMinFill >= minAllowedFill;
 
   const sameLineCount = afterMetrics.lineCount === baseMetrics.lineCount;
   const noOverflow = contentDimPx <= 0 || afterMetrics.maxLineSpanPx <= contentDimPx + 2.0;
   const noNewWidow = afterMetrics.lastCoreLen >= minLastCore || afterMetrics.lastCoreLen >= baseMetrics.lastCoreLen;
   const noCrowding = afterMetrics.minExtra >= -0.025;
-  const cutSevereRiver = afterMetrics.maxStretch < baseMetrics.maxStretch - 0.08;
-  const noNewStretch = afterStretched <= baseStretched || cutSevereRiver;
+  const noNewStretch = afterStretched <= baseStretched;
+  const noNewSevereRiver = afterOver25 <= baseOver25 && !cleanLineRegressed;
   const noWorseRiver = afterMetrics.maxStretch <= Math.max(baseMetrics.maxStretch + 0.015, stretchLimit * 0.85);
   const genuineImprovement =
     afterMetrics.pitchSpread < baseMetrics.pitchSpread - 0.008 ||
@@ -1232,7 +1287,17 @@ export function shouldAcceptParagraphBalance(baseMetrics, afterMetrics, opts = {
     (afterMetrics.maxStretch < baseMetrics.maxStretch - 0.025 &&
       afterMetrics.pitchSpread <= baseMetrics.pitchSpread + 0.01);
 
-  return sameLineCount && noOverflow && noNewWidow && noCrowding && noNewStretch && noWorseRiver && genuineImprovement;
+  return (
+    sameLineCount &&
+    noOverflow &&
+    noRaggedVoid &&
+    noNewWidow &&
+    noCrowding &&
+    noNewStretch &&
+    noNewSevereRiver &&
+    noWorseRiver &&
+    genuineImprovement
+  );
 }
 
 function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts = {}) {
@@ -1244,7 +1309,7 @@ function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts 
   const fs = baseMetrics.fs;
   if (contentDimPx < 120 || fs <= 0) return null;
 
-  const extracted = _extractParagraphSegments(el, gSeg, range, isVertical);
+  const extracted = _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx);
   if (!extracted) return null;
 
   const cs = getComputedStyle(el);
@@ -1655,24 +1720,51 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       if (afterAtDelta) changed = true;
 
       // Synergy check: if Stage 1 shifted `--ed-fit-offset` away from 0em and Stage 2 at that delta
-      // either couldn't apply or still has noticeable dispersion, compare against Stage 2 at 0em and
-      // keep whichever achieves the strictly lower paragraph score.
+      // either couldn't apply or still leaves noticeable dispersion, also compare against Stage 2 at 0em
+      // (and, for high-dispersion blocks, compact positive/negative anchors) keeping the lowest-scoring valid plan.
       const curAfter = afterAtDelta || stage2Base;
-      if (bestDelta !== 0 && rawBaseMetrics && (!afterAtDelta || curAfter.pitchSpread > 0.05 || curAfter.maxStretch > 0.14)) {
-        const scoreWithDelta = scoreHakogumiCandidate(curAfter, bestDelta, rawBaseMetrics);
-        unwrapParagraphBalance(el);
-        el.style.removeProperty("--ed-fit-offset");
-        const afterAtZero = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, rawBaseMetrics, opts);
-        if (afterAtZero && scoreHakogumiCandidate(afterAtZero, 0, rawBaseMetrics) < scoreWithDelta - 0.015) {
-          bestDelta = 0;
-          changed = true;
-        } else {
-          if (afterAtZero) unwrapParagraphBalance(el);
-          el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
-          if (afterAtDelta) {
-            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, stage2Base, opts);
+      if (allowFitOffset && rawBaseMetrics && (!afterAtDelta || curAfter.pitchSpread > 0.05 || curAfter.maxStretch > 0.14)) {
+        let bestComboDelta = bestDelta;
+        let bestComboBalanced = Boolean(afterAtDelta);
+        let bestComboScore = scoreHakogumiCandidate(curAfter, bestDelta, rawBaseMetrics);
+        let bestComboBase = stage2Base;
+
+        const altDeltas = [];
+        if (bestDelta !== 0) altDeltas.push(0);
+        if (curAfter.pitchSpread > 0.08 || curAfter.maxStretch > 0.22) {
+          for (const ad of [-0.024, 0.022, 0.042]) {
+            if (ad !== bestDelta && !altDeltas.includes(ad)) altDeltas.push(ad);
           }
         }
+
+        for (let ai = 0; ai < altDeltas.length; ai++) {
+          const ad = altDeltas[ai];
+          unwrapParagraphBalance(el);
+          if (ad === 0) el.style.removeProperty("--ed-fit-offset");
+          else el.style.setProperty("--ed-fit-offset", `${ad}em`);
+          const altBase = ad === 0 ? rawBaseMetrics : _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+          if (altBase.lineCount !== rawBaseMetrics.lineCount) continue;
+          const altAfter = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, altBase, opts);
+          if (altAfter) {
+            const altScore = scoreHakogumiCandidate(altAfter, ad, rawBaseMetrics);
+            if (altScore < bestComboScore - 0.015) {
+              bestComboScore = altScore;
+              bestComboDelta = ad;
+              bestComboBalanced = true;
+              bestComboBase = altBase;
+            }
+          }
+        }
+
+        // Restore winning (delta, Stage 2) combination cleanly
+        unwrapParagraphBalance(el);
+        if (bestComboDelta === 0) el.style.removeProperty("--ed-fit-offset");
+        else el.style.setProperty("--ed-fit-offset", `${bestComboDelta}em`);
+        if (bestComboBalanced) {
+          _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, bestComboBase, opts);
+          changed = true;
+        }
+        bestDelta = bestComboDelta;
       }
     }
 
