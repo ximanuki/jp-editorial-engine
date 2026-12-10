@@ -528,7 +528,10 @@ export declare function computeLastLineTarget(options?: {
 }): { apply: boolean; deltaEm: number; targetLsEm: number };
 export declare function isReactManagedElement(el: unknown): boolean;
 export declare function unwrapLastLineSpans(el: ParentNode | null): number;
-export declare function unwrapParagraphBalance(el: ParentNode | null): number;
+export declare function unwrapParagraphBalance(
+  el: ParentNode | null,
+  options?: { keepCodeMitigation?: boolean }
+): number;
 
 export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;

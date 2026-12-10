@@ -114,13 +114,15 @@ export function scoreHakogumiCandidate(metrics, deltaEm = 0, baseMetrics = null)
   const minExtra = typeof metrics.minExtra === "number" ? metrics.minExtra : 0;
   const lastCoreLen = typeof metrics.lastCoreLen === "number" ? metrics.lastCoreLen : 99;
   const lineCount = typeof metrics.lineCount === "number" ? metrics.lineCount : 0;
-  let spread = typeof metrics.pitchSpread === "number" ? metrics.pitchSpread : null;
-  let stdDev = typeof metrics.pitchStdDev === "number" ? metrics.pitchStdDev : null;
-  if (spread === null || stdDev === null) {
-    const disp = computePitchDispersion(metrics.lineExpansions || []);
-    if (spread === null) spread = disp.spread;
-    if (stdDev === null) stdDev = disp.stdDev;
-  }
+  const exps = Array.isArray(metrics.lineExpansions) ? metrics.lineExpansions : [];
+  const disp = computePitchDispersion(exps);
+  const spread = typeof metrics.pitchSpread === "number" ? metrics.pitchSpread : disp.spread;
+  const stdDev = typeof metrics.pitchStdDev === "number" ? metrics.pitchStdDev : disp.stdDev;
+
+  const contentDimPx = Number(metrics.contentDimPx ?? baseMetrics?.contentDimPx) || 0;
+  const fs = Number(metrics.fs ?? baseMetrics?.fs) || 16;
+  const stretchLimit =
+    contentDimPx > 0 ? Math.max(0.19, 5.2 / Math.max(12, contentDimPx / fs)) : 0.22;
 
   let score =
     Math.max(0, maxStretch - 0.15) * 28 +
@@ -131,16 +133,46 @@ export function scoreHakogumiCandidate(metrics, deltaEm = 0, baseMetrics = null)
     (lastCoreLen > 0 && lastCoreLen <= 3 ? (4 - lastCoreLen) * 6 : 0) +
     Math.abs(deltaEm) * 0.9;
 
-  if (baseMetrics && typeof baseMetrics.lineCount === "number" && lineCount !== baseMetrics.lineCount) {
-    const baseHasWidow = baseMetrics.lastCoreLen > 0 && baseMetrics.lastCoreLen <= 3;
-    const solvedWidow = baseHasWidow && lastCoreLen > 3;
-    const baseHasSevereRiver = (baseMetrics.maxStretch || 0) > 0.165;
-    const solvedSevereRiver = baseHasSevereRiver && maxStretch < (baseMetrics.maxStretch || 0) * 0.78;
-    const baseHasSevereCrowd = (baseMetrics.minExtra || 0) < -0.025;
-    if (lineCount > baseMetrics.lineCount) {
-      score += (lineCount - baseMetrics.lineCount) * (solvedWidow || solvedSevereRiver ? 1.4 : 4.5);
-    } else if (!baseHasWidow && !baseHasSevereRiver && !baseHasSevereCrowd) {
-      score += (baseMetrics.lineCount - lineCount) * 0.65;
+  if (baseMetrics) {
+    const baseExps = Array.isArray(baseMetrics.lineExpansions) ? baseMetrics.lineExpansions : [];
+    const baseDisp = computePitchDispersion(baseExps);
+    const countAbove = (arr, t) => {
+      let c = 0;
+      for (let i = 0; i < arr.length; i++) if (arr[i] > t) c++;
+      return c;
+    };
+    const baseStretched = countAbove(baseExps, stretchLimit);
+    const candStretched = countAbove(exps, stretchLimit);
+    const baseOver25 = countAbove(baseExps, 0.25);
+    const candOver25 = countAbove(exps, 0.25);
+
+    if (candStretched > baseStretched) {
+      score += (candStretched - baseStretched) * 14.0;
+    }
+    if (candOver25 > baseOver25) {
+      score += (candOver25 - baseOver25) * 18.0;
+    }
+
+    if (typeof baseMetrics.lineCount === "number" && lineCount !== baseMetrics.lineCount) {
+      const baseHasWidow = baseMetrics.lastCoreLen > 0 && baseMetrics.lastCoreLen <= 3;
+      const solvedWidow = baseHasWidow && lastCoreLen > 3;
+      const baseHasSevereRiver = (baseMetrics.maxStretch || 0) > 0.165;
+      const solvedSevereRiver =
+        baseHasSevereRiver &&
+        maxStretch < (baseMetrics.maxStretch || 0) * 0.78 &&
+        candStretched <= baseStretched &&
+        candOver25 <= baseOver25;
+      const baseHasSevereCrowd = (baseMetrics.minExtra || 0) < -0.025;
+      if (lineCount > baseMetrics.lineCount) {
+        const degradedCleanLines =
+          candStretched > baseStretched ||
+          candOver25 > baseOver25 ||
+          (baseExps.length > 0 && exps.length > 0 && disp.min > baseDisp.min + 0.08 && !solvedWidow && !solvedSevereRiver);
+        const perLinePen = degradedCleanLines ? 32.0 : solvedWidow || solvedSevereRiver ? 1.4 : 10.0;
+        score += (lineCount - baseMetrics.lineCount) * perLinePen;
+      } else if (!baseHasWidow && !baseHasSevereRiver && !baseHasSevereCrowd) {
+        score += (baseMetrics.lineCount - lineCount) * 0.65;
+      }
     }
   }
   return score;
@@ -495,10 +527,11 @@ export function unwrapLastLineSpans(el) {
 }
 
 /**
- * Unwrap all Stage 2 Knuth-Plass `<span data-ed-kp-join="1">` glue spans and restore
- * suppressed `<wbr data-ed-kp-wbr="1">` nodes, restoring exact original DOM structure.
+ * Unwrap all Stage 2 Knuth-Plass `<span data-ed-kp-join="1">` glue spans, restore suppressed
+ * `<wbr data-ed-kp-wbr="1">` nodes, and (unless `keepCodeMitigation` is set) remove oversized
+ * `<code>` soft-break `<wbr data-ed-kp-codewbr="1">` hints and CSS `data-ed-kp-codewrap="1"` fallbacks.
  */
-export function unwrapParagraphBalance(el) {
+export function unwrapParagraphBalance(el, opts = {}) {
   if (!el || !el.querySelectorAll) return 0;
   let count = 0;
   const joins = Array.from(el.querySelectorAll('span[data-ed-kp-join="1"]'));
@@ -521,6 +554,32 @@ export function unwrapParagraphBalance(el) {
     w.style.removeProperty("display");
     if (!w.getAttribute("style")?.trim()) w.removeAttribute("style");
     count++;
+  }
+  if (!opts.keepCodeMitigation) {
+    const codeWbrs = Array.from(el.querySelectorAll('wbr[data-ed-kp-codewbr="1"]'));
+    for (let i = 0; i < codeWbrs.length; i++) {
+      const w = codeWbrs[i];
+      const parent = w.parentNode;
+      if (!parent) continue;
+      touchedParents.add(parent);
+      parent.removeChild(w);
+      count++;
+    }
+    const codeWraps = Array.from(el.querySelectorAll('[data-ed-kp-codewrap="1"]'));
+    for (let i = 0; i < codeWraps.length; i++) {
+      const cEl = codeWraps[i];
+      const prevOw = cEl.getAttribute("data-ed-kp-prev-ow");
+      const prevWb = cEl.getAttribute("data-ed-kp-prev-wb");
+      cEl.removeAttribute("data-ed-kp-codewrap");
+      cEl.removeAttribute("data-ed-kp-prev-ow");
+      cEl.removeAttribute("data-ed-kp-prev-wb");
+      if (prevOw) cEl.style.overflowWrap = prevOw;
+      else cEl.style.removeProperty("overflow-wrap");
+      if (prevWb) cEl.style.wordBreak = prevWb;
+      else cEl.style.removeProperty("word-break");
+      if (!cEl.getAttribute("style")?.trim()) cEl.removeAttribute("style");
+      count++;
+    }
   }
   for (const p of touchedParents) {
     if (typeof p.normalize === "function") p.normalize();
@@ -1346,8 +1405,141 @@ function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts 
     return after;
   }
 
-  unwrapParagraphBalance(el);
+  unwrapParagraphBalance(el, { keepCodeMitigation: true });
   return null;
+}
+
+/**
+ * Mitigate severe pre-code justified rivers (`> 0.50em`) caused by oversized inline `<code>`
+ * identifiers/paths/URLs:
+ * 1. On non-React DOM, reversibly insert `<wbr data-ed-kp-codewbr="1">` immediately after natural
+ *    identifier delimiters (`_`, `/`, `-`, `.`) inside oversized `<code>` elements so tokens flow
+ *    naturally onto the preceding line without mid-word/mid-number splits or copy-paste corruption.
+ * 2. If a delimiter-free oversized `<code>` or React-owned element still leaves a `> 0.60em`
+ *    pre-code river, apply reversible CSS `overflow-wrap: anywhere; word-break: break-all`
+ *    (`data-ed-kp-codewrap="1"`) without mutating React's child node tree.
+ */
+function _mitigateOversizedCodeRivers(el, gSeg, range, isVertical, baseMetrics, isNonReactOrOptIn) {
+  if (!baseMetrics || baseMetrics.lineCount < 2 || baseMetrics.maxStretch <= 0.45) return null;
+  const contentDimPx = baseMetrics.contentDimPx || 0;
+  if (contentDimPx < 120) return null;
+  const codes = Array.from(el.querySelectorAll("code"));
+  if (!codes.length) return null;
+
+  // Identify oversized `<code>` spans (> 42% of container inline width when unbreakable)
+  const oversized = [];
+  for (let i = 0; i < codes.length; i++) {
+    const cEl = codes[i];
+    if (_isElementHidden(cEl)) continue;
+    const txt = (cEl.textContent || "").trim();
+    if (txt.length < 10) continue;
+    const savedWs = cEl.style.whiteSpace;
+    let dimPx = 0;
+    try {
+      cEl.style.whiteSpace = "nowrap";
+      const b = cEl.getBoundingClientRect();
+      dimPx = isVertical ? b.height : b.width;
+    } finally {
+      if (savedWs) cEl.style.whiteSpace = savedWs;
+      else {
+        cEl.style.removeProperty("white-space");
+        if (!cEl.getAttribute("style")?.trim()) cEl.removeAttribute("style");
+      }
+    }
+    if (dimPx > contentDimPx * 0.42) {
+      oversized.push(cEl);
+    }
+  }
+  if (!oversized.length) return null;
+
+  let insertedWbrs = 0;
+  if (isNonReactOrOptIn) {
+    for (let i = 0; i < oversized.length; i++) {
+      const cEl = oversized[i];
+      const walker = document.createTreeWalker(cEl, NodeFilter.SHOW_TEXT);
+      const tNodes = [];
+      let tn;
+      while ((tn = walker.nextNode())) tNodes.push(tn);
+      for (let t = 0; t < tNodes.length; t++) {
+        const node = tNodes[t];
+        const str = node.nodeValue || "";
+        if (str.length < 3 || !/[_/\-.]/.test(str)) continue;
+        // Find delimiter-run boundaries strictly between non-delimiter non-whitespace characters
+        const splitPositions = [];
+        const delimRe = /([_/\-.]+)(?=[^\s_/\-.])/g;
+        let m;
+        while ((m = delimRe.exec(str))) {
+          const startIdx = m.index;
+          const endIdx = startIdx + m[1].length;
+          if (startIdx > 0 && !/[\s_/\-.]/.test(str[startIdx - 1]) && endIdx < str.length) {
+            splitPositions.push(endIdx);
+          }
+        }
+        if (!splitPositions.length) continue;
+        const frag = document.createDocumentFragment();
+        let prev = 0;
+        for (let s = 0; s < splitPositions.length; s++) {
+          const pos = splitPositions[s];
+          frag.appendChild(document.createTextNode(str.slice(prev, pos)));
+          const wbr = document.createElement("wbr");
+          wbr.setAttribute("data-ed-kp-codewbr", "1");
+          frag.appendChild(wbr);
+          insertedWbrs++;
+          prev = pos;
+        }
+        if (prev < str.length) {
+          frag.appendChild(document.createTextNode(str.slice(prev)));
+        }
+        if (node.parentNode) {
+          node.parentNode.replaceChild(frag, node);
+        }
+      }
+    }
+  }
+
+  let currentMetrics = insertedWbrs > 0 ? _measureParagraphHakogumi(el, gSeg, range, isVertical) : baseMetrics;
+  // Revert delimiter `<wbr>` hints if they did not reduce the pre-code river
+  if (insertedWbrs > 0 && currentMetrics.maxStretch >= baseMetrics.maxStretch - 0.05) {
+    unwrapParagraphBalance(el);
+    insertedWbrs = 0;
+    currentMetrics = baseMetrics;
+  }
+
+  // Fallback for delimiter-free oversized `<code>` or React-owned elements when severe river (> 0.60em) remains
+  let appliedCssWrap = false;
+  if (currentMetrics.maxStretch > 0.60) {
+    const appliedEls = [];
+    for (let i = 0; i < oversized.length; i++) {
+      const cEl = oversized[i];
+      if (cEl.style.overflowWrap) cEl.setAttribute("data-ed-kp-prev-ow", cEl.style.overflowWrap);
+      if (cEl.style.wordBreak) cEl.setAttribute("data-ed-kp-prev-wb", cEl.style.wordBreak);
+      cEl.setAttribute("data-ed-kp-codewrap", "1");
+      cEl.style.overflowWrap = "anywhere";
+      cEl.style.wordBreak = "break-all";
+      appliedEls.push(cEl);
+    }
+    const afterCss = _measureParagraphHakogumi(el, gSeg, range, isVertical);
+    if (afterCss.maxStretch < currentMetrics.maxStretch - 0.05) {
+      currentMetrics = afterCss;
+      appliedCssWrap = true;
+    } else {
+      for (let i = 0; i < appliedEls.length; i++) {
+        const cEl = appliedEls[i];
+        const prevOw = cEl.getAttribute("data-ed-kp-prev-ow");
+        const prevWb = cEl.getAttribute("data-ed-kp-prev-wb");
+        cEl.removeAttribute("data-ed-kp-codewrap");
+        cEl.removeAttribute("data-ed-kp-prev-ow");
+        cEl.removeAttribute("data-ed-kp-prev-wb");
+        if (prevOw) cEl.style.overflowWrap = prevOw;
+        else cEl.style.removeProperty("overflow-wrap");
+        if (prevWb) cEl.style.wordBreak = prevWb;
+        else cEl.style.removeProperty("word-break");
+        if (!cEl.getAttribute("style")?.trim()) cEl.removeAttribute("style");
+      }
+    }
+  }
+
+  return insertedWbrs > 0 || appliedCssWrap ? currentMetrics : null;
 }
 
 function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
@@ -1659,6 +1851,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     unwrapLastLineSpans(el);
     unwrapParagraphBalance(el);
 
+    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom");
     let bestDelta = 0;
     let changed = false;
     let rawBaseMetrics = null;
@@ -1666,7 +1859,20 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
 
     if (allowFitOffset) {
       el.style.removeProperty("--ed-fit-offset");
-      const base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+      let base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+      // MF-1: mitigate severe pre-code rivers caused by oversized inline `<code>` identifiers before Stage 1 scoring
+      const mitigated = _mitigateOversizedCodeRivers(
+        el,
+        _GRAPHEME_SEG,
+        range,
+        isVertical,
+        base,
+        isNonReactOrOptIn
+      );
+      if (mitigated) {
+        base = mitigated;
+        changed = true;
+      }
       rawBaseMetrics = base;
       postStage1Metrics = base;
       const needsStage1 =
@@ -1709,9 +1915,24 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
           el.style.removeProperty("--ed-fit-offset");
         }
       }
+    } else {
+      const base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+      const mitigated = _mitigateOversizedCodeRivers(
+        el,
+        _GRAPHEME_SEG,
+        range,
+        isVertical,
+        base,
+        isNonReactOrOptIn || balanceOpt === "force"
+      );
+      if (mitigated) {
+        postStage1Metrics = mitigated;
+        changed = true;
+      } else {
+        postStage1Metrics = base;
+      }
     }
 
-    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom");
     const canBalanceParagraph =
       balanceOpt === "force" || (balanceOpt !== false && isNonReactOrOptIn);
     if (canBalanceParagraph) {
@@ -1739,7 +1960,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
 
         for (let ai = 0; ai < altDeltas.length; ai++) {
           const ad = altDeltas[ai];
-          unwrapParagraphBalance(el);
+          unwrapParagraphBalance(el, { keepCodeMitigation: true });
           if (ad === 0) el.style.removeProperty("--ed-fit-offset");
           else el.style.setProperty("--ed-fit-offset", `${ad}em`);
           const altBase = ad === 0 ? rawBaseMetrics : _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
@@ -1757,7 +1978,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         }
 
         // Restore winning (delta, Stage 2) combination cleanly
-        unwrapParagraphBalance(el);
+        unwrapParagraphBalance(el, { keepCodeMitigation: true });
         if (bestComboDelta === 0) el.style.removeProperty("--ed-fit-offset");
         else el.style.setProperty("--ed-fit-offset", `${bestComboDelta}em`);
         if (bestComboBalanced) {

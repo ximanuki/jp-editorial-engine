@@ -306,6 +306,20 @@ export function segmentJapaneseWords(rawText, options = {}) {
         /^(?:おい|おける|おいて|つい|ついて|よっ|よって|対し|対して|関し|関して|めぐり|めぐる|通じ|通じて)$/.test(surf)
       ) {
         attachBack = false;
+      } else if (
+        // ADV-4: ICU splits passive/causative suru-verb endings (`左右 + さ + れ + ます`, `出力 + さ + れ + ます`).
+        // Start a unified `されます/された/されない/させて` auxiliary chunk at `さ` so lines break cleanly
+        // between stem and auxiliary (`左右 / されます。`, `</mark> / されます。`) rather than mid-inflection (`さ / れます。`).
+        surf === "さ" &&
+        /^(?:れ|れる|れます|れた|れて|れない|せ|せる|せます|せた|せて)$/.test(nextS)
+      ) {
+        attachBack = false;
+      } else if (
+        // Glue passive/causative auxiliary (`れ`/`せ`...) onto the leading `さ`
+        /^(?:れ|れる|れます|れた|れて|れない|せ|せる|せます|せた|せて)$/.test(surf) &&
+        ps === "さ"
+      ) {
+        attachBack = true;
       } else if (BACKWARD_GRAMMAR_SET.has(surf)) {
         attachBack = !(
           (coreLength(ps) >= 6 && surf.length >= 2) ||

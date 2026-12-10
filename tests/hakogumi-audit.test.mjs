@@ -483,6 +483,31 @@ test("Stage 1: computePitchDispersion & scoreHakogumiCandidate favor lower dispe
       scoreHakogumiCandidate(baseWidow, 0, baseWidow),
     "Eliminating a 1-char widow must outweigh +1 line penalty"
   );
+
+  // MF-2: Stage 1 must decisively reject 4->5 line expansion that degrades clean lines into a newly stretched non-final line
+  const baseCode4L = {
+    maxStretch: 3.5566,
+    minExtra: 0.0457,
+    lastCoreLen: 21,
+    lineCount: 4,
+    contentDimPx: 358,
+    fs: 16,
+    lineExpansions: [3.5566, 0.0457],
+  };
+  const candCode5LDegraded = {
+    maxStretch: 3.5305,
+    minExtra: 0.2216,
+    lastCoreLen: 10,
+    lineCount: 5,
+    contentDimPx: 358,
+    fs: 16,
+    lineExpansions: [3.5305, 0.2216, 0.6237],
+  };
+  assert.ok(
+    scoreHakogumiCandidate(candCode5LDegraded, 0.022, baseCode4L) >
+      scoreHakogumiCandidate(baseCode4L, 0, baseCode4L) + 10,
+    "Stage 1 must reject 4->5 expansion that fails to eliminate the worst river and creates a newly stretched Line 4"
+  );
 });
 
 test("Stage 2: solveKnuthPlassLineBreaks optimizes pitch dispersion, preserves exact line count N, and guards against widows & oversize tokens", () => {
@@ -631,6 +656,16 @@ test("Stage 2: solveKnuthPlassLineBreaks optimizes pitch dispersion, preserves e
   assert.deepEqual(
     segmentJapaneseWords("字送りを重んじてきました。2026年の組版です。"),
     ["字送りを", "重んじて", "きました。", "2026年の", "組版です。"]
+  );
+  // ADV-4: passive/causative suru-verb endings must never split mid-inflection (`さ / れます。` or `さ / せて`)
+  assert.deepEqual(
+    segmentJapaneseWords("読めるかによって左右されます。とくに重要です。"),
+    ["読めるか", "によって", "左右", "されます。", "とくに", "重要です。"]
+  );
+  const markPassiveHtml = formatEditorialHtml("思考過程は<mark>構造化出力</mark>されます。次の文です。");
+  assert.ok(
+    markPassiveHtml.includes("</mark><wbr>されます。"),
+    `Expected clean </mark><wbr>されます。 break without さ/れます split: ${markPassiveHtml}`
   );
   // Must-Fix #2: reject stranded short non-final line (ragged right void, fillRatio < 0.88)
   assert.equal(
@@ -871,6 +906,8 @@ test(
             const origNormalHtml = pNormal.innerHTML;
             const origNormalText = pNormal.innerText;
             const origReactHtml = pReact.innerHTML;
+            const origLongCodeHtml = pLongCode.innerHTML;
+            const origLongCodeText = pLongCode.innerText;
 
             hak.fitProseParagraphs(document, { force: true });
 
@@ -892,10 +929,13 @@ test(
             const uniformJoins = pUniform.querySelectorAll("[data-ed-kp-join]").length;
             const uniformWbrs = pUniform.querySelectorAll("[data-ed-kp-wbr]").length;
 
-            // Must-Fix #2 Chromium regression check: long unbreakable <code> must skip Stage 2 (0 joins)
-            // and keep every non-final line >= 0.88 fillRatio (zero stranded mid-paragraph ragged void)
+            // MF-1 & MF-2 Chromium regression check: oversized <code> inserts reversible delimiter <wbr data-ed-kp-codewbr="1">,
+            // eliminates the Line 1 '長大な識別子' pre-code void (pulls 'very_long_' onto L1), keeps compact <= 4 lines,
+            // preserves byte-identical copy-paste innerText, keeps every non-final line >= 0.88 fillRatio, and unwraps cleanly.
             const longCodeJoins = pLongCode.querySelectorAll("[data-ed-kp-join]").length;
             const longCodeWbrs = pLongCode.querySelectorAll("[data-ed-kp-wbr]").length;
+            const longCodeCodeWbrs = pLongCode.querySelectorAll("[data-ed-kp-codewbr]").length;
+            const longCodeCopyExact = pLongCode.innerText === origLongCodeText;
             const lcRange = document.createRange();
             const lcW = document.createTreeWalker(pLongCode, NodeFilter.SHOW_TEXT);
             const lcLines = [];
@@ -914,22 +954,28 @@ test(
                 const midY = (b.top + b.bottom) * 0.5;
                 const prev = lcLines[lcLines.length - 1];
                 if (!prev || Math.abs(midY - prev.midY) > 7) {
-                  lcLines.push({ midY, left: b.left, right: b.right });
+                  lcLines.push({ midY, left: b.left, right: b.right, text: s[i] });
                 } else {
                   prev.left = Math.min(prev.left, b.left);
                   prev.right = Math.max(prev.right, b.right);
+                  prev.text += s[i];
                 }
               }
             }
+            const longCodeLineCount = lcLines.length;
+            const longCodeLine1Text = lcLines[0]?.text || "";
             const longCodeMinNonFinalFill = lcLines.length >= 2
               ? Math.min(...lcLines.slice(0, -1).map((l) => (l.right - l.left) / lcBoxW))
               : 1;
 
-            // Verify clean unwrap/restore idempotency
+            // Verify clean unwrap/restore idempotency (including codewbr & codewrap)
             hak.unwrapLastLineSpans(pNormal);
             hak.unwrapParagraphBalance(pNormal);
             const restoredExact = pNormal.innerHTML === origNormalHtml;
             const secondUnwrap = hak.unwrapParagraphBalance(pNormal);
+            hak.unwrapLastLineSpans(pLongCode);
+            hak.unwrapParagraphBalance(pLongCode);
+            const longCodeRestoredExact = pLongCode.innerHTML === origLongCodeHtml;
 
             // Verify revert guard: force a DOM resize mismatch during Stage 2 or force-test balanceParagraph: "force" on React
             hak.fitProseParagraphs(pReact.parentElement, { selector: "#p-react", balanceParagraph: "force", force: true });
@@ -955,7 +1001,12 @@ test(
               uniformWbrs,
               longCodeJoins,
               longCodeWbrs,
+              longCodeCodeWbrs,
+              longCodeCopyExact,
+              longCodeLineCount,
+              longCodeLine1Text,
               longCodeMinNonFinalFill,
+              longCodeRestoredExact,
               restoredExact,
               secondUnwrap,
               reactForcedJoins,
@@ -987,15 +1038,23 @@ test(
       assert.equal(r.uniformWbrs, 0);
       assert.equal(r.longCodeJoins, 0, "Unbreakable long <code> paragraph must skip Stage 2 gracefully (0 kpJoins)");
       assert.equal(r.longCodeWbrs, 0, "Unbreakable long <code> paragraph must skip Stage 2 gracefully (0 kpWbrs)");
+      assert.ok(r.longCodeCodeWbrs > 0, "Oversized <code> must receive reversible delimiter <wbr data-ed-kp-codewbr='1'>");
+      assert.equal(r.longCodeCopyExact, true, "Oversized <code> mitigation must keep copy-paste innerText byte-identical");
+      assert.ok(r.longCodeLineCount <= 4, `Oversized <code> must stay compact <= 4 lines (got ${r.longCodeLineCount})`);
+      assert.ok(
+        r.longCodeLine1Text.includes("very_long_"),
+        `Oversized <code> must flow onto Line 1 to eliminate the 長大な識別子 void (L1: ${r.longCodeLine1Text})`
+      );
       assert.ok(
         r.longCodeMinNonFinalFill >= 0.88,
         `Every non-final line in long <code> fallback must stay >= 88% fill (got ${r.longCodeMinNonFinalFill.toFixed(3)})`
       );
+      assert.equal(r.longCodeRestoredExact, true, "unwrapParagraphBalance must restore exact original <code> innerHTML");
       assert.equal(r.restoredExact, true, "unwrapLastLineSpans + unwrapParagraphBalance must restore exact original innerHTML");
       assert.equal(r.secondUnwrap, 0, "Second unwrapParagraphBalance call must return 0");
       assert.equal(r.reactRestoredExact, true);
 
-      // 2. Double-run prekern_html.mjs byte-identical idempotency (Web mode strips all runtime KP spans/wbrs)
+      // 2. Double-run prekern_html.mjs byte-identical idempotency (Web mode strips all runtime KP spans/wbrs/codewbrs)
       fs.writeFileSync(prekernHtml, html, "utf8");
       execFileSync(process.execPath, [prekernScript, prekernHtml], { stdio: "pipe" });
       const run1 = fs.readFileSync(prekernHtml, "utf8");
@@ -1003,6 +1062,8 @@ test(
       assert.ok(run1.includes('data-ed-hakogumi="1"'));
       assert.ok(!run1NoScript.includes("data-ed-kp-join"), "Static Web HTML body must not leak runtime data-ed-kp-join");
       assert.ok(!run1NoScript.includes("data-ed-kp-wbr"), "Static Web HTML body must not leak runtime data-ed-kp-wbr");
+      assert.ok(!run1NoScript.includes("data-ed-kp-codewbr"), "Static Web HTML body must not leak runtime data-ed-kp-codewbr");
+      assert.ok(!run1NoScript.includes("data-ed-kp-codewrap"), "Static Web HTML body must not leak runtime data-ed-kp-codewrap");
       assert.ok(!run1NoScript.includes("data-ed-last-line"), "Static Web HTML body must not leak runtime data-ed-last-line");
       execFileSync(process.execPath, [prekernScript, prekernHtml], { stdio: "pipe" });
       const run2 = fs.readFileSync(prekernHtml, "utf8");
