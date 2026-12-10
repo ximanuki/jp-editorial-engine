@@ -382,4 +382,31 @@ test("Point 5: representative expansion, width-budget target clamp, and React-Fi
   assert.equal(isReactManagedElement({ __reactFiber$xyz: {} }), true);
   assert.equal(isReactManagedElement({ __reactProps$123: {} }), true);
   assert.equal(isReactManagedElement({ tagName: "P" }), false);
+
+  // Pre-set negative --ed-fit-offset / print .fit-tight-* must NOT depress lsBaseEm below true base tracking
+  const darkSqueezed = computeLastLineTarget({
+    lsTotalEm: -0.014, // 0.006 base + 0.018 dark - 0.038 fitOffset
+    lsBaseEm: 0.024, // recovered via lsTotalEm - activeFitEm
+    repExpansionEm: 0.096, // preceding avg 1.082em vs 0.986em
+    lastSpanPx: 120,
+    contentDimPx: 358,
+    lastSlots: 7,
+    fontSizePx: 15,
+  });
+  assert.equal(darkSqueezed.apply, true);
+  assert.equal(darkSqueezed.targetLsEm, 0.079); // 0.024 + 0.055 cap (NOT choked to 0.041!)
+  assert.equal(darkSqueezed.deltaEm, 0.093);
+
+  // Desktop Light with --ed-fit-offset: -0.032em recovers true lsBaseEm = 0.012em -> targetLsEm = 0.067em (NOT 0.035em!)
+  const desktopLight = computeLastLineTarget({
+    lsTotalEm: -0.02,
+    lsBaseEm: 0.012,
+    repExpansionEm: 0.124,
+    lastSpanPx: 105,
+    contentDimPx: 504,
+    lastSlots: 6,
+    fontSizePx: 15,
+  });
+  assert.equal(desktopLight.apply, true);
+  assert.equal(desktopLight.targetLsEm, 0.067);
 });

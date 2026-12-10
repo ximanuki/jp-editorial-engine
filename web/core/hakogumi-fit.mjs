@@ -149,12 +149,15 @@ function _appendRectSegment(lines, text, r, fs, isVertical) {
       prev.start = Math.min(prev.start, r.top);
       prev.end = Math.max(prev.end, r.bottom);
     }
-  } else if (!prev || Math.abs(r.top - prev.top) > Math.max(4, prev.height * 0.45)) {
-    lines.push({ text, start: r.left, end: r.right, top: r.top, height: r.height || fs });
   } else {
-    prev.text += text;
-    prev.start = Math.min(prev.start, r.left);
-    prev.end = Math.max(prev.end, r.right);
+    const midY = (r.top + r.bottom) * 0.5;
+    if (!prev || Math.abs(midY - prev.midY) > Math.max(4, fs * 0.45)) {
+      lines.push({ text, start: r.left, end: r.right, top: r.top, midY, height: r.height || fs });
+    } else {
+      prev.text += text;
+      prev.start = Math.min(prev.start, r.left);
+      prev.end = Math.max(prev.end, r.right);
+    }
   }
 }
 
@@ -274,16 +277,19 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
           if (!(span === 0 && /\s/.test(ch))) {
             const startCoord = isVertical ? r.top : r.left;
             const endCoord = isVertical ? r.bottom : r.right;
+            const midY = (r.top + r.bottom) * 0.5;
+            const cx = (r.left + r.right) * 0.5;
             const prev = lines[lines.length - 1];
             const isNewLine = isVertical
-              ? !prev || Math.abs((r.left + r.right) * 0.5 - prev.cx) > fs * 0.85
-              : !prev || Math.abs(r.top - prev.top) > Math.max(4, prev.height * 0.45);
+              ? !prev || Math.abs(cx - prev.cx) > fs * 0.85
+              : !prev || Math.abs(midY - prev.midY) > Math.max(4, fs * 0.45);
             if (isNewLine) {
               lines.push({
                 start: startCoord,
                 end: endCoord,
                 top: r.top,
-                cx: (r.left + r.right) * 0.5,
+                midY,
+                cx,
                 height: r.height || fs,
                 chars: [],
               });
@@ -361,9 +367,29 @@ function _buildLastLineSlices(lastLineChars) {
   return { slices, slotCount };
 }
 
+function _onlyWbrBetween(prevNode, nextNode) {
+  if (!prevNode || !nextNode || prevNode.parentNode !== nextNode.parentNode) return false;
+  let cur = prevNode.nextSibling;
+  while (cur && cur !== nextNode) {
+    if (cur.nodeType === 1 && cur.tagName === "WBR") {
+      cur = cur.nextSibling;
+      continue;
+    }
+    if (cur.nodeType === 3 && !(cur.nodeValue || "").replace(/[\u2060\u200b]+/g, "")) {
+      cur = cur.nextSibling;
+      continue;
+    }
+    return false;
+  }
+  return cur === nextNode;
+}
+
 function _wrapLastLineSlices(slices, targetLsEm) {
-  // Process in reverse document order so `splitText()` on a shared Text node never shifts earlier offsets.
+  if (!slices.length) return;
   const lsVal = `${Number(targetLsEm.toFixed(4))}em`;
+
+  // Step 1: Split boundary Text nodes in reverse document order so offsets on shared Text nodes stay exact.
+  const exactNodes = new Array(slices.length);
   for (let i = slices.length - 1; i >= 0; i--) {
     const { node, startU16, endU16 } = slices[i];
     if (!node || !node.parentNode) continue;
@@ -372,12 +398,36 @@ function _wrapLastLineSlices(slices, targetLsEm) {
     const e = Math.max(s, Math.min(endU16, len));
     if (e <= s) continue;
     if (e < len) node.splitText(e);
-    const targetNode = s > 0 ? node.splitText(s) : node;
+    exactNodes[i] = s > 0 ? node.splitText(s) : node;
+  }
+
+  // Step 2: Group contiguous sibling slices separated only by `<wbr>` into a SINGLE span per parent run.
+  const groups = [];
+  for (let i = 0; i < exactNodes.length; i++) {
+    const tNode = exactNodes[i];
+    if (!tNode || !tNode.parentNode) continue;
+    const prevGrp = groups[groups.length - 1];
+    if (prevGrp && _onlyWbrBetween(prevGrp.endNode, tNode)) {
+      prevGrp.endNode = tNode;
+    } else {
+      groups.push({ parent: tNode.parentNode, startNode: tNode, endNode: tNode });
+    }
+  }
+
+  for (const grp of groups) {
+    const { parent, startNode, endNode } = grp;
+    if (!parent || startNode.parentNode !== parent || endNode.parentNode !== parent) continue;
     const span = document.createElement("span");
     span.setAttribute("data-ed-last-line", "1");
     span.style.letterSpacing = lsVal;
-    targetNode.parentNode.insertBefore(span, targetNode);
-    span.appendChild(targetNode);
+    parent.insertBefore(span, startNode);
+    let cur = startNode;
+    while (cur) {
+      const next = cur === endNode ? null : cur.nextSibling;
+      span.appendChild(cur);
+      if (cur === endNode) break;
+      cur = next;
+    }
   }
 }
 
@@ -397,7 +447,10 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
   if (contentDimPx < 120) return false;
 
   const lsTotalEm = lsPx / fs;
-  const lsBaseEm = lsTotalEm - (bestFitDeltaEm || 0);
+  const cssFitOffsetEm = parseFloat(cs.getPropertyValue("--ed-fit-offset")) || 0;
+  const activeFitEm = bestFitDeltaEm || cssFitOffsetEm;
+  // Never allow negative micro-fitting (`--ed-fit-offset` or print `.fit-tight-*`) to depress base tracking below 0em.
+  const lsBaseEm = Math.max(0, lsTotalEm - activeFitEm);
   const expansions = [];
 
   for (let i = 0; i < lines.length - 1; i++) {
