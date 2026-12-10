@@ -268,8 +268,10 @@ console.log(formatPresetCss(preset.id));
    英単語や連続欧文フレーズを1文字 `<span>` に分割せず単一ランとして保持することで、HarfBuzz の GPOS カーニング（`WA`, `AV`, `LT`, `Ty`, `Of`）と合字を 100% 維持。純欧文見出し（`.ed-latin-pure`）の等倍維持、単独 ALL CAPS 見出し（`.ed-caps-phrase`）での字間 `+0.045em` × 語間 `word-spacing: +0.09em` 連動、および和欧境界の左右対称クッション（`--ed-wao-right`）を備えます。
 3. **縦組み（`vertical-rl`）統一 2D 垂直輪郭ソルバー・自動縦中横・天地箱組み**  
    横組みと同一の純粋 2D モデル（`web/core/optical-model.mjs`）へ `colTop`/`colBot` を 90° 転置して入力（文字リスト・字種別係数なし）。扁平字（`一`・`二`）の上下アキを自然に均等化し、縦回転する長音 `ー` を正確に識別。`1〜2桁数字`・`%`・`2文字略語（AI / UI）`・`！？` は正立縦中横（`.ed-tcy`）へ（`tcy: false` で無効化可）、`Official Typography` や `Next.js 15` は横倒し一体保護へ自動振り分けし、縦組み本文では天（上端）・地（下端）が揃う箱組みを実現します。
-4. **スマホ幅（`>= 300px`）〜デスクトップ動的箱組み追い込み（`fitProseParagraphs`）**  
-   `持続可能性` や `Next.js 15` の語中分断を防ぎつつ、狭いスマホカラムや縦組み段での字間間延び・短行落ちを `-0.038em .. +0.042em` の不可視トラッキングで自動収束させます。
+4. **2段階ピッチ均等化箱組み（Stage 1 分散スコア追い込み ＋ Stage 2 ゼロ `<br>` Knuth-Plass 段落均等化 / `fitProseParagraphs`）**  
+   - **Stage 1（DOM 非変更・全環境安全）**：`持続可能性` や `Next.js 15` の語中分断を防ぎつつ、先行行の字間ばらつき（`spread`・`stdDev`）を最小化する `--ed-fit-offset`（`-0.038em .. +0.042em`）を自動選定します。DOM ノードを一切書き換えないため、動的 React 画面でも安全に動作します。
+   - **Stage 2（ネイティブ `text-align: justify` × ゼロ `<br>` Knuth-Plass 段落均等化）**：段落の総行数を維持したまま、可逆な非改行グルー（`unwrapParagraphBalance` で完全復元）により行間の余白ムラを再配分し、コピー＆ペースト時の `innerText` を 100% 無傷（`\n`・`<br>` なし）に保ちます。`balanceParagraph: "auto" | "force" | false`（既定 `"auto"`）で制御でき、React Fiber 管理要素では自動で Stage 1 のみへフォールバック（静的コンテナは `data-ed-static-dom` または `balanceParagraph: "force"` で明示有効化）します。
+   - **長大インライン `<code>` の事前川緩和 ＆ A4 印刷対応**：長い `<code>` 識別子が直前行に極端な空白の川を作る場合、非 React DOM では `_` / `/` / `-` / `.` の直後に可逆な `<wbr>` を補い、区切り文字なしや React 管理要素では可逆な CSS 折り返しへフォールバックします。A4 印刷 PDF（`scripts/prekern_html.mjs --match-last-line-print` / `build_pdf.py`）でも自動統合され、`--no-balance-print` で無効化できます。
 5. **9項目光学スペーシング監査 ＆ 4段客観視校正シート（`scripts/audit_spacing.mjs`）**  
    `COUNTER_FUSION`・`TRIAD_ASYMMETRY`・`GAP_HOLE`・`WAO_MISMATCH`・`LOWERCASE_TRACKING_LEAK`・`LATIN_METRICS_CORRUPTION`・`LATIN_OVERHANG_HOLE`・`CAPS_STEM_CLAMP`・`WORD_SPACE_FUSION` を2Dスキャンライン積分で定量判定します。
 
@@ -316,7 +318,7 @@ jp-editorial-engine/
 ├── web/
 │   ├── core/
 │   │   ├── optical-model.mjs        # Pure-math ASCII-only 2D pairwise contour gap model (zero DOM / zero tables)
-│   │   ├── hakogumi-fit.mjs         # Fast single-line-node JLReq responsive Hakogumi micro-fitter (0 canvas)
+│   │   ├── hakogumi-fit.mjs         # Stage 1 pitch-dispersion fitter + Stage 2 zero-<br> Knuth-Plass composer (0 canvas)
 │   │   ├── presets.mjs              # 9 agent-ready medium presets, `recommendMediumPreset()`, `formatPresetCss()`
 │   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner, `strength` & `tone`/`tracking` resolvers
 │   ├── presets.d.ts                 # TypeScript declarations for `jp-editorial-engine/presets`
@@ -330,6 +332,7 @@ jp-editorial-engine/
 │   ├── invariants.test.mjs          # Full-module ASCII pure-math / zero-table / GPOS / 0-canvas prose tests
 │   ├── optical-model.test.mjs       # 2D contour envelope, bypass, Euclidean stop & symmetry unit tests
 │   ├── wao-calibrate.test.mjs       # Companion-Latin scaling, baseline shift & word-space clamp tests
+│   ├── hakogumi-audit.test.mjs      # Stage 1 dispersion, Stage 2 Knuth-Plass, React guard, code mitigation & prekern tests
 │   └── editorial-api.test.mjs       # API parity, `tcy: false`, `strength`, `kerningMap`, `<ruby>`, CLI parser tests
 ├── scripts/
 │   ├── lib/cdp.mjs                  # Shared zero-dependency Chrome/Chromium launcher & CDP client

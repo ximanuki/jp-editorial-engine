@@ -476,8 +476,8 @@ export interface HakogumiFitOptions {
   selector?: string;
   /** Enable Stage 1 pitch-dispersion-aware `--ed-fit-offset` micro-fitting (default: `true`). */
   fitOffset?: boolean;
-  /** Enable Stage 2 Knuth-Plass paragraph balancing (`true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
-  balanceParagraph?: boolean | "force";
+  /** Enable Stage 2 Knuth-Plass paragraph balancing (`"auto"` / `true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
+  balanceParagraph?: boolean | "auto" | "force";
   /** Minimum baseline pitch spread (`em`) required to trigger Stage 2 balancing (default: `0.04`). */
   minBalanceSpread?: number;
   /** Minimum non-punctuation characters preserved on the final line by Stage 2 (default: `4`; A4 print: `6`). */
