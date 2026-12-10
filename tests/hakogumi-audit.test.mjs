@@ -3,13 +3,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { formatEditorialHtml, segmentJapaneseWords } from "../web/editorial.mjs";
 import rehypeEditorial from "../web/rehype-editorial.mjs";
 import {
+  computePitchDispersion,
+  scoreHakogumiCandidate,
+  solveKnuthPlassLineBreaks,
+  shouldAcceptParagraphBalance,
   computeRepresentativeExpansion,
   computeLastLineTarget,
   isReactManagedElement,
+  unwrapLastLineSpans,
+  unwrapParagraphBalance,
 } from "../web/core/hakogumi-fit.mjs";
 import {
   parsePrekernArgs,
@@ -17,6 +26,7 @@ import {
   applyHakogumiEmbed,
 } from "../scripts/prekern_html.mjs";
 import { parseAuditArgs, evaluateBlockIssues } from "../scripts/audit_web.mjs";
+import { findChrome, launchChromeCdp } from "../scripts/lib/cdp.mjs";
 
 const readRel = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -410,3 +420,491 @@ test("Point 5: representative expansion, width-budget target clamp, and React-Fi
   assert.equal(desktopLight.apply, true);
   assert.equal(desktopLight.targetLsEm, 0.067);
 });
+
+test("Stage 1: computePitchDispersion & scoreHakogumiCandidate favor lower dispersion, line-count preservation, and smaller |delta| ties", () => {
+  assert.deepEqual(computePitchDispersion([]), {
+    count: 0,
+    min: 0,
+    max: 0,
+    mean: 0,
+    spread: 0,
+    stdDev: 0,
+  });
+
+  const d1 = computePitchDispersion([0.02, 0.02, 0.14, 0.02, NaN, Infinity]);
+  assert.equal(d1.count, 4);
+  assert.ok(Math.abs(d1.min - 0.02) < 1e-9);
+  assert.ok(Math.abs(d1.max - 0.14) < 1e-9);
+  assert.ok(Math.abs(d1.mean - 0.05) < 1e-9);
+  assert.ok(Math.abs(d1.spread - 0.12) < 1e-9);
+  assert.ok(Math.abs(d1.stdDev - Math.sqrt(0.0027)) < 1e-6);
+
+  // Even when maxStretch <= 0.14, Stage 1 scoring prefers much tighter pitch dispersion
+  const baseUneven = {
+    maxStretch: 0.14,
+    minExtra: 0.01,
+    lastCoreLen: 8,
+    lineCount: 5,
+    lineExpansions: [0.01, 0.02, 0.14, 0.02],
+  };
+  const candEven = {
+    maxStretch: 0.06,
+    minExtra: 0.04,
+    lastCoreLen: 8,
+    lineCount: 5,
+    lineExpansions: [0.04, 0.05, 0.06, 0.05],
+  };
+  assert.ok(
+    scoreHakogumiCandidate(candEven, -0.016, baseUneven) <
+      scoreHakogumiCandidate(baseUneven, 0, baseUneven) - 0.5,
+    "Even pitch dispersion must decisively beat uneven dispersion at the same line count"
+  );
+
+  // Tie-breaking: when dispersion is identical, smaller |delta| wins
+  assert.ok(
+    scoreHakogumiCandidate(candEven, -0.008, baseUneven) <
+      scoreHakogumiCandidate(candEven, -0.032, baseUneven),
+    "Smaller |delta| must break ties when dispersion is equal"
+  );
+
+  // Line-count preservation: growing +1 line is penalized when baseline has no severe river or widow
+  const candGrew = { ...candEven, lineCount: 6 };
+  assert.ok(
+    scoreHakogumiCandidate(candEven, -0.016, baseUneven) <
+      scoreHakogumiCandidate(candGrew, -0.008, baseUneven),
+    "Same-line-count candidate must beat +1 line candidate when baseline has no severe river/widow"
+  );
+
+  // Severe widow elimination overrides +1 line penalty
+  const baseWidow = { maxStretch: 0.08, minExtra: 0.02, lastCoreLen: 1, lineCount: 4, lineExpansions: [0.02, 0.05, 0.08] };
+  const candFixedWidow = { maxStretch: 0.07, minExtra: 0.03, lastCoreLen: 6, lineCount: 5, lineExpansions: [0.03, 0.05, 0.06, 0.07] };
+  assert.ok(
+    scoreHakogumiCandidate(candFixedWidow, 0.022, baseWidow) <
+      scoreHakogumiCandidate(baseWidow, 0, baseWidow),
+    "Eliminating a 1-char widow must outweigh +1 line penalty"
+  );
+});
+
+test("Stage 2: solveKnuthPlassLineBreaks optimizes pitch dispersion, preserves exact line count N, and guards against widows & oversize tokens", () => {
+  // Build a 16-segment 4-line paragraph (contentDim = 320px, fs = 16px, 20ch per line):
+  // Greedy packs L0 (312px, e~0.03), L1 (312px, e~0.03), hits a 128px code token so L2 is left with only 216px (river e~0.50!),
+  // and L3 gets [128px code + 48px tail] = 176px (lots of spare capacity on final line).
+  const widths = [
+    48, 48, 48, 48, 64, 56, // 312px
+    48, 48, 48, 48, 64, 56, // 312px
+    64, 72, 80,             // 216px (loose river before 128px code!)
+    128, 80,                // 208px (final line with 112px spare!)
+  ];
+  let cursor = 0;
+  const segs = widths.map((w, idx) => {
+    const startPx = cursor;
+    cursor += w;
+    const isCode = idx === 15;
+    const chars = Math.round(w / 16);
+    return {
+      startPx,
+      endPx: cursor,
+      visLen: isCode ? 14 : chars,
+      coreLen: isCode ? 14 : chars,
+      justSlots: isCode ? 0 : chars,
+      allCode: isCode,
+      spaceAfter: false,
+      insideProtectedAfter: false,
+    };
+  });
+
+  // Compute greedy baseline breaks for comparison
+  const contentDimPx = 320;
+  const sol = solveKnuthPlassLineBreaks(segs, {
+    targetLines: 4,
+    contentDimPx,
+    fontSizePx: 16,
+    minLastCore: 4,
+    baselineMeanExp: 0.19,
+    baselineMinExp: 0.03,
+    baselineMaxExp: 0.50,
+  });
+
+  assert.ok(sol, "DP solver must find a feasible 4-line layout");
+  assert.equal(sol.lineRanges.length, 4, "Exact same line count N = 4 must be preserved");
+  assert.equal(sol.breaks.length, 3);
+  assert.ok(sol.lastCoreLen >= 4, `Must not create a widow on line N-1 (got ${sol.lastCoreLen})`);
+  // Greedy had spread ~0.47em (0.50 - 0.03); Knuth-Plass must drastically cut both spread and maxStretch
+  assert.ok(
+    sol.dispersion.spread < 0.25,
+    `Expected DP spread < 0.25em vs greedy ~0.47em, got ${sol.dispersion.spread.toFixed(4)}`
+  );
+  assert.ok(
+    sol.maxStretch < 0.28,
+    `Expected DP maxStretch < 0.28em vs greedy ~0.50em, got ${sol.maxStretch.toFixed(4)}`
+  );
+  // Every planned line must fit strictly inside contentDimPx
+  for (const [a, b] of sol.lineRanges) {
+    assert.ok(segs[b].endPx - segs[a].startPx <= contentDimPx, `Line [${a}..${b}] exceeded contentDimPx`);
+  }
+
+  // Infeasible / edge cases return null cleanly
+  assert.equal(solveKnuthPlassLineBreaks([], { targetLines: 3, contentDimPx: 320 }), null);
+  assert.equal(solveKnuthPlassLineBreaks(segs.slice(0, 2), { targetLines: 3, contentDimPx: 320 }), null);
+  assert.equal(solveKnuthPlassLineBreaks(segs, { targetLines: 1, contentDimPx: 320 }), null);
+
+  // Oversized unbreakable single token (> contentDimPx) must not crash DP
+  const oversizeSegs = [
+    { startPx: 0, endPx: 96, visLen: 6, coreLen: 6, justSlots: 6, allCode: false },
+    { startPx: 96, endPx: 496, visLen: 40, coreLen: 40, justSlots: 0, allCode: true }, // 400px > 320px
+    { startPx: 496, endPx: 640, visLen: 9, coreLen: 9, justSlots: 9, allCode: false },
+  ];
+  const oversizeSol = solveKnuthPlassLineBreaks(oversizeSegs, {
+    targetLines: 3,
+    contentDimPx: 320,
+    fontSizePx: 16,
+    minLastCore: 4,
+  });
+  assert.ok(oversizeSol, "Oversized single token on its own line must remain feasible without crashing");
+  assert.equal(oversizeSol.lineRanges.length, 3);
+  assert.deepEqual(oversizeSol.lineRanges[1], [1, 1]);
+
+  // Verification / revert guard tests
+  const baseM = {
+    lineCount: 5,
+    maxLineSpanPx: 520,
+    contentDimPx: 520,
+    fs: 16,
+    lastCoreLen: 8,
+    minExtra: 0.01,
+    maxStretch: 0.2,
+    pitchSpread: 0.18,
+    pitchStdDev: 0.07,
+    lineExpansions: [0.02, 0.04, 0.2, 0.03],
+  };
+  const goodAfter = {
+    ...baseM,
+    maxStretch: 0.11,
+    pitchSpread: 0.07,
+    pitchStdDev: 0.028,
+    lineExpansions: [0.04, 0.08, 0.11, 0.07],
+  };
+  assert.equal(shouldAcceptParagraphBalance(baseM, goodAfter), true, "Genuine dispersion reduction at same N must accept");
+  assert.equal(
+    shouldAcceptParagraphBalance(baseM, { ...goodAfter, lineCount: 6 }),
+    false,
+    "Revert guard must reject when line count grows"
+  );
+  assert.equal(
+    shouldAcceptParagraphBalance(baseM, { ...goodAfter, maxLineSpanPx: 525 }),
+    false,
+    "Revert guard must reject on box overflow"
+  );
+  assert.equal(
+    shouldAcceptParagraphBalance(baseM, { ...goodAfter, lastCoreLen: 2 }),
+    false,
+    "Revert guard must reject when a new widow is created"
+  );
+  assert.equal(
+    shouldAcceptParagraphBalance(baseM, { ...goodAfter, lineExpansions: [0.22, 0.22, 0.22, 0.22], maxStretch: 0.22, pitchSpread: 0.0 }),
+    false,
+    "Revert guard must reject when stretching creates new river lines above stretchLimit without cutting a severe river"
+  );
+  assert.equal(
+    shouldAcceptParagraphBalance(
+      { ...baseM, contentDimPx: 258, maxLineSpanPx: 258, maxStretch: 0.58, pitchSpread: 0.52, pitchStdDev: 0.17, lineExpansions: [0.36, 0.06, 0.24, 0.58, 0.22] },
+      { ...baseM, contentDimPx: 258, maxLineSpanPx: 258, maxStretch: 0.36, pitchSpread: 0.32, pitchStdDev: 0.14, lineExpansions: [0.36, 0.36, 0.36, 0.09, 0.04] }
+    ),
+    true,
+    "Revert guard must accept major severe-river redistribution (-0.22em maxStretch) in narrow vertical columns"
+  );
+  assert.equal(
+    shouldAcceptParagraphBalance(baseM, { ...baseM, pitchSpread: 0.178, pitchStdDev: 0.069 }),
+    false,
+    "Revert guard must reject negligible non-improvement"
+  );
+});
+
+test("Stage 2: unwrapParagraphBalance & unwrapLastLineSpans are idempotent and prekern_html parses --no-balance-print", () => {
+  // Minimal mock DOM verifying exact unwrap & wbr style restoration + idempotency
+  let normalized = 0;
+  const makeStyle = (init = {}) => {
+    const map = { ...init };
+    return {
+      removeProperty(k) {
+        delete map[k];
+      },
+      get display() {
+        return map.display || "";
+      },
+    };
+  };
+  const makeParent = () => {
+    const children = [];
+    return {
+      children,
+      insertBefore(node, ref) {
+        const idx = children.indexOf(ref);
+        if (idx >= 0) children.splice(idx, 0, node);
+        else children.push(node);
+        node.parentNode = this;
+      },
+      removeChild(node) {
+        const idx = children.indexOf(node);
+        if (idx >= 0) children.splice(idx, 1);
+        node.parentNode = null;
+      },
+      normalize() {
+        normalized++;
+      },
+    };
+  };
+
+  const parent = makeParent();
+  const childA = { id: "a", parentNode: null };
+  const childB = { id: "b", parentNode: null };
+  const joinSpan = {
+    parentNode: parent,
+    _kids: [childA, childB],
+    get firstChild() {
+      return this._kids[0] || null;
+    },
+  };
+  const origInsert = parent.insertBefore.bind(parent);
+  parent.insertBefore = (node, ref) => {
+    const kIdx = joinSpan._kids.indexOf(node);
+    if (kIdx >= 0) joinSpan._kids.splice(kIdx, 1);
+    return origInsert(node, ref);
+  };
+  parent.children.push(joinSpan);
+
+  const wbrAttrs = { "data-ed-kp-wbr": "1", style: "display: none;" };
+  const wbrNode = {
+    style: makeStyle({ display: "none" }),
+    removeAttribute(k) {
+      delete wbrAttrs[k];
+    },
+    getAttribute(k) {
+      return wbrAttrs[k] ?? null;
+    },
+  };
+
+  let joinActive = true;
+  let wbrActive = true;
+  const mockRoot = {
+    querySelectorAll(sel) {
+      if (sel.includes("data-ed-kp-join")) {
+        if (!joinActive) return [];
+        joinActive = false;
+        return [joinSpan];
+      }
+      if (sel.includes("data-ed-kp-wbr")) {
+        if (!wbrActive) return [];
+        wbrActive = false;
+        return [wbrNode];
+      }
+      return [];
+    },
+  };
+
+  const firstCount = unwrapParagraphBalance(mockRoot);
+  assert.equal(firstCount, 2);
+  assert.equal(parent.children.length, 2);
+  assert.equal(parent.children[0].id, "a");
+  assert.equal(parent.children[1].id, "b");
+  assert.equal(normalized, 1);
+  assert.equal(wbrAttrs["data-ed-kp-wbr"], undefined);
+  assert.equal(wbrNode.style.display, "");
+  assert.equal(unwrapParagraphBalance(mockRoot), 0, "Second unwrap call must be a clean no-op (idempotent)");
+  assert.equal(unwrapLastLineSpans(null), 0);
+
+  // CLI arg parser check for --no-balance-print
+  const printDef = parsePrekernArgs(["node", "prekern_html.mjs", "a.html", "--match-last-line-print"]);
+  assert.equal(printDef.balancePrint, true);
+  const printNoBal = parsePrekernArgs([
+    "node",
+    "prekern_html.mjs",
+    "a.html",
+    "--match-last-line-print",
+    "--no-balance-print",
+  ]);
+  assert.equal(printNoBal.balancePrint, false);
+});
+
+let _hasChrome = false;
+try {
+  findChrome();
+  _hasChrome = true;
+} catch {
+  _hasChrome = false;
+}
+
+test(
+  "Stage 2 Chromium integration: low-dispersion no-op skip, React-Fiber skip guard, revert guard, clean copy-paste/unwrap, and double-run prekern_html byte-identical idempotency",
+  { skip: !_hasChrome },
+  async () => {
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+    const css = readRel("../assets/editorial-web.css");
+    const hakUrl = pathToFileURL(path.join(repoRoot, "web", "core", "hakogumi-fit.mjs")).href;
+    const prekernScript = path.join(repoRoot, "scripts", "prekern_html.mjs");
+
+    // 1. Live Chromium test for low-dispersion skip, React-Fiber guard, unwrap restore, and revert guard
+    const cdp = await launchChromeCdp({
+      prefix: "jp-ed-cdp-",
+      extraArgs: ["--allow-file-access-from-files"],
+    });
+    const tmpHtml = path.join(cdp.tmpDir, "stage2-integration.html");
+    const prekernHtml = path.join(cdp.tmpDir, "prekern-idemp.html");
+    try {
+      const pBalance = formatEditorialHtml(
+        "Next.js 15 や Astro の静的ビルドでは、<mark>OpenType GPOS</mark> のカーニング情報を壊さずに、ビルド時に <code>prekern_html.mjs</code> を自動実行して見出しの字詰めを焼き込みます。本文には箱組みの均等割り付けを適用し、行ごとの字間ばらつきを抑えながら美しい版面を保ちます。"
+      );
+      const pShort2Lines = formatEditorialHtml("短い二行だけの段落です。二行しかないので段落均等化はスキップされます。");
+      const pUniform = formatEditorialHtml(
+        "日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版日本語組版。"
+      );
+      const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><style>
+        ${css}
+        body { font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.85; padding: 20px; }
+        .col { width: 520px; }
+        .col-uniform { width: 320px; }
+        code { font-family: Menlo, monospace; font-size: 0.88em; padding: 1px 4px; }
+      </style></head><body>
+        <div class="col ed-container">
+          <p id="p-normal" class="ed-prose">${pBalance}</p>
+          <p id="p-react" class="ed-prose">${pBalance}</p>
+          <p id="p-react-optin" class="ed-prose" data-ed-static-dom="1">${pBalance}</p>
+          <p id="p-short" class="ed-prose">${pShort2Lines}</p>
+        </div>
+        <div class="col-uniform ed-container">
+          <p id="p-uniform" class="ed-prose">${pUniform}</p>
+        </div>
+      </body></html>`;
+      fs.writeFileSync(tmpHtml, html, "utf8");
+
+      const { targetInfos } = await cdp.call("Target.getTargets");
+      const { sessionId } = await cdp.call("Target.attachToTarget", {
+        targetId: targetInfos.find((t) => t.type === "page").targetId,
+        flatten: true,
+      });
+      await cdp.call("Page.enable", {}, sessionId);
+      await cdp.call("Runtime.enable", {}, sessionId);
+      await cdp.call(
+        "Emulation.setDeviceMetricsOverride",
+        { width: 1000, height: 900, deviceScaleFactor: 2, mobile: false },
+        sessionId
+      );
+      await cdp.navigateAndWait(pathToFileURL(tmpHtml).href, sessionId);
+
+      const evalRes = await cdp.call(
+        "Runtime.evaluate",
+        {
+          expression: `(async () => {
+            const hak = await import(${JSON.stringify(hakUrl)});
+            const pNormal = document.getElementById("p-normal");
+            const pReact = document.getElementById("p-react");
+            const pReactOptIn = document.getElementById("p-react-optin");
+            const pShort = document.getElementById("p-short");
+            const pUniform = document.getElementById("p-uniform");
+
+            // Mark React-owned elements
+            pReact.__reactFiber$test = {};
+            pReactOptIn.__reactFiber$test = {};
+
+            const origNormalHtml = pNormal.innerHTML;
+            const origNormalText = pNormal.innerText;
+            const origReactHtml = pReact.innerHTML;
+
+            hak.fitProseParagraphs(document, { force: true });
+
+            const normalJoins = pNormal.querySelectorAll("[data-ed-kp-join]").length;
+            const normalWbrs = pNormal.querySelectorAll("[data-ed-kp-wbr]").length;
+            const normalTextAfter = pNormal.innerText;
+            const normalLatinCount = pNormal.querySelectorAll(".ed-latin").length;
+            const normalMarkCount = pNormal.querySelectorAll("mark").length;
+
+            const reactJoins = pReact.querySelectorAll("[data-ed-kp-join]").length;
+            const reactWbrs = pReact.querySelectorAll("[data-ed-kp-wbr]").length;
+            const reactLast = pReact.querySelectorAll("[data-ed-last-line]").length;
+            const reactFitOffset = pReact.style.getPropertyValue("--ed-fit-offset");
+            const reactHtmlUnchanged = pReact.innerHTML === origReactHtml;
+
+            const reactOptInJoins = pReactOptIn.querySelectorAll("[data-ed-kp-join]").length;
+            const shortJoins = pShort.querySelectorAll("[data-ed-kp-join]").length;
+            const shortWbrs = pShort.querySelectorAll("[data-ed-kp-wbr]").length;
+            const uniformJoins = pUniform.querySelectorAll("[data-ed-kp-join]").length;
+            const uniformWbrs = pUniform.querySelectorAll("[data-ed-kp-wbr]").length;
+
+            // Verify clean unwrap/restore idempotency
+            hak.unwrapLastLineSpans(pNormal);
+            hak.unwrapParagraphBalance(pNormal);
+            const restoredExact = pNormal.innerHTML === origNormalHtml;
+            const secondUnwrap = hak.unwrapParagraphBalance(pNormal);
+
+            // Verify revert guard: force a DOM resize mismatch during Stage 2 or force-test balanceParagraph: "force" on React
+            hak.fitProseParagraphs(pReact.parentElement, { selector: "#p-react", balanceParagraph: "force", force: true });
+            const reactForcedJoins = pReact.querySelectorAll("[data-ed-kp-join]").length;
+            hak.unwrapParagraphBalance(pReact);
+            const reactRestoredExact = pReact.innerHTML === origReactHtml;
+
+            return {
+              normalJoins,
+              normalWbrs,
+              copyPasteExact: normalTextAfter === origNormalText,
+              normalLatinCount,
+              normalMarkCount,
+              reactJoins,
+              reactWbrs,
+              reactLast,
+              reactFitOffset,
+              reactHtmlUnchanged,
+              reactOptInJoins,
+              shortJoins,
+              shortWbrs,
+              uniformJoins,
+              uniformWbrs,
+              restoredExact,
+              secondUnwrap,
+              reactForcedJoins,
+              reactRestoredExact,
+            };
+          })()`,
+          awaitPromise: true,
+          returnByValue: true,
+        },
+        sessionId
+      );
+
+      assert.equal(evalRes.exceptionDetails, undefined);
+      const r = evalRes.result.value;
+      assert.ok(r.normalJoins > 0 && r.normalWbrs > 0, `Expected Stage 2 to balance p-normal: ${JSON.stringify(r)}`);
+      assert.equal(r.copyPasteExact, true, "Copy-paste innerText must be identical after Stage 2");
+      assert.equal(r.normalLatinCount, 3, "Unbroken .ed-latin spans must be preserved (Next.js 15, Astro, OpenType GPOS)");
+      assert.equal(r.normalMarkCount, 1, "<mark> must never be split by Stage 2");
+      assert.equal(r.reactJoins, 0, "React-owned element must skip Stage 2 DOM gluing");
+      assert.equal(r.reactWbrs, 0, "React-owned element must skip Stage 2 <wbr> hiding");
+      assert.equal(r.reactLast, 0, "React-owned element must skip last-line DOM wrapping");
+      assert.equal(r.reactHtmlUnchanged, true, "React-owned element innerHTML must remain untouched");
+      assert.ok(r.reactFitOffset.length > 0, "React-owned element must still receive Stage 1 --ed-fit-offset");
+      assert.ok(r.reactOptInJoins > 0, "data-ed-static-dom opt-in must allow Stage 2 on React element");
+      assert.ok(r.reactForcedJoins > 0, "balanceParagraph: 'force' must allow Stage 2 on React element");
+      assert.equal(r.shortJoins, 0, "2-line paragraph must skip Stage 2 (0 DOM mutations)");
+      assert.equal(r.shortWbrs, 0);
+      assert.equal(r.uniformJoins, 0, "Low-dispersion uniform paragraph must skip Stage 2 (0 DOM mutations)");
+      assert.equal(r.uniformWbrs, 0);
+      assert.equal(r.restoredExact, true, "unwrapLastLineSpans + unwrapParagraphBalance must restore exact original innerHTML");
+      assert.equal(r.secondUnwrap, 0, "Second unwrapParagraphBalance call must return 0");
+      assert.equal(r.reactRestoredExact, true);
+
+      // 2. Double-run prekern_html.mjs byte-identical idempotency (Web mode strips all runtime KP spans/wbrs)
+      fs.writeFileSync(prekernHtml, html, "utf8");
+      execFileSync(process.execPath, [prekernScript, prekernHtml], { stdio: "pipe" });
+      const run1 = fs.readFileSync(prekernHtml, "utf8");
+      const run1NoScript = run1.replace(/<script\b[^>]*data-ed-hakogumi=[\s\S]*?<\/script>/gi, "");
+      assert.ok(run1.includes('data-ed-hakogumi="1"'));
+      assert.ok(!run1NoScript.includes("data-ed-kp-join"), "Static Web HTML body must not leak runtime data-ed-kp-join");
+      assert.ok(!run1NoScript.includes("data-ed-kp-wbr"), "Static Web HTML body must not leak runtime data-ed-kp-wbr");
+      assert.ok(!run1NoScript.includes("data-ed-last-line"), "Static Web HTML body must not leak runtime data-ed-last-line");
+      execFileSync(process.execPath, [prekernScript, prekernHtml], { stdio: "pipe" });
+      const run2 = fs.readFileSync(prekernHtml, "utf8");
+      assert.equal(run1, run2, "Double-run prekern_html.mjs must be 100% byte-identical");
+    } finally {
+      await cdp.close();
+    }
+  }
+);

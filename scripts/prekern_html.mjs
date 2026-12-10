@@ -81,6 +81,7 @@ export function parsePrekernArgs(argv) {
     writeHtml: true,
     embedHakogumi: true,
     matchLastLinePrint: false,
+    balancePrint: true,
     printWidth: 658,
     jpFont: "",
     latinFont: "",
@@ -100,6 +101,7 @@ export function parsePrekernArgs(argv) {
     else if (a === "--no-embed-hakogumi") opts.embedHakogumi = false;
     else if (a === "--embed-hakogumi") opts.embedHakogumi = true;
     else if (a === "--match-last-line-print") opts.matchLastLinePrint = true;
+    else if (a === "--no-balance-print") opts.balancePrint = false;
     else if (a === "--print-width" && argv[i + 1]) opts.printWidth = parseInt(argv[++i], 10) || 658;
     else if (a === "--jp" && argv[i + 1]) opts.jpFont = argv[++i];
     else if (a === "--en" && argv[i + 1]) opts.latinFont = argv[++i];
@@ -202,6 +204,7 @@ async function main() {
             const cliStrength = ${JSON.stringify(opts.strength)};
             const cliTracking = ${JSON.stringify(opts.tracking)};
             const matchLastLinePrint = ${JSON.stringify(Boolean(opts.matchLastLinePrint))};
+            const balancePrint = ${JSON.stringify(Boolean(opts.balancePrint))};
 
             // Disconnect any already-running embedded Hakogumi observer before mutating DOM
             if (typeof window.__edHakogumiStop === "function") {
@@ -211,6 +214,7 @@ async function main() {
             const cleanRuntimeHakogumi = () => {
               document.querySelectorAll("script[data-ed-hakogumi]").forEach((el) => el.remove());
               hakMod.unwrapLastLineSpans(document);
+              hakMod.unwrapParagraphBalance(document);
               for (const el of document.querySelectorAll("[style]")) {
                 if (el.style.getPropertyValue("--ed-fit-offset")) {
                   el.style.removeProperty("--ed-fit-offset");
@@ -241,6 +245,8 @@ async function main() {
               hakMod.fitProseParagraphs(document, {
                 selector: "p, li, td, dd, blockquote",
                 fitOffset: false,
+                balanceParagraph: balancePrint ? "force" : false,
+                minLastCore: 6,
                 matchLastLine: "force",
                 lastLineBudgetRatio: 0.94,
                 force: true,

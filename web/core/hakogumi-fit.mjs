@@ -1,5 +1,6 @@
 /**
- * web/core/hakogumi-fit.mjs — W3C JLReq Responsive Hakogumi Micro-Fitter (`追い込み / 突き出し`)
+ * web/core/hakogumi-fit.mjs — W3C JLReq Responsive Hakogumi Micro-Fitter (`追い込み / 突き出し`),
+ * Pitch-Dispersion-Aware Scoring (Stage 1), Knuth-Plass Paragraph Composer (Stage 2),
  * & Justified Last-Line Average-Pitch Matcher.
  *
  * Uses zero `<canvas>` calls and zero external imports. Fast-paths single-line text nodes
@@ -19,18 +20,355 @@ const _DEFAULT_SELECTOR =
 const _LAST_LINE_SKIP_ANCESTOR_SEL =
   "code, pre, svg, rt, rp, .ed-sr-only, .sr-only, .ed-latin, .ed-latin-pure, .ed-caps, .ed-caps-phrase, .ed-caps-optical, .ed-tcy";
 
-const _KANJI_RE = /^[\u4e00-\u9fff]$/;
+const _KP_OPAQUE_SEL = "code, .ed-tcy, .ed-nowrap, .nowrap, ruby";
+const _KP_PROTECTED_INLINE_SEL =
+  "code, .ed-latin, .ed-latin-pure, .ed-caps, .ed-caps-phrase, .ed-caps-optical, .ed-tcy, .ed-nowrap, .nowrap, ruby";
+const _KP_SKIP_BLOCK_DESC_SEL = "br, img, svg, table, input, button, textarea, select";
 
-function _estimateLineNaturalEm(visStr) {
+const _KANJI_RE = /^[\u4e00-\u9fff]$/;
+const _OPEN_PUNCT = "「『（【〔〈《";
+const _CLOSE_PUNCT = "、。，．！？）」』】〕〉》・：；";
+const _CORE_STRIP_RE =
+  /^[\s\u200b\u2060「『（【〔〈《［｛(["“‘]+|[\s\u200b\u2060。、．，・：；！？!?）」』】〕〉》］｝)\]"”’.,:;]+$/g;
+const _INTERNAL_BREAK_HINT_RE = /[ \t、。，．！？）」』】〕〉》「『（【〔〈《・：；\-/]/;
+
+function _estimateLineNaturalEm(visStr, isVertical = false) {
+  const s = isVertical
+    ? visStr.replace(/(?<![0-9.])[0-9]{1,2}(?![0-9.])|(?<![A-Za-z])[A-Z]{2}(?![A-Za-z])|[!?！？]{2}|[%％]/g, "漢")
+    : visStr;
   let em = 0;
-  for (const ch of visStr) {
+  for (const ch of s) {
     const cp = ch.codePointAt(0) || 0;
     if (cp < 128) em += 0.52;
-    else if ("「」（）【】『』〔〕〈〉《》・：；".includes(ch)) em += 0.68;
-    else if ("、。．，".includes(ch)) em += 0.92;
+    else if (!isVertical && "「」（）【】『』〔〕〈〉《》・：；".includes(ch)) em += 0.68;
+    else if (!isVertical && "、。．，".includes(ch)) em += 0.92;
     else em += 1.0;
   }
   return em;
+}
+
+function _stripCorePunct(str) {
+  return String(str || "").replace(_CORE_STRIP_RE, "");
+}
+
+function _medianNumber(arr) {
+  if (!arr.length) return 0;
+  const sorted = arr.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) * 0.5;
+}
+
+/**
+ * Pure helper (Stage 1): compute inter-line pitch dispersion statistics (`min`, `max`, `mean`,
+ * `spread`, `stdDev`) across valid justified preceding lines `0..N-2`.
+ *
+ * @param {number[]} lineExpansions
+ * @returns {{ count: number, min: number, max: number, mean: number, spread: number, stdDev: number }}
+ */
+export function computePitchDispersion(lineExpansions) {
+  if (!Array.isArray(lineExpansions) || lineExpansions.length === 0) {
+    return { count: 0, min: 0, max: 0, mean: 0, spread: 0, stdDev: 0 };
+  }
+  const vals = [];
+  for (let i = 0; i < lineExpansions.length; i++) {
+    const v = lineExpansions[i];
+    if (typeof v === "number" && Number.isFinite(v)) vals.push(v);
+  }
+  const n = vals.length;
+  if (n === 0) {
+    return { count: 0, min: 0, max: 0, mean: 0, spread: 0, stdDev: 0 };
+  }
+  let min = vals[0];
+  let max = vals[0];
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = vals[i];
+    if (v < min) min = v;
+    if (v > max) max = v;
+    sum += v;
+  }
+  const mean = sum / n;
+  let varSum = 0;
+  for (let i = 0; i < n; i++) {
+    const d = vals[i] - mean;
+    varSum += d * d;
+  }
+  return {
+    count: n,
+    min,
+    max,
+    mean,
+    spread: max - min,
+    stdDev: Math.sqrt(varSum / n),
+  };
+}
+
+/**
+ * Pure helper (Stage 1): pitch-dispersion-aware candidate scoring for `--ed-fit-offset`.
+ * Minimizes paragraph-wide pitch unevenness (`spread` + `stdDev`), worst-line rivers, crowding,
+ * and widows while preferring line-count preservation and smaller `|deltaEm|` on ties.
+ */
+export function scoreHakogumiCandidate(metrics, deltaEm = 0, baseMetrics = null) {
+  if (!metrics) return Infinity;
+  const maxStretch = typeof metrics.maxStretch === "number" ? metrics.maxStretch : 0;
+  const minExtra = typeof metrics.minExtra === "number" ? metrics.minExtra : 0;
+  const lastCoreLen = typeof metrics.lastCoreLen === "number" ? metrics.lastCoreLen : 99;
+  const lineCount = typeof metrics.lineCount === "number" ? metrics.lineCount : 0;
+  let spread = typeof metrics.pitchSpread === "number" ? metrics.pitchSpread : null;
+  let stdDev = typeof metrics.pitchStdDev === "number" ? metrics.pitchStdDev : null;
+  if (spread === null || stdDev === null) {
+    const disp = computePitchDispersion(metrics.lineExpansions || []);
+    if (spread === null) spread = disp.spread;
+    if (stdDev === null) stdDev = disp.stdDev;
+  }
+
+  let score =
+    Math.max(0, maxStretch - 0.15) * 28 +
+    Math.max(0, -0.02 - minExtra) * 45 +
+    Math.max(0, maxStretch) +
+    spread * 6.0 +
+    stdDev * 10.0 +
+    (lastCoreLen > 0 && lastCoreLen <= 3 ? (4 - lastCoreLen) * 6 : 0) +
+    Math.abs(deltaEm) * 0.9;
+
+  if (baseMetrics && typeof baseMetrics.lineCount === "number" && lineCount !== baseMetrics.lineCount) {
+    const baseHasWidow = baseMetrics.lastCoreLen > 0 && baseMetrics.lastCoreLen <= 3;
+    const solvedWidow = baseHasWidow && lastCoreLen > 3;
+    const baseHasSevereRiver = (baseMetrics.maxStretch || 0) > 0.165;
+    const solvedSevereRiver = baseHasSevereRiver && maxStretch < (baseMetrics.maxStretch || 0) * 0.78;
+    const baseHasSevereCrowd = (baseMetrics.minExtra || 0) < -0.025;
+    if (lineCount > baseMetrics.lineCount) {
+      score += (lineCount - baseMetrics.lineCount) * (solvedWidow || solvedSevereRiver ? 1.4 : 4.5);
+    } else if (!baseHasWidow && !baseHasSevereRiver && !baseHasSevereCrowd) {
+      score += (baseMetrics.lineCount - lineCount) * 0.65;
+    }
+  }
+  return score;
+}
+
+/**
+ * Pure helper (Stage 2): Knuth-Plass dynamic programming paragraph composer.
+ * Preserves the exact target line count `N` while minimizing sum of squared deviation
+ * `sum_k (e_k - targetAvg)^2` plus river/widow penalties across justified lines `0..N-2`.
+ *
+ * @param {Array<{startPx:number,endPx:number,visLen:number,coreLen:number,justSlots:number,allCode?:boolean,spaceAfter?:boolean,insideProtectedAfter?:boolean}>} segments
+ * @param {object} opts
+ */
+export function solveKnuthPlassLineBreaks(segments, opts = {}) {
+  if (!Array.isArray(segments) || segments.length === 0) return null;
+  const M = segments.length;
+  const N = opts.targetLines | 0;
+  const contentDimPx = Number(opts.contentDimPx) || 0;
+  const fontSizePx = Number(opts.fontSizePx) || 16;
+  const textIndentPx = Number(opts.textIndentPx) || 0;
+  const minLastCore = typeof opts.minLastCore === "number" ? opts.minLastCore : 4;
+  const safetyMarginPx =
+    typeof opts.safetyMarginPx === "number" ? opts.safetyMarginPx : Math.max(1.0, fontSizePx * 0.08);
+  const maxCompressionEm = typeof opts.maxCompressionEm === "number" ? opts.maxCompressionEm : -0.02;
+
+  if (N < 2 || M < N || contentDimPx <= 0 || fontSizePx <= 0) return null;
+
+  const maxFitPx = contentDimPx - safetyMarginPx;
+  const cumVis = new Int32Array(M + 1);
+  const cumCore = new Int32Array(M + 1);
+  const cumSlots = new Int32Array(M + 1);
+  const cumSpace = new Int32Array(M + 1);
+  const cumNonCode = new Int32Array(M + 1);
+
+  for (let i = 0; i < M; i++) {
+    const s = segments[i];
+    cumVis[i + 1] = cumVis[i] + (s.visLen | 0);
+    cumCore[i + 1] = cumCore[i] + (s.coreLen | 0);
+    cumSlots[i + 1] = cumSlots[i] + (s.justSlots | 0);
+    cumSpace[i + 1] = cumSpace[i] + (s.spaceAfter ? 1 : 0);
+    cumNonCode[i + 1] = cumNonCode[i] + (s.allCode ? 0 : 1);
+  }
+
+  const lineInfo = (i, j, isFirst) => {
+    const natPx = segments[j].endPx - segments[i].startPx + (isFirst ? textIndentPx : 0);
+    const visLen = cumVis[j + 1] - cumVis[i];
+    const coreLen = cumCore[j + 1] - cumCore[i];
+    const allCode = cumNonCode[j + 1] - cumNonCode[i] === 0;
+    const internalSpaces = cumSpace[j] - cumSpace[i];
+    const rawSlots = cumSlots[j + 1] - cumSlots[i] + internalSpaces;
+    const slots = Math.max(1, rawSlots - (segments[j].allCode ? 0 : 1));
+    const expEm = (contentDimPx - natPx) / (slots * fontSizePx);
+    return { natPx, visLen, coreLen, allCode, slots, expEm };
+  };
+
+  // Build adaptive target-expansion anchors capped safely below the column's aesthetic stretch limit
+  // so the DP never intentionally stretches healthy lines into rivers to match an unfixable outlier.
+  const capEm = Math.max(12, contentDimPx / fontSizePx);
+  const stretchLimit = Math.max(0.19, 5.2 / capEm);
+  const maxAnchor = Math.max(0.14, stretchLimit * 0.92);
+  const baseMean =
+    typeof opts.baselineMeanExp === "number" && Number.isFinite(opts.baselineMeanExp)
+      ? Math.max(0, Math.min(maxAnchor, opts.baselineMeanExp))
+      : 0.05;
+  const rawAnchors = [0.015, 0.035, 0.06, 0.095, baseMean, Math.min(maxAnchor, baseMean * 1.15)];
+  if (
+    typeof opts.baselineMinExp === "number" &&
+    typeof opts.baselineMaxExp === "number" &&
+    Number.isFinite(opts.baselineMinExp) &&
+    Number.isFinite(opts.baselineMaxExp)
+  ) {
+    const mid = Math.max(0, Math.min(maxAnchor, (opts.baselineMinExp + opts.baselineMaxExp) * 0.5));
+    rawAnchors.push(mid);
+  }
+  rawAnchors.sort((a, b) => a - b);
+  const anchors = [];
+  for (let i = 0; i < rawAnchors.length; i++) {
+    if (!anchors.length || rawAnchors[i] - anchors[anchors.length - 1] >= 0.01) {
+      anchors.push(rawAnchors[i]);
+    }
+  }
+
+  let bestResult = null;
+  const INF = 1e15;
+  const riverThresh1 = Math.min(stretchLimit * 0.85, Math.max(0.12, baseMean + 0.035));
+  const riverThresh2 = stretchLimit;
+  const meanCap = Math.min(stretchLimit * 0.85, Math.max(0.11, baseMean + 0.04));
+
+  for (let aIdx = 0; aIdx < anchors.length; aIdx++) {
+    const targetAvg = anchors[aIdx];
+    const dp = new Array(N + 1);
+    const prevBreak = new Array(N + 1);
+    for (let l = 0; l <= N; l++) {
+      dp[l] = new Float64Array(M);
+      dp[l].fill(INF);
+      prevBreak[l] = new Int32Array(M);
+      prevBreak[l].fill(-1);
+    }
+
+    // Unified DP for justified lines `1 .. N-1`
+    for (let line = 1; line <= N - 1; line++) {
+      const minStart = line === 1 ? 0 : line - 1;
+      const maxStart = line === 1 ? 0 : M - (N - line + 1);
+      const maxEnd = M - (N - line) - 1;
+      for (let i = minStart; i <= maxStart; i++) {
+        const baseCost = line === 1 ? 0 : dp[line - 1][i - 1];
+        if (baseCost >= INF * 0.5) continue;
+        for (let j = i; j <= maxEnd; j++) {
+          const info = lineInfo(i, j, line === 1);
+          if (j > i && info.natPx > maxFitPx) break;
+          if (j > i && info.expEm < maxCompressionEm) continue;
+          const singleOversize = j === i && info.natPx > contentDimPx + 2;
+          const effExp = singleOversize || info.allCode ? targetAvg : info.expEm;
+          const diff = effExp - targetAvg;
+          let cost = baseCost + diff * diff;
+          if (!singleOversize && !info.allCode) {
+            if (effExp > riverThresh1) {
+              const r1 = effExp - riverThresh1;
+              cost += r1 * r1 * 8;
+            }
+            if (effExp > riverThresh2) {
+              const r2 = effExp - riverThresh2;
+              cost += r2 * r2 * 30;
+            }
+            if (info.visLen < 4 && effExp > 0.2) cost += 50;
+          }
+          if (segments[j].insideProtectedAfter) cost += 0.002;
+          if (cost < dp[line][j]) {
+            dp[line][j] = cost;
+            prevBreak[line][j] = i - 1;
+          }
+        }
+      }
+    }
+
+    // Line N (final unjustified line ending at M - 1)
+    let bestLastPrev = -1;
+    let bestFinalCost = INF;
+    for (let i = N - 1; i <= M - 1; i++) {
+      const baseCost = dp[N - 1][i - 1];
+      if (baseCost >= INF * 0.5) continue;
+      const info = lineInfo(i, M - 1, false);
+      if (i < M - 1 && info.natPx > maxFitPx) continue;
+      let cost = baseCost;
+      if (info.coreLen > 0 && info.coreLen < minLastCore) {
+        cost += (minLastCore - info.coreLen) * 25;
+      }
+      const fill = info.natPx / contentDimPx;
+      if (fill > 0.96) {
+        const ov = fill - 0.96;
+        cost += ov * ov * 20;
+      } else if (fill < 0.18) {
+        const un = 0.18 - fill;
+        cost += un * un * 0.5;
+      }
+      if (cost < bestFinalCost) {
+        bestFinalCost = cost;
+        bestLastPrev = i - 1;
+      }
+    }
+
+    if (bestLastPrev < 0 || bestFinalCost >= INF * 0.5) continue;
+
+    // Reconstruct breaks `[b_0, ..., b_{N-2}]`
+    const breaks = new Array(N - 1);
+    let cur = bestLastPrev;
+    for (let l = N - 1; l >= 1; l--) {
+      breaks[l - 1] = cur;
+      cur = prevBreak[l][cur];
+    }
+
+    const lineRanges = [];
+    const validExps = [];
+    let maxStretch = 0;
+    let minExtra = 0;
+    let protectedSplits = 0;
+    let sStart = 0;
+    for (let l = 0; l < N; l++) {
+      const sEnd = l < N - 1 ? breaks[l] : M - 1;
+      lineRanges.push([sStart, sEnd]);
+      const info = lineInfo(sStart, sEnd, l === 0);
+      if (l < N - 1) {
+        if (segments[sEnd].insideProtectedAfter) protectedSplits++;
+        if (!info.allCode && info.visLen >= 4) validExps.push(info.expEm);
+        if (!info.allCode && info.visLen >= 2) {
+          if (info.expEm > maxStretch) maxStretch = info.expEm;
+          if (info.expEm < minExtra) minExtra = info.expEm;
+        }
+      }
+      sStart = sEnd + 1;
+    }
+
+    const lastRange = lineRanges[N - 1];
+    const lastInfo = lineInfo(lastRange[0], lastRange[1], false);
+    const disp = computePitchDispersion(validExps);
+    let riverPen = 0;
+    for (let k = 0; k < validExps.length; k++) {
+      const e = validExps[k];
+      if (e > riverThresh1) riverPen += (e - riverThresh1) * (e - riverThresh1) * 10;
+      if (e > riverThresh2) riverPen += (e - riverThresh2) * (e - riverThresh2) * 36;
+    }
+    const widowPen =
+      lastInfo.coreLen > 0 && lastInfo.coreLen < minLastCore ? (minLastCore - lastInfo.coreLen) * 25 : 0;
+    const meanPen = disp.mean > meanCap ? (disp.mean - meanCap) * (disp.mean - meanCap) * 4 : 0;
+    const trueObj =
+      disp.stdDev * disp.stdDev * 14 +
+      disp.spread * disp.spread * 6 +
+      riverPen +
+      widowPen +
+      meanPen +
+      protectedSplits * 0.002;
+
+    if (!bestResult || trueObj < bestResult.trueObj - 1e-9) {
+      bestResult = {
+        breaks,
+        lineRanges,
+        lineExpansions: validExps,
+        dispersion: disp,
+        maxStretch,
+        minExtra,
+        lastCoreLen: lastInfo.coreLen,
+        lastFill: lastInfo.natPx / contentDimPx,
+        trueObj,
+      };
+    }
+  }
+
+  return bestResult;
 }
 
 /**
@@ -138,25 +476,76 @@ export function unwrapLastLineSpans(el) {
   return spans.length;
 }
 
-function _appendRectSegment(lines, text, r, fs, isVertical) {
-  const prev = lines[lines.length - 1];
-  if (isVertical) {
-    const cx = (r.left + r.right) * 0.5;
-    if (!prev || Math.abs(cx - prev.cx) > fs * 0.85) {
-      lines.push({ text, start: r.top, end: r.bottom, cx });
-    } else {
-      prev.text += text;
-      prev.start = Math.min(prev.start, r.top);
-      prev.end = Math.max(prev.end, r.bottom);
+/**
+ * Unwrap all Stage 2 Knuth-Plass `<span data-ed-kp-join="1">` glue spans and restore
+ * suppressed `<wbr data-ed-kp-wbr="1">` nodes, restoring exact original DOM structure.
+ */
+export function unwrapParagraphBalance(el) {
+  if (!el || !el.querySelectorAll) return 0;
+  let count = 0;
+  const joins = Array.from(el.querySelectorAll('span[data-ed-kp-join="1"]'));
+  const touchedParents = new Set();
+  for (let i = 0; i < joins.length; i++) {
+    const sp = joins[i];
+    const parent = sp.parentNode;
+    if (!parent) continue;
+    touchedParents.add(parent);
+    while (sp.firstChild) {
+      parent.insertBefore(sp.firstChild, sp);
     }
+    parent.removeChild(sp);
+    count++;
+  }
+  const wbrs = Array.from(el.querySelectorAll('wbr[data-ed-kp-wbr="1"]'));
+  for (let i = 0; i < wbrs.length; i++) {
+    const w = wbrs[i];
+    w.removeAttribute("data-ed-kp-wbr");
+    w.style.removeProperty("display");
+    if (!w.getAttribute("style")?.trim()) w.removeAttribute("style");
+    count++;
+  }
+  for (const p of touchedParents) {
+    if (typeof p.normalize === "function") p.normalize();
+  }
+  return count;
+}
+
+function _appendRectSegment(lines, text, r, fs, isVertical, chunkMeta = null) {
+  const prev = lines[lines.length - 1];
+  const isNew = isVertical
+    ? !prev || Math.abs((r.left + r.right) * 0.5 - prev.cx) > fs * 0.85
+    : !prev || Math.abs((r.top + r.bottom) * 0.5 - prev.midY) > Math.max(4, fs * 0.45);
+  if (isNew) {
+    const line = isVertical
+      ? { text, start: r.top, end: r.bottom, cx: (r.left + r.right) * 0.5, chunks: [] }
+      : {
+          text,
+          start: r.left,
+          end: r.right,
+          top: r.top,
+          midY: (r.top + r.bottom) * 0.5,
+          height: r.height || fs,
+          chunks: [],
+        };
+    if (chunkMeta) line.chunks.push(chunkMeta);
+    lines.push(line);
   } else {
-    const midY = (r.top + r.bottom) * 0.5;
-    if (!prev || Math.abs(midY - prev.midY) > Math.max(4, fs * 0.45)) {
-      lines.push({ text, start: r.left, end: r.right, top: r.top, midY, height: r.height || fs });
-    } else {
-      prev.text += text;
-      prev.start = Math.min(prev.start, r.left);
-      prev.end = Math.max(prev.end, r.right);
+    prev.text += text;
+    prev.start = Math.min(prev.start, isVertical ? r.top : r.left);
+    prev.end = Math.max(prev.end, isVertical ? r.bottom : r.right);
+    if (chunkMeta) {
+      const lastChunk = prev.chunks[prev.chunks.length - 1];
+      if (
+        lastChunk &&
+        lastChunk.node === chunkMeta.node &&
+        lastChunk.endU16 === chunkMeta.startU16 &&
+        lastChunk.inCode === chunkMeta.inCode
+      ) {
+        lastChunk.endU16 = chunkMeta.endU16;
+        lastChunk.raw += chunkMeta.raw;
+      } else {
+        prev.chunks.push(chunkMeta);
+      }
     }
   }
 }
@@ -165,6 +554,12 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
   const cs = getComputedStyle(el);
   const fs = parseFloat(cs.fontSize) || 16;
   const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
+  const lsTotalEm = lsPx / fs;
+  const box = el.getBoundingClientRect();
+  const padStart = parseFloat(isVertical ? cs.paddingTop : cs.paddingLeft) || 0;
+  const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
+  const contentDimPx = (isVertical ? box.height : box.width) - padStart - padEnd;
+
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const p = node.parentElement;
@@ -183,6 +578,8 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
     if (!str) continue;
     const stripped = str.replace(/[\u2060\u200b\r\n]+/g, "");
     if (!stripped) continue;
+    const pEl = tNode.parentElement;
+    const inCode = Boolean(pEl && pEl.closest("code"));
 
     // Fast path: when an entire `<wbr>`-delimited text node occupies a single visual rect,
     // record it in 1 `getClientRects()` call instead of probing every grapheme individually.
@@ -192,7 +589,13 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
       const r = wholeRects[0];
       const span = isVertical ? r.height : r.width;
       if (!(span === 0 && /^\s+$/.test(stripped))) {
-        _appendRectSegment(lines, stripped, r, fs, isVertical);
+        _appendRectSegment(lines, stripped, r, fs, isVertical, {
+          node: tNode,
+          startU16: 0,
+          endU16: str.length,
+          raw: str,
+          inCode,
+        });
       }
       continue;
     }
@@ -208,7 +611,13 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
         if (rects.length) {
           const r = rects[rects.length - 1];
           if (!((isVertical ? r.height : r.width) === 0 && /\s/.test(ch))) {
-            _appendRectSegment(lines, ch, r, fs, isVertical);
+            _appendRectSegment(lines, ch, r, fs, isVertical, {
+              node: tNode,
+              startU16: u16,
+              endU16: u16 + len16,
+              raw: ch,
+              inCode,
+            });
           }
         }
       }
@@ -217,27 +626,663 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
   }
 
   const visLines = lines
-    .map((l) => ({ ...l, vis: l.text.replace(/[\s\u200b\u2060]+/g, ""), spanPx: l.end - l.start }))
+    .map((l) => {
+      const vis = l.text.replace(/[\s\u200b\u2060]+/g, "");
+      let nonCodeVisCount = 0;
+      for (let c = 0; c < l.chunks.length; c++) {
+        if (!l.chunks[c].inCode && l.chunks[c].raw.replace(/[\s\u200b\u2060]+/g, "").length > 0) {
+          nonCodeVisCount++;
+        }
+      }
+      return {
+        ...l,
+        vis,
+        allCode: vis.length > 0 && nonCodeVisCount === 0,
+        spanPx: l.end - l.start,
+      };
+    })
     .filter((l) => l.vis.length > 0);
-  if (visLines.length < 2) return { maxStretch: 0, minExtra: 0, lastCoreLen: 99, lineCount: visLines.length };
+
+  if (visLines.length < 2) {
+    return {
+      maxStretch: 0,
+      minExtra: 0,
+      lastCoreLen: visLines.length === 1 ? _stripCorePunct(visLines[0].vis).length : 99,
+      lineCount: visLines.length,
+      lineExpansions: [],
+      pitchSpread: 0,
+      pitchStdDev: 0,
+      pitchMean: 0,
+      pitchMin: 0,
+      pitchMax: 0,
+      validLineCount: 0,
+      maxLineSpanPx: visLines.length === 1 ? visLines[0].spanPx : 0,
+      contentDimPx,
+      fs,
+      lsPx,
+      lsTotalEm,
+    };
+  }
 
   let maxStretch = 0;
   let minExtra = 0;
+  let maxLineSpanPx = 0;
+  const lineExpansions = [];
+
+  for (let i = 0; i < visLines.length; i++) {
+    if (visLines[i].spanPx > maxLineSpanPx) maxLineSpanPx = visLines[i].spanPx;
+  }
+
   for (let i = 0; i < visLines.length - 1; i++) {
     const ln = visLines[i];
-    if (ln.vis.length >= 8) {
-      const natPx = _estimateLineNaturalEm(ln.vis) * fs + ln.vis.length * lsPx;
+    const isFullJustified = !ln.allCode && (contentDimPx <= 0 || ln.spanPx >= contentDimPx * 0.85);
+    if (isFullJustified && ln.vis.length >= 4) {
+      // Find the last visible character coordinate on this line so we exclude it (no trailing justify expansion)
+      let lastChunkIdx = -1;
+      let lastCharOff = -1;
+      for (let c = ln.chunks.length - 1; c >= 0; c--) {
+        const raw = ln.chunks[c].raw;
+        for (let k = raw.length - 1; k >= 0; k--) {
+          const ch = raw[k];
+          if (!/[\s\u200b\u2060\r\n]/.test(ch)) {
+            lastChunkIdx = c;
+            lastCharOff = ln.chunks[c].startU16 + k;
+            break;
+          }
+        }
+        if (lastChunkIdx >= 0) break;
+      }
+
+      const kanjiPitchesEm = [];
+      for (let c = 0; c < ln.chunks.length; c++) {
+        const ck = ln.chunks[c];
+        if (ck.inCode) continue;
+        const raw = ck.raw;
+        for (let k = 0; k < raw.length; k++) {
+          const u16 = ck.startU16 + k;
+          if (c === lastChunkIdx && u16 === lastCharOff) continue;
+          const ch = raw[k];
+          if (_KANJI_RE.test(ch)) {
+            range.setStart(ck.node, u16);
+            range.setEnd(ck.node, u16 + 1);
+            const rects = range.getClientRects();
+            if (rects.length) {
+              const r = rects[rects.length - 1];
+              const span = isVertical ? r.height : r.width;
+              if (span > 0) kanjiPitchesEm.push(span / fs);
+            }
+          }
+        }
+      }
+
+      let extraEm;
+      if (kanjiPitchesEm.length >= 1) {
+        extraEm = _medianNumber(kanjiPitchesEm) - (1.0 + lsTotalEm);
+      } else {
+        const natPx = _estimateLineNaturalEm(ln.vis, isVertical) * fs + ln.vis.length * lsPx;
+        extraEm = (ln.spanPx - natPx) / Math.max(1, ln.vis.length - 1) / fs;
+      }
+
+      lineExpansions.push(extraEm);
+      if (extraEm > maxStretch) maxStretch = extraEm;
+      if (extraEm < minExtra) minExtra = extraEm;
+    } else if (isFullJustified && ln.vis.length >= 2) {
+      const natPx = _estimateLineNaturalEm(ln.vis, isVertical) * fs + ln.vis.length * lsPx;
       const extraEm = (ln.spanPx - natPx) / Math.max(1, ln.vis.length - 1) / fs;
       if (extraEm > maxStretch) maxStretch = extraEm;
       if (extraEm < minExtra) minExtra = extraEm;
     }
   }
-  const lastVis = visLines[visLines.length - 1].vis;
-  const lastCore = lastVis.replace(
-    /^[\s\u200b\u2060「『（【〔〈《［｛(["“‘]+|[\s\u200b\u2060。、．，・：；！？!?）」』】〕〉》］｝)\]"”’.,:;]+$/g,
-    ""
-  );
-  return { maxStretch, minExtra, lastCoreLen: lastCore.length, lineCount: visLines.length };
+
+  const disp = computePitchDispersion(lineExpansions);
+  const lastCore = _stripCorePunct(visLines[visLines.length - 1].vis);
+  return {
+    maxStretch,
+    minExtra,
+    lastCoreLen: lastCore.length,
+    lineCount: visLines.length,
+    lineExpansions,
+    pitchSpread: disp.spread,
+    pitchStdDev: disp.stdDev,
+    pitchMean: disp.mean,
+    pitchMin: disp.min,
+    pitchMax: disp.max,
+    validLineCount: disp.count,
+    maxLineSpanPx,
+    contentDimPx,
+    fs,
+    lsPx,
+    lsTotalEm,
+  };
+}
+
+function _isElementHidden(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.matches("pre, svg, rt, rp, .ed-sr-only, .sr-only, script, style")) return true;
+  const cs = getComputedStyle(el);
+  return cs.display === "none" || cs.visibility === "hidden";
+}
+
+function _extractParagraphSegments(el, gSeg, range, isVertical) {
+  if (el.querySelector(_KP_SKIP_BLOCK_DESC_SEL)) return null;
+
+  const segs = [];
+  const bounds = [];
+  let curSeg = null;
+  let pendingBound = null;
+
+  const ensureSeg = () => {
+    if (!curSeg) {
+      if (segs.length > 0) {
+        bounds.push(
+          pendingBound || {
+            wbrs: [],
+            hasSpace: false,
+            hasPunct: false,
+            insideProtected: false,
+          }
+        );
+      }
+      pendingBound = null;
+      curSeg = {
+        parts: [],
+        visLen: 0,
+        coreLen: 0,
+        justSlots: 0,
+        allCode: true,
+        hasInlineEl: false,
+        rawText: "",
+        startPx: 0,
+        endPx: 0,
+        spaceAfter: false,
+        insideProtectedAfter: false,
+      };
+      segs.push(curSeg);
+    }
+    return curSeg;
+  };
+
+  const closeSegWithBoundary = (type, meta = {}) => {
+    if (curSeg) {
+      curSeg = null;
+      pendingBound = {
+        wbrs: [],
+        hasSpace: false,
+        hasPunct: false,
+        insideProtected: Boolean(meta.insideProtected),
+      };
+    } else if (!pendingBound && segs.length > 0) {
+      pendingBound = {
+        wbrs: [],
+        hasSpace: false,
+        hasPunct: false,
+        insideProtected: Boolean(meta.insideProtected),
+      };
+    }
+    if (pendingBound) {
+      if (type === "wbr" && meta.node) pendingBound.wbrs.push(meta.node);
+      if (type === "space") pendingBound.hasSpace = true;
+      if (type === "punct") pendingBound.hasPunct = true;
+      if (meta.insideProtected) pendingBound.insideProtected = true;
+    }
+  };
+
+  const addTextSlice = (tNode, startU16, endU16, inCode, inProtected) => {
+    const slice = (tNode.nodeValue || "").slice(startU16, endU16);
+    const vis = slice.replace(/[\s\u200b\u2060]+/g, "");
+    if (!vis.length) return;
+    const seg = ensureSeg();
+    seg.parts.push({ node: tNode, startU16, endU16, inCode, inProtected });
+    const gs = gSeg ? Array.from(gSeg.segment(vis), (s) => s.segment) : Array.from(vis);
+    seg.visLen += gs.length;
+    seg.coreLen += _stripCorePunct(vis).length;
+    if (!inCode) seg.allCode = false;
+    if (!inCode && !inProtected) {
+      seg.justSlots += gs.length;
+    }
+    seg.rawText += slice;
+  };
+
+  const walk = (node, inCode, inProtected) => {
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) {
+        if (child.tagName === "WBR") {
+          if (!inCode) closeSegWithBoundary("wbr", { node: child, insideProtected: inProtected });
+          continue;
+        }
+        if (_isElementHidden(child)) continue;
+        if ((child.tagName === "UL" || child.tagName === "OL") && child !== el) continue;
+
+        const childInCode = inCode || child.tagName === "CODE";
+        const isProtectedInline = child.matches(_KP_PROTECTED_INLINE_SEL);
+        const childText = child.textContent || "";
+        const isOpaque =
+          child.matches(_KP_OPAQUE_SEL) ||
+          (isProtectedInline && !/[ \t\r\n]/.test(childText));
+
+        if (isOpaque) {
+          const vis = childText.replace(/[\s\u200b\u2060]+/g, "");
+          if (!vis.length) continue;
+          // If previous segment ended with closing punctuation (not joined by \u2060), emit natural punct break
+          if (curSeg && curSeg.rawText.length > 0) {
+            const lastCh = curSeg.rawText[curSeg.rawText.length - 1];
+            if (_CLOSE_PUNCT.includes(lastCh)) {
+              closeSegWithBoundary("punct", { insideProtected: inProtected });
+            }
+          }
+          const seg = ensureSeg();
+          seg.parts.push({ el: child, inCode: childInCode, inProtected: true });
+          const gs = gSeg ? Array.from(gSeg.segment(vis), (s) => s.segment) : Array.from(vis);
+          seg.visLen += gs.length;
+          seg.coreLen += _stripCorePunct(vis).length;
+          if (!childInCode) seg.allCode = false;
+          seg.hasInlineEl = true;
+          seg.rawText += childText;
+          continue;
+        }
+
+        if (child !== el) {
+          // Track inline wrapper presence on segments that contain it
+          walk(child, childInCode, inProtected || isProtectedInline);
+        }
+      } else if (child.nodeType === 3) {
+        const str = child.nodeValue || "";
+        if (!str) continue;
+        const len = str.length;
+        let runStart = -1;
+        let i = 0;
+
+        while (i < len) {
+          const ch = str[i];
+          if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+            if (runStart >= 0) {
+              addTextSlice(child, runStart, i, inCode, inProtected);
+              runStart = -1;
+            }
+            while (i < len && (str[i] === " " || str[i] === "\t" || str[i] === "\r" || str[i] === "\n")) {
+              i++;
+            }
+            if (!inCode) {
+              closeSegWithBoundary("space", { insideProtected: inProtected });
+            }
+            continue;
+          }
+
+          // Opening bracket break before `「` etc. when not joined by \u2060
+          if (!inCode && !inProtected && _OPEN_PUNCT.includes(ch)) {
+            const prevCh = i > 0 ? str[i - 1] : curSeg && curSeg.rawText ? curSeg.rawText[curSeg.rawText.length - 1] : "";
+            if (prevCh && prevCh !== "\u2060" && prevCh !== "\u200b" && !_OPEN_PUNCT.includes(prevCh) && !/\s/.test(prevCh)) {
+              if (runStart >= 0) {
+                addTextSlice(child, runStart, i, inCode, inProtected);
+                runStart = -1;
+              }
+              closeSegWithBoundary("punct", { insideProtected: false });
+            }
+          }
+
+          if (runStart < 0) runStart = i;
+
+          // Closing/pause punctuation break after `、` `。` etc. when followed by non-closing visible char
+          if (!inCode && !inProtected && _CLOSE_PUNCT.includes(ch)) {
+            const nextCh = i + 1 < len ? str[i + 1] : "";
+            if (nextCh && nextCh !== "\u2060" && nextCh !== "\u200b" && !_CLOSE_PUNCT.includes(nextCh) && !/\s/.test(nextCh)) {
+              addTextSlice(child, runStart, i + 1, inCode, inProtected);
+              runStart = -1;
+              closeSegWithBoundary("punct", { insideProtected: false });
+            }
+          }
+
+          i++;
+        }
+
+        if (runStart >= 0) {
+          addTextSlice(child, runStart, len, inCode, inProtected);
+        }
+      }
+    }
+  };
+
+  walk(el, false, false);
+  if (segs.length < 3) return null;
+
+  for (let b = 0; b < bounds.length; b++) {
+    segs[b].spaceAfter = bounds[b].hasSpace;
+    segs[b].insideProtectedAfter = bounds[b].insideProtected;
+  }
+
+  // Measure every segment's exact unexpanded inline coordinate on ONE single-line pass (zero `<canvas>`)
+  const allWbrs = Array.from(el.querySelectorAll("wbr"));
+  const savedWbrDisp = new Array(allWbrs.length);
+  const savedTextAlign = el.style.textAlign;
+  const savedTextAlignLast = el.style.textAlignLast;
+  const savedWhiteSpace = el.style.whiteSpace;
+
+  try {
+    for (let i = 0; i < allWbrs.length; i++) {
+      savedWbrDisp[i] = allWbrs[i].style.display;
+      allWbrs[i].style.display = "none";
+    }
+    el.style.textAlign = "start";
+    el.style.textAlignLast = "auto";
+    el.style.whiteSpace = "nowrap";
+
+    for (let s = 0; s < segs.length; s++) {
+      const seg = segs[s];
+      let minS = Infinity;
+      let maxE = -Infinity;
+
+      for (let p = 0; p < seg.parts.length; p++) {
+        const part = seg.parts[p];
+        if (part.el) {
+          const b = part.el.getBoundingClientRect();
+          const pcs = getComputedStyle(part.el);
+          const ms = parseFloat(isVertical ? pcs.marginTop : pcs.marginLeft) || 0;
+          const me = parseFloat(isVertical ? pcs.marginBottom : pcs.marginRight) || 0;
+          const sCoord = (isVertical ? b.top : b.left) - ms;
+          const eCoord = (isVertical ? b.bottom : b.right) + me;
+          if (eCoord > sCoord) {
+            if (sCoord < minS) minS = sCoord;
+            if (eCoord > maxE) maxE = eCoord;
+          }
+        } else {
+          range.setStart(part.node, part.startU16);
+          range.setEnd(part.node, part.endU16);
+          const rects = range.getClientRects();
+          for (let r = 0; r < rects.length; r++) {
+            const b = rects[r];
+            const sCoord = isVertical ? b.top : b.left;
+            const eCoord = isVertical ? b.bottom : b.right;
+            if (eCoord > sCoord) {
+              if (sCoord < minS) minS = sCoord;
+              if (eCoord > maxE) maxE = eCoord;
+            }
+          }
+          // Account for inline box padding/margin when a segment starts or ends inside <mark>/<a>/etc.
+          const par = part.node.parentElement;
+          if (par && par !== el && el.contains(par)) {
+            seg.hasInlineEl = true;
+            if (p === 0 && part.startU16 === 0 && !part.node.previousSibling) {
+              const pcs = getComputedStyle(par);
+              const padM =
+                (parseFloat(isVertical ? pcs.paddingTop : pcs.paddingLeft) || 0) +
+                (parseFloat(isVertical ? pcs.borderTopWidth : pcs.borderLeftWidth) || 0) +
+                (parseFloat(isVertical ? pcs.marginTop : pcs.marginLeft) || 0);
+              if (padM > 0 && Number.isFinite(minS)) minS -= padM;
+            }
+            if (
+              p === seg.parts.length - 1 &&
+              part.endU16 === (part.node.nodeValue || "").length &&
+              !part.node.nextSibling
+            ) {
+              const pcs = getComputedStyle(par);
+              const padM =
+                (parseFloat(isVertical ? pcs.paddingBottom : pcs.paddingRight) || 0) +
+                (parseFloat(isVertical ? pcs.borderBottomWidth : pcs.borderRightWidth) || 0) +
+                (parseFloat(isVertical ? pcs.marginBottom : pcs.marginRight) || 0);
+              if (padM > 0 && Number.isFinite(maxE)) maxE += padM;
+            }
+          }
+        }
+      }
+
+      if (!Number.isFinite(minS) || !Number.isFinite(maxE) || maxE < minS) {
+        return null;
+      }
+      seg.startPx = minS;
+      seg.endPx = maxE;
+    }
+  } finally {
+    el.style.textAlign = savedTextAlign;
+    el.style.textAlignLast = savedTextAlignLast;
+    el.style.whiteSpace = savedWhiteSpace;
+    for (let i = 0; i < allWbrs.length; i++) {
+      if (savedWbrDisp[i]) {
+        allWbrs[i].style.display = savedWbrDisp[i];
+      } else {
+        allWbrs[i].style.removeProperty("display");
+        if (!allWbrs[i].getAttribute("style")?.trim()) allWbrs[i].removeAttribute("style");
+      }
+    }
+  }
+
+  return { segs, bounds };
+}
+
+function _liftToWrapperRoot(node, isStart, el, boundaryNode) {
+  let cur = node;
+  while (cur && cur.parentNode && cur.parentNode !== el) {
+    const parent = cur.parentNode;
+    if (parent.nodeType !== 1) break;
+    if (isStart) {
+      if (cur.previousSibling) break;
+      // Only lift if boundaryNode is NOT inside parent before cur (always true when no previousSibling)
+      if (boundaryNode && parent.contains(boundaryNode)) break;
+    } else {
+      if (cur.nextSibling) break;
+      if (boundaryNode && parent.contains(boundaryNode)) break;
+    }
+    cur = parent;
+  }
+  return cur;
+}
+
+function _applyParagraphBalance(el, extracted, solution, contentDimPx) {
+  const { segs, bounds } = extracted;
+  const breakSet = new Set(solution.breaks);
+
+  // 1. Reversibly suppress all `<wbr>` nodes at non-break boundaries
+  for (let b = 0; b < bounds.length; b++) {
+    if (breakSet.has(b)) continue;
+    const wbrs = bounds[b].wbrs;
+    for (let k = 0; k < wbrs.length; k++) {
+      const w = wbrs[k];
+      w.setAttribute("data-ed-kp-wbr", "1");
+      w.style.display = "none";
+    }
+  }
+
+  // 2. Wrap planned lines `r = N-1 .. 1` in reverse order so boundary text splits never shift earlier offsets.
+  // Line 0 never gets pulled up onto a previous line, so only lines `r >= 1` need glue against premature pull-up.
+  const lineRanges = solution.lineRanges;
+  for (let r = lineRanges.length - 1; r >= 1; r--) {
+    const [sStart, sEnd] = lineRanges[r];
+    if (sStart > sEnd) continue;
+    const lineNatPx = segs[sEnd].endPx - segs[sStart].startPx;
+    // Never wrap an oversized unbreakable single segment in nowrap
+    if (lineNatPx > contentDimPx) continue;
+
+    // Check if this line actually has any non-<wbr> internal break risk (space, punct, or inline element boundary)
+    let needsJoin = false;
+    for (let s = sStart; s <= sEnd; s++) {
+      if (s < sEnd && (bounds[s].hasSpace || bounds[s].hasPunct)) {
+        needsJoin = true;
+        break;
+      }
+      if (segs[s].hasInlineEl || _INTERNAL_BREAK_HINT_RE.test(segs[s].rawText)) {
+        needsJoin = true;
+        break;
+      }
+    }
+    if (!needsJoin) continue;
+
+    const firstPart = segs[sStart].parts[0];
+    const lastPart = segs[sEnd].parts[segs[sEnd].parts.length - 1];
+    if (!firstPart || !lastPart) continue;
+
+    // Resolve exact DOM start/end nodes (splitting boundary Text nodes in reverse order: end first, then start)
+    let endNode = lastPart.el || lastPart.node;
+    let startNode = firstPart.el || firstPart.node;
+    if (!startNode || !endNode || !el.contains(startNode) || !el.contains(endNode)) continue;
+
+    // Never mutate inside protected atomic inline spans (.ed-latin, .ed-caps, <code>, .ed-tcy, <ruby>)
+    const startProt = startNode.nodeType === 3 ? startNode.parentElement?.closest(_KP_PROTECTED_INLINE_SEL) : null;
+    const endProt = endNode.nodeType === 3 ? endNode.parentElement?.closest(_KP_PROTECTED_INLINE_SEL) : null;
+    if (startProt || endProt) {
+      // If the ENTIRE protected element lies within [sStart..sEnd], lift to wrap around it instead of inside it
+      if (startProt && !firstPart.el) {
+        if (firstPart.startU16 === 0 && !startNode.previousSibling) {
+          startNode = startProt;
+        } else {
+          continue;
+        }
+      }
+      if (endProt && !lastPart.el) {
+        if (lastPart.endU16 === (endNode.nodeValue || "").length && !endNode.nextSibling) {
+          endNode = endProt;
+        } else {
+          continue;
+        }
+      }
+    }
+
+    // Split boundary text nodes safely (end first, then start)
+    const sameTextNode = !firstPart.el && !lastPart.el && firstPart.node === lastPart.node;
+    if (!lastPart.el && endNode.nodeType === 3) {
+      const len = endNode.nodeValue ? endNode.nodeValue.length : 0;
+      if (lastPart.endU16 < len) {
+        endNode.splitText(lastPart.endU16);
+      }
+    }
+    if (!firstPart.el && startNode.nodeType === 3) {
+      if (firstPart.startU16 > 0) {
+        const split = startNode.splitText(firstPart.startU16);
+        startNode = split;
+        if (sameTextNode) endNode = split;
+      }
+    }
+
+    // Lift startNode / endNode up to a common parent ONLY when the whole ancestor element belongs to this line
+    const prevSegLastPart = sStart > 0 ? segs[sStart - 1].parts[segs[sStart - 1].parts.length - 1] : null;
+    const nextSegFirstPart = sEnd + 1 < segs.length ? segs[sEnd + 1].parts[0] : null;
+    const prevBoundNode = prevSegLastPart ? prevSegLastPart.el || prevSegLastPart.node : null;
+    const nextBoundNode = nextSegFirstPart ? nextSegFirstPart.el || nextSegFirstPart.node : null;
+
+    if (startNode.parentNode !== endNode.parentNode) {
+      startNode = _liftToWrapperRoot(startNode, true, el, prevBoundNode);
+      endNode = _liftToWrapperRoot(endNode, false, el, nextBoundNode);
+    }
+
+    if (!startNode.parentNode || startNode.parentNode !== endNode.parentNode) {
+      // Line starts or ends mid-inline-tag (e.g. inside <mark> or <a>): do NOT split the inline tag.
+      // Hidden <wbr> suppression already preserves the non-break inside the inline tag cleanly.
+      continue;
+    }
+
+    const parent = startNode.parentNode;
+    if (parent.closest && parent.closest(_KP_PROTECTED_INLINE_SEL)) continue;
+
+    // Verify startNode precedes or equals endNode among parent's children
+    let cur = startNode;
+    let foundEnd = false;
+    while (cur) {
+      if (cur === endNode) {
+        foundEnd = true;
+        break;
+      }
+      cur = cur.nextSibling;
+    }
+    if (!foundEnd) continue;
+
+    const span = document.createElement("span");
+    span.setAttribute("data-ed-kp-join", "1");
+    span.style.whiteSpace = "nowrap";
+    parent.insertBefore(span, startNode);
+    cur = startNode;
+    while (cur) {
+      const next = cur === endNode ? null : cur.nextSibling;
+      span.appendChild(cur);
+      if (cur === endNode) break;
+      cur = next;
+    }
+  }
+}
+
+/**
+ * Pure helper (Stage 2 verification guard): accept a Stage 2 Knuth-Plass balance only when
+ * line count is preserved, zero overflow/new-widow/new-stretch/crowding is introduced,
+ * and pitch dispersion (or severe river stretch) genuinely improved.
+ */
+export function shouldAcceptParagraphBalance(baseMetrics, afterMetrics, opts = {}) {
+  if (!baseMetrics || !afterMetrics) return false;
+  const contentDimPx = Number(opts.contentDimPx ?? baseMetrics.contentDimPx) || 0;
+  const fs = Number(opts.fontSizePx ?? baseMetrics.fs) || 16;
+  const minLastCore = typeof opts.minLastCore === "number" ? opts.minLastCore : 4;
+
+  const capEm = Math.max(12, contentDimPx > 0 ? contentDimPx / fs : 20);
+  const stretchLimit = Math.max(0.19, 5.2 / capEm);
+  const countStretched = (exps) => {
+    let n = 0;
+    for (let i = 0; i < exps.length; i++) if (exps[i] > stretchLimit) n++;
+    return n;
+  };
+  const baseStretched = countStretched(baseMetrics.lineExpansions || []);
+  const afterStretched = countStretched(afterMetrics.lineExpansions || []);
+
+  const sameLineCount = afterMetrics.lineCount === baseMetrics.lineCount;
+  const noOverflow = contentDimPx <= 0 || afterMetrics.maxLineSpanPx <= contentDimPx + 2.0;
+  const noNewWidow = afterMetrics.lastCoreLen >= minLastCore || afterMetrics.lastCoreLen >= baseMetrics.lastCoreLen;
+  const noCrowding = afterMetrics.minExtra >= -0.025;
+  const cutSevereRiver = afterMetrics.maxStretch < baseMetrics.maxStretch - 0.08;
+  const noNewStretch = afterStretched <= baseStretched || cutSevereRiver;
+  const noWorseRiver = afterMetrics.maxStretch <= Math.max(baseMetrics.maxStretch + 0.015, stretchLimit * 0.85);
+  const genuineImprovement =
+    afterMetrics.pitchSpread < baseMetrics.pitchSpread - 0.008 ||
+    (afterMetrics.pitchStdDev < baseMetrics.pitchStdDev - 0.004 &&
+      afterMetrics.pitchSpread <= baseMetrics.pitchSpread + 0.004) ||
+    (afterMetrics.maxStretch < baseMetrics.maxStretch - 0.025 &&
+      afterMetrics.pitchSpread <= baseMetrics.pitchSpread + 0.01);
+
+  return sameLineCount && noOverflow && noNewWidow && noCrowding && noNewStretch && noWorseRiver && genuineImprovement;
+}
+
+function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts = {}) {
+  if (!baseMetrics || baseMetrics.lineCount < 3 || baseMetrics.validLineCount < 2) return null;
+  const minSpread = typeof opts.minBalanceSpread === "number" ? opts.minBalanceSpread : 0.04;
+  if (baseMetrics.pitchSpread < minSpread && baseMetrics.maxStretch <= 0.16) return null;
+
+  const contentDimPx = baseMetrics.contentDimPx;
+  const fs = baseMetrics.fs;
+  if (contentDimPx < 120 || fs <= 0) return null;
+
+  const extracted = _extractParagraphSegments(el, gSeg, range, isVertical);
+  if (!extracted) return null;
+
+  const cs = getComputedStyle(el);
+  const textIndentPx = parseFloat(cs.textIndent) || 0;
+  const minLastCore = typeof opts.minLastCore === "number" ? opts.minLastCore : 4;
+
+  const solution = solveKnuthPlassLineBreaks(extracted.segs, {
+    targetLines: baseMetrics.lineCount,
+    contentDimPx,
+    fontSizePx: fs,
+    textIndentPx,
+    minLastCore,
+    baselineMeanExp: baseMetrics.pitchMean,
+    baselineMinExp: baseMetrics.pitchMin,
+    baselineMaxExp: baseMetrics.pitchMax,
+  });
+  if (!solution) return null;
+
+  // Skip DOM touch if DP predicts negligible improvement over baseline
+  if (
+    solution.dispersion.spread >= baseMetrics.pitchSpread - 0.008 &&
+    solution.dispersion.stdDev >= baseMetrics.pitchStdDev - 0.003 &&
+    solution.maxStretch >= baseMetrics.maxStretch - 0.02
+  ) {
+    return null;
+  }
+
+  _applyParagraphBalance(el, extracted, solution, contentDimPx);
+
+  // Immediate post-apply verification guard: revert cleanly if line count grew, overflow occurred,
+  // a new widow or new stretched river line appeared, crowding worsened, or pitch dispersion did not genuinely improve.
+  const after = _measureParagraphHakogumi(el, gSeg, range, isVertical);
+  if (shouldAcceptParagraphBalance(baseMetrics, after, { contentDimPx, fontSizePx: fs, minLastCore })) {
+    return after;
+  }
+
+  unwrapParagraphBalance(el);
+  return null;
 }
 
 function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
@@ -457,12 +1502,9 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
     const ln = lines[i];
     if (ln.allCode || ln.vis.length < 4 || ln.spanPx < contentDimPx * 0.85) continue;
     if (ln.kanjiPitchesEm.length >= 1) {
-      const sorted = ln.kanjiPitchesEm.slice().sort((a, b) => a - b);
-      const mid = sorted.length >> 1;
-      const medPitch = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) * 0.5;
-      expansions.push(medPitch - (1.0 + lsTotalEm));
+      expansions.push(_medianNumber(ln.kanjiPitchesEm) - (1.0 + lsTotalEm));
     } else {
-      const natPx = _estimateLineNaturalEm(ln.vis) * fs + ln.vis.length * lsPx;
+      const natPx = _estimateLineNaturalEm(ln.vis, isVertical) * fs + ln.vis.length * lsPx;
       expansions.push((ln.spanPx - natPx) / Math.max(1, ln.vis.length - 1) / fs);
     }
   }
@@ -488,9 +1530,10 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
   const baseLineCount = lines.length;
   _wrapLastLineSlices(slices, target.targetLsEm);
 
-  // Layer 2 guard: verify zero accidental line wrap; back off once at 0.5x delta or revert completely.
+  // Layer 2 guard: verify zero accidental line wrap AND zero horizontal/vertical overflow;
+  // back off once at 0.5x delta or revert completely.
   const after = _measureParagraphHakogumi(el, gSeg, range, isVertical);
-  if (after.lineCount <= baseLineCount) return true;
+  if (after.lineCount <= baseLineCount && after.maxLineSpanPx <= contentDimPx + 1.5) return true;
 
   unwrapLastLineSpans(el);
   const halfDelta = target.deltaEm * 0.5;
@@ -502,7 +1545,7 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
       if (retrySlices.length) {
         _wrapLastLineSlices(retrySlices, lsTotalEm + halfDelta);
         const after2 = _measureParagraphHakogumi(el, gSeg, range, isVertical);
-        if (after2.lineCount <= baseLineCount) return true;
+        if (after2.lineCount <= baseLineCount && after2.maxLineSpanPx <= contentDimPx + 1.5) return true;
         unwrapLastLineSpans(el);
       }
     }
@@ -512,10 +1555,11 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
 
 /**
  * W3C JLReq-compliant responsive Hakogumi micro-fitter (both horizontal-tb AND vertical-rl!):
- * Capped at crowding-safe `-0.038em .. +0.042em` on CJK inter-character spacing while `.ed-latin`
- * and `.ed-tcy` remain strictly locked at `0em` (JLReq §3.2.6: never expand inside Western words).
- * Optionally matches justified final-line character pitch to the representative pitch of preceding
- * justified lines (automatically skipped on React-managed elements unless opted in).
+ * - Stage 1 (zero DOM mutation, safe everywhere incl. React): pitch-dispersion-aware `--ed-fit-offset`
+ *   micro-fitting capped at `-0.038em .. +0.042em` while `.ed-latin` and `.ed-tcy` remain locked at `0em`.
+ * - Stage 2 (reversible DOM glue, auto-skipped on React-managed elements): Knuth-Plass paragraph line-break
+ *   balancing preserving exact line count `N` with zero `<br>` and 100% native `text-align: justify`.
+ * - Last-line average-pitch matching: harmonizes the final line with the newly balanced preceding lines.
  */
 export function fitProseParagraphs(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined") return 0;
@@ -524,6 +1568,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
   if (!blocks.length) return 0;
 
   const allowFitOffset = opts.fitOffset !== false;
+  const balanceOpt = opts.balanceParagraph !== undefined ? opts.balanceParagraph : true;
   const matchLastLineOpt = opts.matchLastLine !== undefined ? opts.matchLastLine : true;
   const forceRefit = Boolean(opts.force);
 
@@ -543,34 +1588,49 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     if (dim < 120) continue;
 
     const baseTrack = `${cs.getPropertyValue("--ed-tracking")}|${cs.getPropertyValue("--ed-prose-tracking")}|${cs.getPropertyValue("--ed-tone-offset")}|${cs.getPropertyValue("--ed-irradiation-offset")}`;
-    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${baseTrack}|${(el.textContent || "").length}`;
+    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}`;
     if (!forceRefit && el._edFitDim === dim && el._edFitKey === fitKey) continue;
 
     unwrapLastLineSpans(el);
+    unwrapParagraphBalance(el);
 
     let bestDelta = 0;
     let changed = false;
+    let rawBaseMetrics = null;
+    let postStage1Metrics = null;
 
     if (allowFitOffset) {
       el.style.removeProperty("--ed-fit-offset");
       const base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-      if (base.lineCount >= 2 && !(base.maxStretch <= 0.165 && base.minExtra >= -0.025 && base.lastCoreLen > 3)) {
-        const scoreOf = (m, delta) =>
-          Math.max(0, m.maxStretch - 0.15) * 25 +
-          Math.max(0, -0.02 - m.minExtra) * 45 +
-          m.maxStretch +
-          (m.lastCoreLen > 0 && m.lastCoreLen <= 3 ? (4 - m.lastCoreLen) * 6 : 0) +
-          Math.abs(delta) * 0.9;
-
-        let bestScore = scoreOf(base, 0);
+      rawBaseMetrics = base;
+      postStage1Metrics = base;
+      const needsStage1 =
+        base.lineCount >= 2 &&
+        !(
+          base.maxStretch <= 0.14 &&
+          base.minExtra >= -0.02 &&
+          base.lastCoreLen > 3 &&
+          base.pitchSpread <= 0.035
+        );
+      if (needsStage1) {
+        let bestScore = scoreHakogumiCandidate(base, 0, base);
+        let bestMetrics = base;
         for (const d of candidates) {
           el.style.setProperty("--ed-fit-offset", `${d}em`);
           const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-          const sc = scoreOf(m, d);
-          if (sc < bestScore - 0.005) {
+          const sc = scoreHakogumiCandidate(m, d, base);
+          if (sc < bestScore - 0.015) {
             bestScore = sc;
             bestDelta = d;
-            if (m.maxStretch <= 0.145 && m.minExtra >= -0.015 && m.lastCoreLen > 3 && Math.abs(d) <= 0.016) {
+            bestMetrics = m;
+            if (
+              m.lineCount === base.lineCount &&
+              m.maxStretch <= 0.135 &&
+              m.minExtra >= -0.015 &&
+              m.lastCoreLen > 3 &&
+              m.pitchSpread <= 0.025 &&
+              Math.abs(d) <= 0.016
+            ) {
               break;
             }
           }
@@ -578,6 +1638,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
 
         if (bestDelta !== 0) {
           el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
+          postStage1Metrics = bestMetrics;
           changed = true;
         } else {
           el.style.removeProperty("--ed-fit-offset");
@@ -585,10 +1646,38 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       }
     }
 
+    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom");
+    const canBalanceParagraph =
+      balanceOpt === "force" || (balanceOpt !== false && isNonReactOrOptIn);
+    if (canBalanceParagraph) {
+      const stage2Base = postStage1Metrics || _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+      const afterAtDelta = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, stage2Base, opts);
+      if (afterAtDelta) changed = true;
+
+      // Synergy check: if Stage 1 shifted `--ed-fit-offset` away from 0em and Stage 2 at that delta
+      // either couldn't apply or still has noticeable dispersion, compare against Stage 2 at 0em and
+      // keep whichever achieves the strictly lower paragraph score.
+      const curAfter = afterAtDelta || stage2Base;
+      if (bestDelta !== 0 && rawBaseMetrics && (!afterAtDelta || curAfter.pitchSpread > 0.05 || curAfter.maxStretch > 0.14)) {
+        const scoreWithDelta = scoreHakogumiCandidate(curAfter, bestDelta, rawBaseMetrics);
+        unwrapParagraphBalance(el);
+        el.style.removeProperty("--ed-fit-offset");
+        const afterAtZero = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, rawBaseMetrics, opts);
+        if (afterAtZero && scoreHakogumiCandidate(afterAtZero, 0, rawBaseMetrics) < scoreWithDelta - 0.015) {
+          bestDelta = 0;
+          changed = true;
+        } else {
+          if (afterAtZero) unwrapParagraphBalance(el);
+          el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
+          if (afterAtDelta) {
+            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, stage2Base, opts);
+          }
+        }
+      }
+    }
+
     const canWrapLastLine =
-      matchLastLineOpt === "force" ||
-      (matchLastLineOpt !== false &&
-        (!isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom")));
+      matchLastLineOpt === "force" || (matchLastLineOpt !== false && isNonReactOrOptIn);
     if (canWrapLastLine) {
       if (_applyLastLinePitchMatch(el, _GRAPHEME_SEG, range, isVertical, bestDelta, opts)) {
         changed = true;

@@ -416,11 +416,72 @@ export declare function measureCanvasOpticalKerning(
   options?: OpticalKerningOptions
 ): GlyphKerningNode[];
 
+export interface PitchDispersionStats {
+  count: number;
+  min: number;
+  max: number;
+  mean: number;
+  spread: number;
+  stdDev: number;
+}
+
+export interface HakogumiCandidateMetrics {
+  maxStretch?: number;
+  minExtra?: number;
+  lastCoreLen?: number;
+  lineCount?: number;
+  pitchSpread?: number;
+  pitchStdDev?: number;
+  lineExpansions?: number[];
+}
+
+export interface KnuthPlassSegment {
+  startPx: number;
+  endPx: number;
+  visLen: number;
+  coreLen: number;
+  justSlots: number;
+  allCode?: boolean;
+  spaceAfter?: boolean;
+  insideProtectedAfter?: boolean;
+}
+
+export interface KnuthPlassOptions {
+  targetLines: number;
+  contentDimPx: number;
+  fontSizePx?: number;
+  textIndentPx?: number;
+  minLastCore?: number;
+  safetyMarginPx?: number;
+  maxCompressionEm?: number;
+  baselineMeanExp?: number;
+  baselineMinExp?: number;
+  baselineMaxExp?: number;
+}
+
+export interface KnuthPlassSolution {
+  breaks: number[];
+  lineRanges: Array<[number, number]>;
+  lineExpansions: number[];
+  dispersion: PitchDispersionStats;
+  maxStretch: number;
+  minExtra: number;
+  lastCoreLen: number;
+  lastFill: number;
+  trueObj: number;
+}
+
 export interface HakogumiFitOptions {
   /** Override target CSS selector (default includes `.ed-prose`, `.ed-prose-justify`, `.ed-container p/li/td/dd/blockquote`). */
   selector?: string;
-  /** Enable paragraph-wide `--ed-fit-offset` micro-fitting (default: `true`). */
+  /** Enable Stage 1 pitch-dispersion-aware `--ed-fit-offset` micro-fitting (default: `true`). */
   fitOffset?: boolean;
+  /** Enable Stage 2 Knuth-Plass paragraph balancing (`true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
+  balanceParagraph?: boolean | "force";
+  /** Minimum baseline pitch spread (`em`) required to trigger Stage 2 balancing (default: `0.04`). */
+  minBalanceSpread?: number;
+  /** Minimum non-punctuation characters preserved on the final line by Stage 2 (default: `4`; A4 print: `6`). */
+  minLastCore?: number;
   /** Match justified final-line pitch to preceding lines (`true` auto-skips React-owned elements, `"force"` forces wrapping, `false` disables). */
   matchLastLine?: boolean | "force";
   /** Width/height fill budget ratio for last-line expansion (default: `0.95`). */
@@ -428,6 +489,38 @@ export interface HakogumiFitOptions {
   /** Bypass cached `fitKey` check and re-measure unconditionally. */
   force?: boolean;
 }
+
+export declare function computePitchDispersion(lineExpansions: number[]): PitchDispersionStats;
+export declare function scoreHakogumiCandidate(
+  metrics: HakogumiCandidateMetrics,
+  deltaEm?: number,
+  baseMetrics?: HakogumiCandidateMetrics | null
+): number;
+export declare function solveKnuthPlassLineBreaks(
+  segments: KnuthPlassSegment[],
+  options?: KnuthPlassOptions
+): KnuthPlassSolution | null;
+export declare function shouldAcceptParagraphBalance(
+  baseMetrics: HakogumiCandidateMetrics & { maxLineSpanPx?: number; contentDimPx?: number; fs?: number },
+  afterMetrics: HakogumiCandidateMetrics & { maxLineSpanPx?: number },
+  options?: { contentDimPx?: number; fontSizePx?: number; minLastCore?: number }
+): boolean;
+export declare function computeRepresentativeExpansion(lineExpansions: number[]): number;
+export declare function computeLastLineTarget(options?: {
+  lsTotalEm?: number;
+  lsBaseEm?: number;
+  repExpansionEm?: number;
+  lastSpanPx?: number;
+  contentDimPx?: number;
+  lastSlots?: number;
+  fontSizePx?: number;
+  budgetRatio?: number;
+  maxBoostAboveBase?: number;
+  deadbandEm?: number;
+}): { apply: boolean; deltaEm: number; targetLsEm: number };
+export declare function isReactManagedElement(el: unknown): boolean;
+export declare function unwrapLastLineSpans(el: ParentNode | null): number;
+export declare function unwrapParagraphBalance(el: ParentNode | null): number;
 
 export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
