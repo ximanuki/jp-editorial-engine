@@ -1,8 +1,9 @@
 import type { WaoHarmonyResult } from "./wao-calibrate.js";
+import type { HakogumiFitOptions } from "./optical-kerning.js";
 
 export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
-export declare function fitProseParagraphs(root?: ParentNode | null): number;
-export declare function observeProseHakogumi(root?: ParentNode | null): () => void;
+export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
+export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 export declare function autoCalibrateWao(options?: {
   target?: HTMLElement;
   jpFont?: string;

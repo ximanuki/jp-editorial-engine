@@ -54,6 +54,11 @@ def main():
     ap.add_argument("--audit", action="store_true", help="Run 5-point coordinate audit after building PDF")
     ap.add_argument("--expected-pages", type=int, default=0, help="Expected page count for --audit")
     ap.add_argument("--keep-html", action="store_true", help="Keep intermediate .html file next to output PDF")
+    ap.add_argument(
+        "--no-last-line-match",
+        action="store_true",
+        help="Disable static print-geometry last-line average-pitch matching in prekern_html.mjs",
+    )
     args = ap.parse_args()
 
     pandoc_bin = shutil.which("pandoc")
@@ -94,7 +99,9 @@ def main():
         node_bin = shutil.which("node")
         prekern_script = os.path.join(SCRIPT_DIR, "prekern_html.mjs")
         if node_bin and os.path.exists(prekern_script):
-            cmd = [node_bin, prekern_script, out_html, "-o", out_html]
+            cmd = [node_bin, prekern_script, out_html, "-o", out_html, "--no-embed-hakogumi"]
+            if not args.no_last_line_match:
+                cmd.append("--match-last-line-print")
             if args.preset:
                 cmd.extend(["--preset", args.preset])
             if args.strength:

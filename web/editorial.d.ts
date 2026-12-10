@@ -94,8 +94,9 @@ export interface EditorialOptions extends OpticalKerningOptions {
   /** Additional proper nouns or brand terms that must never split internally. */
   protect?: string[];
   /**
-   * Minimum non-punctuation characters kept together at the end of a sentence (`。` / `！` / `？`)
-   * to prevent 1-to-3 character orphan widows across responsive viewports. Default: `4`.
+   * Minimum non-punctuation characters kept together at the end of a paragraph/block
+   * (ending with `。` / `！` / `？`) to prevent 1-to-3 character orphan widows across responsive
+   * viewports without merging mid-paragraph clauses. Default: `4` (headings/leads: `5`).
    */
   minTailChars?: number;
   /** Automatically isolate `.ed-latin` / `.ed-caps` / `.ed-tcy` tokens (default: `true`). */

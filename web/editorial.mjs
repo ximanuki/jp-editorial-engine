@@ -7,8 +7,8 @@
  *   2. Particle, auxiliary, okurigana, suffix, and punctuation backward-gluing
  *   3. Number + unit / percent / era / date compound protection
  *   4. Unicode UAX #14 Word Joiner (\u2060) injection after closing brackets & percent signs
- *   5. Responsive Sentence-Tail Anti-Widow Lock (`minTailChars`, default 6 on Web) so fluid
- *      mobile-to-desktop viewports NEVER drop 1-to-4 char stubs like "す。" or "ます。" onto a new line.
+ *   5. Responsive Block-Tail Anti-Widow Lock (`minTailChars`, default 4 on Web, 5 on headings/leads) so fluid
+ *      mobile-to-desktop viewports NEVER drop 1-to-3 char stubs like "す。" or "ます。" onto a new line.
  */
 
 export const WORD_JOINER = "\u2060";
@@ -336,18 +336,27 @@ export function segmentJapaneseWords(rawText, options = {}) {
     m4.push(cur);
   }
 
-  // Pass 5 (Responsive Web Anti-Widow Lock):
-  // Ensure sentence-ending tokens (ending with 。！？) have at least `minTailChars` core characters
-  // so fluid viewports never leave a 1-to-4 char stub ("す。", "ます。", "です。") alone on the last line.
+  // Pass 5 (Responsive Web Block-Tail Anti-Widow Lock):
+  // Ensure only paragraph/block-ending tokens (final token or immediately before an explicit newline,
+  // ending with 。！？) have at least `minTailChars` core characters so fluid viewports never leave
+  // a short stub ("す。", "ます。", "です。") alone on the last line without merging mid-paragraph clauses.
   if (minTailChars > 0 && m4.length >= 2) {
     const m5 = [];
-    for (const cur of m4) {
+    for (let i = 0; i < m4.length; i++) {
+      const cur = m4[i];
       m5.push(cur);
+      const next = i + 1 < m4.length ? m4[i + 1].s : "";
+      const isBlockTail =
+        i === m4.length - 1 ||
+        next.includes("\n") ||
+        (i === m4.length - 2 && /^\s+$/.test(next));
+      if (!isBlockTail) continue;
       while (
         m5.length >= 2 &&
         /[。！？!?][」』）】)]*$/.test(m5[m5.length - 1].s) &&
         coreLength(m5[m5.length - 1].s) < minTailChars &&
         !/^\s+$/.test(m5[m5.length - 2].s) &&
+        !/[。！？!?][」』）】)]*$/.test(m5[m5.length - 2].s) &&
         coreLength(m5[m5.length - 2].s) + coreLength(m5[m5.length - 1].s) <= 11
       ) {
         const tail = m5.pop();
@@ -368,8 +377,168 @@ export function toEditorialSegments(text, options = {}) {
   return words.map((w) => (/^\s+$/.test(w) ? w : protectInternalBreaks(w)));
 }
 
+const INLINE_PHRASING_TAGS = new Set([
+  "mark", "strong", "b", "em", "i", "u", "s", "del", "ins", "a", "span",
+  "small", "sub", "sup", "abbr", "cite", "dfn", "q", "time", "data", "bdi", "bdo", "ruby",
+]);
+
+const HTML_SKIP_CLASS_RE =
+  /class=["'][^"']*\b(?:nowrap|ed-nowrap|prop-badge|ed-optical|ed-latin|ed-caps|ed-caps-phrase|ed-caps-optical|ed-tcy)\b/;
+
+function parseHtmlTagInfo(tagStr) {
+  const m = tagStr.match(/^<\s*(\/)?\s*([A-Za-z][A-Za-z0-9:-]*)\b([\s\S]*?)(\/)?\s*>$/);
+  if (!m) return null;
+  return {
+    isClose: Boolean(m[1]),
+    isSelfClose: Boolean(m[4]),
+    name: m[2].toLowerCase(),
+    attrs: m[3] || "",
+  };
+}
+
+function normalizeForFlatSegment(text) {
+  return normalizeJapaneseKana(text).replace(
+    /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
+    "$1\u00a0$2"
+  );
+}
+
+function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
+  const useWao = options.waoIsolate !== false;
+  const useTcy = options.tcy !== false;
+  const dir = options.direction || "horizontal";
+
+  // Build flat normalized text across inline phrasing tags (skipping existing `<wbr>` for idempotency)
+  const items = [];
+  let flatAcc = "";
+  for (const part of runParts) {
+    if (part.startsWith("<")) {
+      const info = parseHtmlTagInfo(part);
+      if (info && info.name === "wbr") continue;
+      items.push({ type: "tag", raw: part, isClose: Boolean(info?.isClose) });
+    } else if (part) {
+      const norm = normalizeForFlatSegment(unescapeHtmlEntities(part));
+      const start = flatAcc.length;
+      flatAcc += norm;
+      items.push({ type: "text", raw: part, norm, start, end: flatAcc.length });
+    }
+  }
+
+  if (!flatAcc.trim()) {
+    return runParts.join("");
+  }
+
+  const leadWsMatch = flatAcc.match(/^(\s*)/);
+  const trailWsMatch = flatAcc.match(/(\s*)$/);
+  const leadLen = leadWsMatch ? leadWsMatch[1].length : 0;
+  const trailLen = trailWsMatch ? trailWsMatch[1].length : 0;
+  const trimBody = flatAcc.slice(leadLen, flatAcc.length - trailLen);
+  const segs = trimBody ? segmentJapaneseWords(trimBody, options) : [];
+
+  const validBreaks = new Set();
+  let acc = leadLen;
+  for (let s = 0; s < segs.length; s++) {
+    acc += segs[s].length;
+    if (s + 1 < segs.length && !/^\s+$/.test(segs[s]) && !/^\s+$/.test(segs[s + 1])) {
+      validBreaks.add(acc);
+    }
+  }
+
+  // Render each text item and track boundaries across inline phrasing tags
+  const out = [];
+  let pendingTags = [];
+  let prevTextItem = null;
+  let hasEmittedFirstText = false;
+
+  const renderTextSlices = (norm, startOffset) => {
+    const pieces = [];
+    let sliceStart = 0;
+    for (let i = 1; i < norm.length; i++) {
+      if (validBreaks.has(startOffset + i)) {
+        pieces.push(norm.slice(sliceStart, i));
+        sliceStart = i;
+      }
+    }
+    pieces.push(norm.slice(sliceStart));
+
+    const buf = [];
+    for (const piece of pieces) {
+      if (!piece) continue;
+      if (/^\s+$/.test(piece)) {
+        buf.push(piece);
+      } else {
+        if (buf.length > 0 && !/^\s+$/.test(buf[buf.length - 1])) {
+          buf.push("<wbr>");
+        }
+        const protectedPiece = protectInternalBreaks(piece);
+        const safeSeg = escapeHtml(protectedPiece);
+        buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg);
+      }
+    }
+    return buf.join("");
+  };
+
+  for (const item of items) {
+    if (item.type === "tag") {
+      pendingTags.push(item);
+      continue;
+    }
+
+    let rendered = renderTextSlices(item.norm, item.start);
+
+    if (!hasEmittedFirstText && precededByCloseTag && /^[はがをにでとのへやも、。）」』】]/.test(item.norm)) {
+      rendered = WORD_JOINER + rendered;
+    }
+    hasEmittedFirstText = true;
+
+    if (prevTextItem && pendingTags.length > 0) {
+      const boundaryOffset = item.start;
+      const prevEndsWs = /\s$/.test(prevTextItem.norm);
+      const curStartsWs = /^\s/.test(item.norm);
+      const hasClose = pendingTags.some((t) => t.isClose);
+      const hasOpen = pendingTags.some((t) => !t.isClose);
+
+      if (!prevEndsWs && !curStartsWs) {
+        if (validBreaks.has(boundaryOffset)) {
+          // Place `<wbr>` after any closing tags and before the first opening tag so inline boxes never split awkwardly
+          let insertAt = 0;
+          while (insertAt < pendingTags.length && pendingTags[insertAt].isClose) {
+            insertAt++;
+          }
+          for (let t = 0; t < insertAt; t++) out.push(pendingTags[t].raw);
+          out.push("<wbr>");
+          for (let t = insertAt; t < pendingTags.length; t++) out.push(pendingTags[t].raw);
+          pendingTags = [];
+        } else {
+          if (hasOpen && /[「『（【〔〈《(]$/.test(prevTextItem.norm) && out.length > 0) {
+            out[out.length - 1] += WORD_JOINER;
+          }
+          for (const t of pendingTags) out.push(t.raw);
+          pendingTags = [];
+          if (hasClose && /^[はがをにでとのへやも、。）」』】]/.test(item.norm)) {
+            rendered = WORD_JOINER + rendered;
+          }
+        }
+      } else {
+        for (const t of pendingTags) out.push(t.raw);
+        pendingTags = [];
+      }
+    } else if (pendingTags.length > 0) {
+      for (const t of pendingTags) out.push(t.raw);
+      pendingTags = [];
+    }
+
+    out.push(rendered);
+    prevTextItem = item;
+  }
+
+  for (const t of pendingTags) out.push(t.raw);
+  return out.join("");
+}
+
 /**
  * Transform an HTML fragment or document by inserting `<wbr>` at valid morphological word boundaries
+ * (including across inline phrasing tag boundaries such as `<mark>`, `<strong>`, `<em>`, `<a>`)
  * and `\u2060` Word Joiners inside indivisible tokens (preserving `<svg>`, `<pre>`, `<code>`, `<style>`, `<script>`).
  */
 export function formatEditorialHtml(htmlStr, options = {}) {
@@ -385,54 +554,67 @@ export function formatEditorialHtml(htmlStr, options = {}) {
 
   const parts = staged.split(/(<[^>]+>)/);
   let skipDepth = 0;
+  let skipStack = [];
   const out = [];
+  let runParts = [];
+  let runPrecededByCloseTag = false;
+
+  const flushRun = () => {
+    if (!runParts.length) return;
+    out.push(formatEditorialPhrasingRun(runParts, options, runPrecededByCloseTag));
+    runParts = [];
+    runPrecededByCloseTag = false;
+  };
 
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
+    if (!part) continue;
     if (part.startsWith("<")) {
-      if (/^<span\b/i.test(part) && (skipDepth > 0 || /class=["'][^"']*\b(?:nowrap|ed-nowrap|prop-badge|ed-optical)\b/.test(part))) {
-        skipDepth++;
-      } else if (/^<\/span>/i.test(part) && skipDepth > 0) {
-        skipDepth--;
-      }
-      out.push(part);
-    } else {
-      if (skipDepth > 0 || !part || /^\s+$/.test(part)) {
-        out.push(part);
-        continue;
-      }
-      const wsMatch = part.match(/^(\s*)([\s\S]*?)(\s*)$/);
-      const lead = wsMatch ? wsMatch[1] : "";
-      const body = wsMatch ? wsMatch[2] : part;
-      const trail = wsMatch ? wsMatch[3] : "";
-      if (!body) {
-        out.push(part);
-        continue;
-      }
-      const unescapedBody = unescapeHtmlEntities(body);
-      const segs = toEditorialSegments(unescapedBody, options);
-      const useWao = options.waoIsolate !== false;
-      const useTcy = options.tcy !== false;
-      const dir = options.direction || "horizontal";
-      const buf = [];
-      for (const seg of segs) {
-        if (/^\s+$/.test(seg)) {
-          buf.push(seg);
-        } else {
-          if (buf.length > 0 && !/^\s+$/.test(buf[buf.length - 1])) {
-            buf.push("<wbr>");
+      const info = parseHtmlTagInfo(part);
+      if (skipDepth > 0) {
+        if (info && !info.isSelfClose) {
+          if (!info.isClose && info.name === skipStack[skipStack.length - 1]) {
+            skipDepth++;
+            skipStack.push(info.name);
+          } else if (info.isClose && info.name === skipStack[skipStack.length - 1]) {
+            skipDepth--;
+            skipStack.pop();
           }
-          const safeSeg = escapeHtml(seg);
-          buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg);
         }
+        out.push(part);
+        continue;
       }
-      let joined = buf.join("");
-      if (idx >= 2 && parts[idx - 1].startsWith("</") && /^[はがをにでとのへやも、。）」』】]/.test(body)) {
-        joined = WORD_JOINER + joined;
+
+      if (info && !info.isClose && !info.isSelfClose && HTML_SKIP_CLASS_RE.test(part)) {
+        flushRun();
+        skipDepth = 1;
+        skipStack = [info.name];
+        out.push(part);
+        continue;
       }
-      out.push(`${lead}${joined}${trail}`);
+
+      const isInlinePhrasing =
+        info &&
+        (info.name === "wbr" || (INLINE_PHRASING_TAGS.has(info.name) && !info.isSelfClose));
+
+      if (isInlinePhrasing) {
+        runParts.push(part);
+      } else {
+        flushRun();
+        out.push(part);
+      }
+    } else {
+      if (skipDepth > 0) {
+        out.push(part);
+        continue;
+      }
+      if (runParts.length === 0 && out.length > 0 && /^<\/[A-Za-z]/.test(out[out.length - 1])) {
+        runPrecededByCloseTag = true;
+      }
+      runParts.push(part);
     }
   }
+  flushRun();
 
   let res = out.join("");
   for (let i = 0; i < stashed.length; i++) {

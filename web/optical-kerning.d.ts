@@ -416,9 +416,22 @@ export declare function measureCanvasOpticalKerning(
   options?: OpticalKerningOptions
 ): GlyphKerningNode[];
 
+export interface HakogumiFitOptions {
+  /** Override target CSS selector (default includes `.ed-prose`, `.ed-prose-justify`, `.ed-container p/li/td/dd/blockquote`). */
+  selector?: string;
+  /** Enable paragraph-wide `--ed-fit-offset` micro-fitting (default: `true`). */
+  fitOffset?: boolean;
+  /** Match justified final-line pitch to preceding lines (`true` auto-skips React-owned elements, `"force"` forces wrapping, `false` disables). */
+  matchLastLine?: boolean | "force";
+  /** Width/height fill budget ratio for last-line expansion (default: `0.95`). */
+  lastLineBudgetRatio?: number;
+  /** Bypass cached `fitKey` check and re-measure unconditionally. */
+  force?: boolean;
+}
+
 export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
-export declare function fitProseParagraphs(root?: ParentNode | null): number;
-export declare function observeProseHakogumi(root?: ParentNode | null): () => void;
+export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
+export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 
 export declare function solveOpticalKerning(
   text: string,

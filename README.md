@@ -168,8 +168,9 @@ export default defineConfig({
 ```
 
 ```bash
-# SSG 出力後の静的 HTML へ 1 回の Chrome 起動でバッチ事前焼き込み（クライアント JS ゼロ運用）
+# SSG / スタンドアロン HTML へ 1 回の Chrome 起動でバッチ事前焼き込み（レスポンシブ箱組み IIFE を既定で自動埋込。完全 JS ゼロ運用は `--no-embed-hakogumi`）
 node scripts/prekern_html.mjs dist/**/*.html
+node scripts/prekern_html.mjs dist/**/*.html --no-embed-hakogumi
 
 # Next.js / React SSR 向け Hydration 安全な JSON カーニングマップ出力（<EditorialHeading kerningMap={map} />）
 node scripts/prekern_html.mjs dist/**/*.html --emit-map kerning-map.json --no-write
@@ -230,7 +231,7 @@ console.log(formatPresetCss(preset.id));
 | パターン | おすすめの用途・ページ規模 | クライアント負荷 / JS 量 | 使う API・コマンド |
 | :--- | :--- | :--- | :--- |
 | **① ランタイム自動補正**<br>（まず試す標準構成） | LP・コーポレートサイト・ブログ記事・CMS 連携などの動的ページ（1 ページの見出し `〜25 個` 目安） | `document.fonts.ready` 後に **初回 `約 7〜17 ms` / 見出し**<br>キャッシュ後は **`約 0.2 ms` / 見出し**（本文 `<canvas>` 計測ゼロ） | `<EditorialHeading>` + `<EditorialText>` + `<EditorialClientHydrator />`<br>※ 事前に `calibrate_fonts.mjs` の CSS を貼ると和欧 CLS もゼロ |
-| **② ビルド時事前焼き込み (`prekern`)**<br>（長文・SSG・JS ゼロ運用） | 見出しが **`30 個以上`** 並ぶ長文ドキュメント／書籍ページ、Astro・Next.js 静的書き出し（SSG）、**クライアント JS `0 KB`・完全ゼロ CLS** を求める本番サイト、PDF 生成 | **ブラウザ実行 `0 ms`**<br>（HTML に `letter-spacing` と和欧変数を静的出力済み） | ビルド後に `node scripts/prekern_html.mjs dist/**/*.html` ＋ `node scripts/calibrate_fonts.mjs` |
+| **② ビルド時事前焼き込み (`prekern`)**<br>（長文・SSG・スタンドアロン HTML） | 見出しが **`30 個以上`** 並ぶ長文ドキュメント／書籍ページ、Astro・Next.js 静的書き出し（SSG）、スタンドアロン HTML、PDF 生成 | **見出し `<canvas>` 実行 `0 ms`**<br>（既定で軽量箱組み IIFE を埋込。完全 `0 KB` JS は `--no-embed-hakogumi`） | ビルド後に `node scripts/prekern_html.mjs dist/**/*.html`（完全 JS ゼロ時は `--no-embed-hakogumi`）＋ `node scripts/calibrate_fonts.mjs` |
 | **③ 本文箱組み＋和欧較正のみ**<br>（フィード・大量テキスト一覧） | SNS タイムライン、検索結果、数百件のカード一覧など、見出しの 1 文字光学カーニングが不要で「語中分割ゼロの改行＋和欧サイズ調和」だけ効かせたい場面 | **ブラウザ計測 `0 ms`**<br>（純粋な `<wbr>` 分割 ＋ CSS のみ） | `<EditorialText>` / `rehypeEditorial` ＋ `calibrate_fonts.mjs`（Hydrator 不要） |
 
 ---

@@ -20,7 +20,7 @@ A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine c
 |---|---|---|
 | **Web Display Headings (`h1`–`h3`)** | `<EditorialHeading>` + `<EditorialClientHydrator>` (`jp-editorial-engine/client`) / `formatOpticalHeadingHtml` | **DOM-attached `<canvas>` pairwise 2D optical gap solver** (facing-contour envelopes with `0.15em` concavity depth + `45°` closure; target = the font's own kanji rhythm; tighten-only, stopped at the font's kanji ink gap; opening only for real collisions), **unbroken native Latin GPOS `kern` & `liga` protection**, `.ed-caps-phrase` (`+0.045em` tracking + `+0.09em` `word-spacing`), half-em body retention for commas / brackets / narrow kana, `.ed-sr-only` WAI-ARIA 1.2 safety. |
 | **Web Lead Copy (`.ed-lead`)** | `<EditorialLead>` / `formatEditorialLeadHtml` | Selective kana / small-kana (`っ,ゃ,ゅ,ょ`) pair kerning + `.ed-latin` / `.ed-caps` Wao isolation + morphological `<wbr>`. |
-| **Web Body Prose (`.ed-prose`)** | `<EditorialText>` / `rehypeEditorial` / `formatEditorialHtml` + `observeProseHakogumi` | **Zero per-char DOM bloat**: `Intl.Segmenter` (`0 KB` dict) + compound/suffix merger (`持続可能性`, `Next.js\u00a015`) + **smartphone-to-desktop (`>= 300px`) `justify` Hakogumi** + `--ed-fit-offset` dynamic micro-fitting (`-0.038..+0.042em`). |
+| **Web Body Prose (`.ed-prose`)** | `<EditorialText>` / `rehypeEditorial` / `formatEditorialHtml` + `observeProseHakogumi` (or `prekern_html.mjs` auto-embed) | **Zero per-char DOM bloat**: `Intl.Segmenter` (`0 KB` dict) + cross-tag phrasing `<wbr>` + block-tail `minTailChars` (`default 4`) + **smartphone-to-desktop (`>= 300px`) `justify` Hakogumi** + `--ed-fit-offset` dynamic micro-fitting (`-0.038..+0.042em`) + justified last-line average-pitch matching. |
 | **Vertical Typesetting (`vertical-rl`)** | `vertical={true}` / `.ed-vertical` + `.ed-tcy` + `solveVerticalCanvasOpticalKerning` | **2D vertical scanline solver** (centers shallow strokes `一, 二` without character lists; preserves rotated vertical bar `ー`), automatic **1–2 digit / 2-letter acronym / `！？` / `%` Tatechuyoko (`.ed-tcy`)**, sideways multi-word Latin protection, and **Top + Bottom Flush Vertical Hakogumi (`天地揃え`)**. |
 | **Long-Form A4/B5 PDF** | `scripts/build_pdf.py` (`prekern_html.mjs` + `word_segmenter.py` + `audit_typesetting.py`) | **Pre-baked `<canvas>` HTLS `h1`–`h3` kerning** + Janome POS minimal-word `<wbr>` + `1L` fixed baseline rhythm + PyMuPDF 5-point coordinate audit & micro-fitting (`exit 0`). |
 
@@ -53,7 +53,8 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
 ```
 - **Precedence rule (no double-counting)**: setting `--ed-tracking` (or `tracking={0.16}` prop) **overrides** the preset's tier tracking (`--ed-heading-tracking` / `--ed-prose-tracking`); leaving it unset inherits the preset's tier tracking cleanly. **Do NOT combine `preset` with a wide `tone` (e.g. `preset="luxury" tone="spacious"`)** — `tone` adds on top of the preset (`+0.14em + 0.12em = +0.26em`). When using a `preset`, leave `tone` omitted (`neutral`) and adjust spacing with `tracking` instead.
 - **Responsive air with zero re-solve**: `@media (max-width: 640px) { .hero-title { --ed-tracking: 0.06em; } }`.
-- **Static build/PDF CLI**: `node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em` / `python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --audit`.
+- **Static build/PDF CLI**: `node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em` (embeds the zero-dependency Hakogumi runtime IIFE by default; pass `--no-embed-hakogumi` for strict 0 KB client JS) / `python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --audit`.
+- **Justified-preset discipline (NO `text-align: left` mobile workarounds)**: Only `ui`, `poster`, and `slide` use left-aligned prose. For justified presets (`lp`, `editorial`, `book`, `magazine`, `luxury`, `docs`), **NEVER** silence narrow/mobile `STRETCH` by overriding `.ed-prose` to `text-align: left` / `.ed-prose-left`; instead keep `justify` and wire `observeProseHakogumi` (or `prekern_html.mjs` default embed), keep `minTailChars` at the block-tail default (`4`), and let long inline `<code>` tokens wrap cleanly where appropriate.
 
 ---
 
@@ -109,20 +110,23 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
      );
    }
    ```
-3. **Runtime `<canvas>` vs. Build-Time `prekern_html.mjs` Selection**:
+3. **Runtime `<canvas>` vs. Build-Time `prekern_html.mjs` & Standalone HTML Selection**:
    - Body prose (`.ed-prose` / `<EditorialText>`) executes **0 `<canvas>` calls**. `<canvas>` HTLS runs only on `.ed-optical` headings (`h1`–`h3`) with padded-bbox readback and `_GLYPH_CACHE` memoization (`~7–17 ms` cold per heading after `document.fonts.ready`, `~0.2 ms` warm).
-   - `<EditorialClientHydrator />` (alias: `<EditorialOpticalHydrator />`) tracks SPA route transitions and dynamic DOM additions via `MutationObserver` (`observeMutations={true}` by default). Use `node scripts/prekern_html.mjs dist/**/*.html` (single-Chrome batch; supports `--emit-map kerning-map.json` for Hydration-safe SSR) + `node scripts/calibrate_fonts.mjs --size <px>` for SSG, `30+` heading long-form docs, or 0 KB client JS deployments; pass `fitProse={false}` if ResizeObserver checks should be skipped on massive single-page docs.
-4. **Static HTML Pre-Kerning & Multi-Viewport / 9-Invariant Optical Auditing**:
+   - `<EditorialClientHydrator />` (alias: `<EditorialOpticalHydrator />`) tracks SPA route transitions and dynamic DOM additions via `MutationObserver` (`observeMutations={true}` by default).
+   - **Standalone / Static HTML**: Run `node scripts/prekern_html.mjs dist/**/*.html` (single-Chrome batch; supports `--emit-map kerning-map.json` for Hydration-safe SSR). By default, `prekern_html.mjs` idempotently embeds the zero-dependency classic IIFE Hakogumi runtime (`<script data-ed-hakogumi="1">`, `~2.4 KB` gzipped — works on `file://`, offline single-file HTML, tabs/accordions/`<details>`, and Light↔Dark toggles, with automatic justified last-line pitch matching). Pass `--no-embed-hakogumi` when strict `0 KB` client JS is required (or for print PDFs, which `build_pdf.py` handles automatically alongside `--match-last-line-print`). Pass `fitProse={false}` to `<EditorialClientHydrator />` if ResizeObserver checks should be skipped on massive single-page docs.
+   - **Block-Tail `minTailChars`**: `minTailChars` (`default 4` on Web prose, `5` on headings/leads, `0` for fixed PDF) applies strictly to paragraph/block-end tails (never merging mid-paragraph clauses across sentences).
+4. **Static HTML Pre-Kerning & Multi-Viewport Light+Dark / 9-Invariant Optical Auditing**:
    ```bash
-   # Optional build-time pre-kerning for static HTML (bakes <canvas> HTLS & Wao vars into static HTML)
+   # Build-time pre-kerning for static HTML (bakes <canvas> HTLS & Wao vars + idempotent Hakogumi IIFE; pass --no-embed-hakogumi for strict 0 KB JS)
    node scripts/prekern_html.mjs dist/index.html
 
-   # Multi-viewport horizontal & vertical-rl Hakogumi audit (MID_WORD, WIDOW, RAG, STRETCH, MISSING_TCY)
-   node scripts/audit_web.mjs http://localhost:3000 --viewports 375,768,1280
+   # Multi-viewport Light + Dark horizontal & vertical-rl Hakogumi audit (MID_WORD, WIDOW, RAG, STRETCH incl. pre-<code>, MISSING_TCY)
+   node scripts/audit_web.mjs http://localhost:3000 --viewports 375,430,768,1280 --color-scheme both
 
    # 9-invariant 2D scanline optical spacing audit + 4-stage visual proofing PNG
    node scripts/audit_spacing.mjs http://localhost:3000 --proof spacing-proof.png
    ```
+   > **Dark Mode Verification Note**: Because `--ed-irradiation-offset` (`+0.016em` under `prefers-color-scheme: dark`, `+0.018em` under `.dark` / `[data-theme="dark"]`) expands lines by `~0.4–0.7em` to counter dark-background halation, always audit Dark-capable pages with `--color-scheme both` (use `--media-only` to test `@media (prefers-color-scheme: dark)` without toggling `html.dark`).
 
 ---
 

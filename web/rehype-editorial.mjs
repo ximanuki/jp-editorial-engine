@@ -10,7 +10,7 @@
  *      and Ch 4 & Ch 6 `.ed-latin` / `.ed-caps` / `.ed-tcy` Wao-konshoku isolation.
  *   3. Skips `<pre>`, `<code>`, `<svg>`, `<script>`, `<style>`, and `.nowrap` / `.ed-nowrap` / `.not-prose`.
  */
-import { WORD_JOINER, toEditorialSegments, segmentJapaneseWords } from "./editorial.mjs";
+import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords } from "./editorial.mjs";
 import {
   solveOpticalKerning,
   groupOpticalRuns,
@@ -38,6 +38,10 @@ function appendInlineStyle(node, decl) {
 }
 
 const SKIP_TAGS = new Set(["pre", "code", "svg", "script", "style", "textarea", "kbd", "samp", "math", "rt", "rp"]);
+const INLINE_PHRASING_TAGS = new Set([
+  "mark", "strong", "b", "em", "i", "u", "s", "del", "ins", "a", "span",
+  "small", "sub", "sup", "abbr", "cite", "dfn", "q", "time", "data", "bdi", "bdo",
+]);
 const TARGET_CONTAINERS = new Set(["p", "li", "td", "th", "blockquote", "dd", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const OPTICAL_HEADING_SIZES = { h1: 36, h2: 28, h3: 22 };
 
@@ -45,7 +49,187 @@ function hasSkipClass(node) {
   const cls = node?.properties?.className;
   if (!cls) return false;
   const list = Array.isArray(cls) ? cls : String(cls).split(/\s+/);
-  return list.some((c) => c === "nowrap" || c === "ed-nowrap" || c === "not-prose");
+  return list.some(
+    (c) =>
+      c === "nowrap" ||
+      c === "ed-nowrap" ||
+      c === "not-prose" ||
+      c === "ed-optical" ||
+      c === "ed-latin" ||
+      c === "ed-caps" ||
+      c === "ed-caps-phrase" ||
+      c === "ed-caps-optical" ||
+      c === "ed-tcy"
+  );
+}
+
+function normalizeForFlatSegment(text) {
+  return normalizeJapaneseKana(text).replace(
+    /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
+    "$1\u00a0$2"
+  );
+}
+
+function isPureInlinePhrasingNode(node) {
+  if (!node || typeof node !== "object") return false;
+  if (node.type === "text") return true;
+  if (node.type !== "element") return false;
+  const tag = String(node.tagName || "").toLowerCase();
+  if (tag === "wbr") return true;
+  if (!INLINE_PHRASING_TAGS.has(tag) || hasSkipClass(node)) return false;
+  return (node.children || []).every(isPureInlinePhrasingNode);
+}
+
+function collectRunTextEntries(nodes, acc) {
+  for (const ch of nodes) {
+    if (ch.type === "text" && ch.value) {
+      const norm = normalizeForFlatSegment(ch.value);
+      const start = acc.flat.length;
+      acc.flat += norm;
+      acc.map.set(ch, { norm, start, end: acc.flat.length });
+    } else if (ch.type === "element" && String(ch.tagName || "").toLowerCase() !== "wbr") {
+      collectRunTextEntries(ch.children || [], acc);
+    }
+  }
+}
+
+function getEdgeTextMeta(node, map, edge) {
+  if (!node) return null;
+  if (node.type === "text") return map.get(node) || null;
+  if (node.type === "element" && Array.isArray(node.children)) {
+    const kids = node.children;
+    if (edge === "first") {
+      for (let i = 0; i < kids.length; i++) {
+        const m = getEdgeTextMeta(kids[i], map, "first");
+        if (m) return m;
+      }
+    } else {
+      for (let i = kids.length - 1; i >= 0; i--) {
+        const m = getEdgeTextMeta(kids[i], map, "last");
+        if (m) return m;
+      }
+    }
+  }
+  return null;
+}
+
+function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement }) {
+  const acc = { flat: "", map: new WeakMap() };
+  collectRunTextEntries(runNodes, acc);
+  const flat = acc.flat;
+  const needsTransform =
+    flat &&
+    (/[\u3040-\u30ff\u4e00-\u9fff]/.test(flat) ||
+      (waoIsolate && (/[A-Za-z]/.test(flat) || (direction === "vertical" && /[0-9%％!?！？]/.test(flat)))));
+  if (!needsTransform) return runNodes;
+
+  const leadWsMatch = flat.match(/^(\s*)/);
+  const trailWsMatch = flat.match(/(\s*)$/);
+  const leadLen = leadWsMatch ? leadWsMatch[1].length : 0;
+  const trailLen = trailWsMatch ? trailWsMatch[1].length : 0;
+  const trimBody = flat.slice(leadLen, flat.length - trailLen);
+  const hasJp = /[\u3040-\u30ff\u4e00-\u9fff]/.test(trimBody);
+  const segs = trimBody
+    ? hasJp
+      ? segmentJapaneseWords(trimBody, { protect, minTailChars })
+      : [trimBody]
+    : [];
+
+  const validBreaks = new Set();
+  let off = leadLen;
+  for (let s = 0; s < segs.length; s++) {
+    off += segs[s].length;
+    if (s + 1 < segs.length && !/^\s+$/.test(segs[s]) && !/^\s+$/.test(segs[s + 1])) {
+      validBreaks.add(off);
+    }
+  }
+
+  let emittedFirstText = false;
+  let prevEdgeMeta = null;
+  let lastBoundaryHandledOffset = -1;
+
+  const renderTextNode = (textNode, prependJoiner) => {
+    const meta = acc.map.get(textNode);
+    if (!meta) return [textNode];
+    const { norm, start } = meta;
+    const pieces = [];
+    let sliceStart = 0;
+    for (let i = 1; i < norm.length; i++) {
+      if (validBreaks.has(start + i)) {
+        pieces.push(norm.slice(sliceStart, i));
+        sliceStart = i;
+      }
+    }
+    pieces.push(norm.slice(sliceStart));
+
+    const out = [];
+    for (let pIdx = 0; pIdx < pieces.length; pIdx++) {
+      let piece = pieces[pIdx];
+      if (!piece) continue;
+      if (pIdx === 0 && prependJoiner) {
+        piece = WORD_JOINER + piece;
+      }
+      if (/^\s+$/.test(piece)) {
+        out.push({ type: "text", value: piece });
+      } else {
+        if (out.length > 0 && !(out[out.length - 1].type === "text" && /^\s+$/.test(out[out.length - 1].value))) {
+          out.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
+        }
+        const prot = hasJp ? protectInternalBreaks(piece) : piece;
+        out.push(...segmentToHastNodes(prot, { direction, waoIsolate, tcy }));
+      }
+    }
+    return out;
+  };
+
+  const rewriteList = (list) => {
+    const out = [];
+    for (let idx = 0; idx < list.length; idx++) {
+      const ch = list[idx];
+      if (ch.type === "element" && String(ch.tagName || "").toLowerCase() === "wbr") {
+        continue;
+      }
+      const firstMeta = getEdgeTextMeta(ch, acc.map, "first");
+      const lastMeta = getEdgeTextMeta(ch, acc.map, "last");
+      let prependJoiner = false;
+
+      if (firstMeta) {
+        if (!emittedFirstText && precededByElement && ch.type === "text" && /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm)) {
+          prependJoiner = true;
+        }
+        if (prevEdgeMeta && firstMeta.start !== lastBoundaryHandledOffset) {
+          const boundaryOffset = firstMeta.start;
+          const prevEndsWs = /\s$/.test(prevEdgeMeta.norm);
+          const curStartsWs = /^\s/.test(firstMeta.norm);
+          if (!prevEndsWs && !curStartsWs) {
+            if (validBreaks.has(boundaryOffset)) {
+              out.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
+              lastBoundaryHandledOffset = boundaryOffset;
+            } else if (ch.type === "text" && /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm)) {
+              prependJoiner = true;
+              lastBoundaryHandledOffset = boundaryOffset;
+            }
+          }
+        }
+        if (ch.type === "text") emittedFirstText = true;
+      }
+
+      if (ch.type === "text") {
+        out.push(...renderTextNode(ch, prependJoiner));
+      } else if (ch.type === "element") {
+        out.push({ ...ch, children: rewriteList(ch.children || []) });
+      } else {
+        out.push(ch);
+      }
+
+      if (lastMeta) {
+        prevEdgeMeta = lastMeta;
+      }
+    }
+    return out;
+  };
+
+  return rewriteList(runNodes);
 }
 
 function addClass(node, clsName) {
@@ -314,54 +498,47 @@ export default function rehypeEditorial(options = {}) {
       }
 
       if (Array.isArray(node.children)) {
+        if (!isTarget) {
+          for (const child of node.children) {
+            transformNode(child, false);
+          }
+          return;
+        }
         const nextChildren = [];
+        const effMinTail = isHeading ? Math.max(5, minTailChars) : minTailChars;
+        let runBuf = [];
+        let runPrecededByEl = false;
+
+        const flushRun = () => {
+          if (!runBuf.length) return;
+          nextChildren.push(
+            ...transformPhrasingRunHast(runBuf, {
+              protect,
+              minTailChars: effMinTail,
+              direction,
+              waoIsolate,
+              tcy,
+              precededByElement: runPrecededByEl,
+            })
+          );
+          runBuf = [];
+          runPrecededByEl = false;
+        };
+
         for (let idx = 0; idx < node.children.length; idx++) {
           const child = node.children[idx];
-          const needsTransform =
-            isTarget &&
-            child.type === "text" &&
-            child.value &&
-            (/[\u3040-\u30ff\u4e00-\u9fff]/.test(child.value) ||
-              (waoIsolate && (/[A-Za-z]/.test(child.value) || (direction === "vertical" && /[0-9%％!?！？]/.test(child.value)))));
-          if (needsTransform) {
-            const normVal = normalizeJapaneseKana(child.value);
-            const wsMatch = normVal.match(/^(\s*)([\s\S]*?)(\s*)$/);
-            const lead = wsMatch ? wsMatch[1] : "";
-            const body = wsMatch ? wsMatch[2] : normVal;
-            const trail = wsMatch ? wsMatch[3] : "";
-
-            if (!body) {
-              nextChildren.push(child);
-              continue;
+          if (isPureInlinePhrasingNode(child)) {
+            if (runBuf.length === 0 && idx > 0 && node.children[idx - 1].type === "element") {
+              runPrecededByEl = true;
             }
-
-            const hasJp = /[\u3040-\u30ff\u4e00-\u9fff]/.test(body);
-            const segs = hasJp
-              ? toEditorialSegments(body, {
-                  protect,
-                  minTailChars: isHeading ? Math.max(5, minTailChars) : minTailChars,
-                })
-              : [body];
-
-            if (lead) nextChildren.push({ type: "text", value: lead });
-
-            for (let sIdx = 0; sIdx < segs.length; sIdx++) {
-              let seg = segs[sIdx];
-              if (sIdx === 0 && idx > 0 && node.children[idx - 1].type === "element" && /^[はがをにでとのへやも、。）」』】]/.test(seg)) {
-                seg = WORD_JOINER + seg;
-              }
-              if (!/^\s+$/.test(seg) && sIdx > 0 && !/^\s+$/.test(segs[sIdx - 1])) {
-                nextChildren.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
-              }
-              nextChildren.push(...segmentToHastNodes(seg, { direction, waoIsolate, tcy }));
-            }
-
-            if (trail) nextChildren.push({ type: "text", value: trail });
+            runBuf.push(child);
           } else {
+            flushRun();
             transformNode(child, isTarget);
             nextChildren.push(child);
           }
         }
+        flushRun();
         node.children = nextChildren;
       }
       return;

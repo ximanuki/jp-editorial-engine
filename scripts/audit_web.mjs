@@ -3,36 +3,36 @@
  * audit_web.mjs — Zero-Dependency Multi-Viewport Web Japanese Typesetting Auditor
  *
  * Launches local Headless Chrome/Chromium via DevTools Protocol (CDP — 0 npm packages required)
- * across mobile (`375px`), tablet (`768px`), and desktop (`1280px`) viewports on any live URL
- * (`http://localhost:3000`, `http://localhost:4321`) or local `.html` file, measuring exact
- * rendered line breaks via DOM `Range.getClientRects()` to detect:
- *   - MID_WORD (語中分割: line wrap inside an atomic Japanese word)
+ * across mobile (`375px`), tablet (`768px`), and desktop (`1280px`) viewports (and optional
+ * Light / Dark color schemes) on any live URL or local `.html` file, measuring exact rendered
+ * line breaks via DOM `Range.getClientRects()` to detect:
+ *   - MID_WORD (語中分割: line wrap inside an atomic Japanese word, preserving intentional whitespace)
  *   - WIDOW    (短行落ち: final line <= N non-punctuation characters, default 3 on responsive Web)
- *   - STRETCH  (字間爆発: justified line stretched > +0.18em/char, e.g. accidental mobile justify)
+ *   - STRETCH  (字間爆発: justified line stretched above limit, including short 2–9 char lines before `<code>`)
  *   - RAG      (行末欠け: non-final line in a justified desktop block stopping short of right edge)
  *
  * Usage:
  *   node scripts/audit_web.mjs http://localhost:3000
- *   node scripts/audit_web.mjs dist/index.html --viewports 375,768,1280 --min-last 3
+ *   node scripts/audit_web.mjs dist/index.html --viewports 375,430,768,1280 --color-scheme both --min-last 3
  */
 
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
 import { launchChromeCdp } from "./lib/cdp.mjs";
 
-function cleanVisible(s) {
-  return s.replace(/[\s\u200b\u2060]+/g, "");
+export function cleanVisible(s) {
+  return String(s || "").replace(/[\s\u200b\u2060]+/g, "");
 }
 
-function stripPunct(s) {
-  return s.replace(
+export function stripPunct(s) {
+  return String(s || "").replace(
     /^[\s\u200b\u2060「『（【〔〈《［｛(["“‘]+|[\s\u200b\u2060。、．，・：；！？!?）」』】〕〉》］｝)\]"”’.,:;]+$/g,
     ""
   );
 }
 
-function estimateNaturalEm(visStr, isVertical = false) {
+export function estimateNaturalEm(visStr, isVertical = false) {
   const s = isVertical
     ? visStr.replace(/(?<![0-9.])[0-9]{1,2}(?![0-9.])|(?<![A-Za-z])[A-Z]{2}(?![A-Za-z])|[!?！？]{2}|[%％]/g, "漢")
     : visStr;
@@ -47,13 +47,177 @@ function estimateNaturalEm(visStr, isVertical = false) {
   return em;
 }
 
+/**
+ * Pure block-level typesetting auditor used by both the CDP runner and unit tests.
+ */
+export function evaluateBlockIssues(blk, { minLast = 3, protect = [] } = {}) {
+  const issues = [];
+  if (!blk || !Array.isArray(blk.lines)) return issues;
+  const isHeading = /^h[1-6]$/.test(String(blk.tag || ""));
+
+  if (blk.isVertical && Array.isArray(blk.missingTcy) && blk.missingTcy.length > 0) {
+    issues.push({
+      type: "MISSING_TCY",
+      tag: blk.tag,
+      y: blk.lines[0] ? blk.lines[0].top : 0,
+      context: `縦組みで 1〜2桁数字/2文字略語が横倒し: ${Array.from(new Set(blk.missingTcy)).join(", ")}`,
+    });
+  }
+
+  const lines = blk.lines
+    .map((l) => ({
+      ...l,
+      vis: cleanVisible(l.text),
+      nonCodeVis:
+        typeof l.nonCodeText === "string"
+          ? cleanVisible(l.nonCodeText)
+          : l.allCode
+            ? ""
+            : cleanVisible(l.text),
+    }))
+    .filter((l) => l.vis.length > 0);
+  if (lines.length < 2) return issues;
+
+  // 1. Widow check on final line
+  const last = lines[lines.length - 1];
+  const lastCore = stripPunct(last.vis);
+  if (lastCore.length > 0 && lastCore.length <= minLast) {
+    issues.push({
+      type: "WIDOW",
+      tag: blk.tag,
+      chars: lastCore.length,
+      y: last.top,
+      context: `...${lines[lines.length - 2].vis.slice(-12)} / '${last.vis}'`,
+    });
+  }
+
+  // 2. Mid-word split check (for body prose blocks) using whitespace-preserving rawText
+  if (!isHeading) {
+    const fullVis = lines.map((l) => l.vis).join("");
+    const sourceText =
+      typeof blk.rawText === "string" && cleanVisible(blk.rawText) === fullVis
+        ? blk.rawText
+        : fullVis;
+    const validTokens = segmentJapaneseWords(sourceText, {
+      protect,
+      minTailChars: 0,
+    })
+      .map((t) => cleanVisible(t))
+      .filter(Boolean);
+
+    const validBreaks = new Set();
+    let acc = 0;
+    for (const vt of validTokens) {
+      acc += vt.length;
+      validBreaks.add(acc);
+    }
+
+    let curPos = 0;
+    for (let i = 0; i < lines.length - 1; i++) {
+      curPos += lines[i].vis.length;
+      if (!validBreaks.has(curPos) && !lines[i].hasCode && !lines[i + 1].hasCode) {
+        let tAcc = 0;
+        let broken = "";
+        for (const vt of validTokens) {
+          if (tAcc < curPos && curPos < tAcc + vt.length) {
+            broken = `${vt.slice(0, curPos - tAcc)} / ${vt.slice(curPos - tAcc)} (in '${vt}')`;
+            break;
+          }
+          tAcc += vt.length;
+        }
+        issues.push({
+          type: "MID_WORD",
+          tag: blk.tag,
+          y: lines[i].top,
+          context: `'${lines[i].vis.slice(-8)}' / '${lines[i + 1].vis.slice(0, 8)}' -> 語中分割: ${broken}`,
+        });
+      }
+    }
+  }
+
+  // 3. Stretch & Rag checks on justified prose blocks
+  const isJustified = blk.textAlign === "justify";
+  if (isJustified && !isHeading) {
+    const colRight = Math.max(...lines.map((l) => l.right));
+    const fs = blk.fontSize || 16;
+    const lsPx = blk.letterSpacingPx || 0;
+    const capEm = Math.max(12, blk.contentWidth / fs);
+    const stretchLimit = Math.max(0.19, 5.2 / capEm);
+
+    for (let i = 0; i < lines.length - 1; i++) {
+      const ln = lines[i];
+      const nextLn = lines[i + 1];
+      const allCode = Boolean(ln.allCode);
+
+      if (!allCode && ln.vis.length >= 2) {
+        const estimatedFullPx =
+          estimateNaturalEm(ln.vis, Boolean(blk.isVertical)) * fs + ln.vis.length * lsPx;
+        let natPx = estimatedFullPx;
+        if (ln.hasCode && typeof ln.codeSpanPx === "number" && ln.codeSpanPx > 0) {
+          const mixedNatPx =
+            estimateNaturalEm(ln.nonCodeVis, Boolean(blk.isVertical)) * fs +
+            ln.nonCodeVis.length * lsPx +
+            ln.codeSpanPx;
+          natPx = Math.max(estimatedFullPx, mixedNatPx);
+        }
+
+        const extraPerCharEm = (ln.width - natPx) / Math.max(1, ln.vis.length - 1) / fs;
+        const fillRatio =
+          typeof ln.fillRatio === "number"
+            ? ln.fillRatio
+            : blk.contentWidth > 0
+              ? ln.width / blk.contentWidth
+              : 0;
+
+        const isNormalLineStretch = ln.vis.length >= 10 && extraPerCharEm > stretchLimit;
+        const isShortLineStretch =
+          ln.vis.length >= 2 &&
+          ln.vis.length < 10 &&
+          fillRatio >= 0.85 &&
+          extraPerCharEm > Math.max(stretchLimit, 0.3);
+
+        if (isNormalLineStretch || isShortLineStretch) {
+          const reasonTag = nextLn?.hasCode
+            ? " (pre-code)"
+            : isShortLineStretch
+              ? " (pre-nonbreaking-token)"
+              : "";
+          issues.push({
+            type: "STRETCH",
+            tag: blk.tag,
+            extra_em: Number(extraPerCharEm.toFixed(2)),
+            y: ln.top,
+            ...(nextLn?.hasCode ? { pre_code: true } : {}),
+            context: `${ln.vis.slice(0, 20)}${ln.vis.length > 20 ? "..." : ""}${reasonTag}`,
+          });
+        }
+      }
+
+      if (blk.contentWidth >= 260) {
+        const gapEm = (colRight - ln.right) / fs;
+        if (gapEm > 0.85) {
+          issues.push({
+            type: "RAG",
+            tag: blk.tag,
+            gap_em: Number(gapEm.toFixed(2)),
+            y: ln.top,
+            context: `...${ln.vis.slice(-16)}`,
+          });
+        }
+      }
+    }
+  }
+
+  return issues;
+}
+
 // Executed inside the browser page at each viewport width
 const DOM_EXTRACT_SCRIPT = `
 (async () => {
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
-  if (document.querySelector("script[type='module']")) {
+  if (document.querySelector("script[type='module'], script[data-ed-hakogumi]")) {
     await new Promise((r) => setTimeout(r, 80));
   }
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -64,8 +228,8 @@ const DOM_EXTRACT_SCRIPT = `
 
   for (const el of elems) {
     if (el.closest("pre, code, svg, script, style, .not-prose")) continue;
-    // Skip outer <li> if it contains nested block <p> or <ul> so we don't double-count
-    if (el.tagName === "LI" && el.querySelector("p")) continue;
+    // Skip outer <li> or <blockquote> if it contains nested block <p> so we don't double-count
+    if ((el.tagName === "LI" || el.tagName === "BLOCKQUOTE") && el.querySelector("p")) continue;
 
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
@@ -74,14 +238,18 @@ const DOM_EXTRACT_SCRIPT = `
     const box = el.getBoundingClientRect();
     if (isVertical ? (box.height < 100 || box.width < 8) : (box.width < 100 || box.height < 8)) continue;
 
-    // Collect text nodes excluding .ed-sr-only / .sr-only, nested <pre>/<svg>/<ul>/<ol>
+    // Collect text nodes excluding .ed-sr-only / .sr-only, hidden inline descendants, nested <pre>/<svg>/<ul>/<ol>
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const p = node.parentElement;
         if (p) {
-          if (p.closest("pre, svg, .ed-sr-only, .sr-only")) return NodeFilter.FILTER_REJECT;
+          if (p.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) return NodeFilter.FILTER_REJECT;
           if (p.closest("ul, ol") && p.closest("ul, ol") !== el.closest("ul, ol")) {
             return NodeFilter.FILTER_REJECT;
+          }
+          if (p !== el) {
+            const pcs = getComputedStyle(p);
+            if (pcs.display === "none" || pcs.visibility === "hidden") return NodeFilter.FILTER_REJECT;
           }
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -90,6 +258,7 @@ const DOM_EXTRACT_SCRIPT = `
 
     const gSeg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
     const charRects = [];
+    const rawParts = [];
     const missingTcy = [];
     const range = document.createRange();
     let tNode;
@@ -106,15 +275,38 @@ const DOM_EXTRACT_SCRIPT = `
       let u16 = 0;
       for (const ch of graphemes) {
         const len16 = ch.length;
-        if (ch !== "\\u2060" && ch !== "\\u200b" && ch !== "\\r" && ch !== "\\n") {
-          range.setStart(tNode, u16);
-          range.setEnd(tNode, u16 + len16);
-          const rects = range.getClientRects();
-          if (rects.length) {
-            const r = rects[rects.length - 1];
-            if (!((isVertical ? r.height : r.width) === 0 && /\\s/.test(ch))) {
-              charRects.push({ ch, inCode, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height });
+        if (ch === "\\u2060" || ch === "\\u200b") {
+          u16 += len16;
+          continue;
+        }
+        if (ch === "\\r" || ch === "\\n" || ch === "\\t" || ch === " ") {
+          // Preserve collapsible DOM whitespace in rawText even when width collapses to 0 at line wraps
+          rawParts.push(" ");
+          if (ch !== "\\r" && ch !== "\\n") {
+            range.setStart(tNode, u16);
+            range.setEnd(tNode, u16 + len16);
+            const rects = range.getClientRects();
+            if (rects.length) {
+              const r = rects[rects.length - 1];
+              if ((isVertical ? r.height : r.width) > 0) {
+                charRects.push({ ch, inCode, isSpace: true, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height });
+              }
             }
+          }
+          u16 += len16;
+          continue;
+        }
+        range.setStart(tNode, u16);
+        range.setEnd(tNode, u16 + len16);
+        const rects = range.getClientRects();
+        if (rects.length) {
+          const r = rects[rects.length - 1];
+          const isSpace = /\\s/.test(ch);
+          if (!(isSpace && (isVertical ? r.height : r.width) === 0)) {
+            rawParts.push(ch);
+            charRects.push({ ch, inCode, isSpace, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height });
+          } else {
+            rawParts.push(" ");
           }
         }
         u16 += len16;
@@ -125,50 +317,101 @@ const DOM_EXTRACT_SCRIPT = `
     const fullText = charRects.map((c) => c.ch).join("");
     if (!/[\\u3040-\\u30ff\\u4e00-\\u9fff]/.test(fullText)) continue;
 
+    const rawText = rawParts.join("").replace(/[ \\t\\r\\n]+/g, " ").trim();
     const fsEst = parseFloat(cs.fontSize) || 16;
+    const padStart = parseFloat(isVertical ? cs.paddingTop : cs.paddingLeft) || 0;
+    const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
+    const contentWidth = (isVertical ? box.height : box.width) - padStart - padEnd;
+
     const lines = [];
     for (const c of charRects) {
       const prev = lines[lines.length - 1];
-      if (isVertical) {
-        const cx = (c.left + c.right) * 0.5;
-        if (!prev || Math.abs(cx - prev.cx) > fsEst * 0.85) {
-          lines.push({ text: c.ch, hasCode: c.inCode, left: c.top, right: c.bottom, top: cx, cx });
-        } else {
-          prev.text += c.ch;
-          prev.hasCode = prev.hasCode || c.inCode;
-          prev.left = Math.min(prev.left, c.top);
-          prev.right = Math.max(prev.right, c.bottom);
-        }
-      } else if (!prev || Math.abs(c.top - prev.top) > Math.max(4, prev.height * 0.45)) {
-        lines.push({ text: c.ch, hasCode: c.inCode, left: c.left, right: c.right, top: c.top, height: c.height });
+      const startCoord = isVertical ? c.top : c.left;
+      const endCoord = isVertical ? c.bottom : c.right;
+      const span = isVertical ? c.height : c.width;
+      const isNewLine = isVertical
+        ? !prev || Math.abs((c.left + c.right) * 0.5 - prev.cx) > fsEst * 0.85
+        : !prev || Math.abs(c.top - prev.top) > Math.max(4, prev.height * 0.45);
+      if (isNewLine) {
+        lines.push({
+          text: c.ch,
+          hasCode: c.inCode,
+          left: startCoord,
+          right: endCoord,
+          top: isVertical ? (c.left + c.right) * 0.5 : c.top,
+          cx: (c.left + c.right) * 0.5,
+          height: c.height || fsEst,
+          visCount: c.isSpace ? 0 : 1,
+          nonCodeCount: !c.isSpace && !c.inCode ? 1 : 0,
+          nonCodeText: !c.isSpace && !c.inCode ? c.ch : "",
+          codeSpanPx: !c.isSpace && c.inCode ? span : 0,
+          actualGlyphSpan: !c.isSpace ? span : 0,
+          nonCodeCoords: !c.isSpace && !c.inCode ? [{ start: startCoord, end: endCoord }] : [],
+        });
       } else {
         prev.text += c.ch;
         prev.hasCode = prev.hasCode || c.inCode;
-        prev.left = Math.min(prev.left, c.left);
-        prev.right = Math.max(prev.right, c.right);
+        prev.left = Math.min(prev.left, startCoord);
+        prev.right = Math.max(prev.right, endCoord);
+        if (!c.isSpace) {
+          prev.visCount++;
+          prev.actualGlyphSpan += span;
+          if (c.inCode) {
+            prev.codeSpanPx += span;
+          } else {
+            prev.nonCodeCount++;
+            prev.nonCodeText += c.ch;
+            prev.nonCodeCoords.push({ start: startCoord, end: endCoord });
+          }
+        }
       }
     }
 
     if (lines.length >= 2 || (isVertical && missingTcy.length > 0)) {
-      const padStart = parseFloat(isVertical ? cs.paddingTop : cs.paddingLeft) || 0;
-      const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
       const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
       results.push({
         tag: el.tagName.toLowerCase(),
         isVertical,
         missingTcy,
         textAlign: cs.textAlign,
-        fontSize: parseFloat(cs.fontSize) || 16,
+        fontSize: fsEst,
         letterSpacingPx: lsPx,
-        contentWidth: (isVertical ? box.height : box.width) - padStart - padEnd,
-        lines: lines.map((l) => ({
-          text: l.text.trim(),
-          hasCode: l.hasCode,
-          width: l.right - l.left,
-          left: l.left,
-          right: l.right,
-          top: Math.round(l.top),
-        })).filter((l) => l.text.length > 0),
+        contentWidth,
+        rawText,
+        lines: lines
+          .map((l) => {
+            const gaps = [];
+            for (let k = 0; k + 1 < l.nonCodeCoords.length; k++) {
+              gaps.push((l.nonCodeCoords[k + 1].start - l.nonCodeCoords[k].end) / fsEst);
+            }
+            gaps.sort((a, b) => a - b);
+            const mid = gaps.length >> 1;
+            const medianGapEm =
+              gaps.length === 0
+                ? 0
+                : gaps.length % 2 === 1
+                  ? gaps[mid]
+                  : (gaps[mid - 1] + gaps[mid]) * 0.5;
+            const maxGapEm = gaps.length ? gaps[gaps.length - 1] : 0;
+            const width = l.right - l.left;
+            return {
+              text: l.text.trim(),
+              hasCode: l.hasCode,
+              allCode: l.visCount > 0 && l.nonCodeCount === 0,
+              nonCodeText: l.nonCodeText,
+              codeSpanPx: Number(l.codeSpanPx.toFixed(2)),
+              actualGlyphSpan: Number(l.actualGlyphSpan.toFixed(2)),
+              fillRatio: contentWidth > 0 ? Number((width / contentWidth).toFixed(4)) : 0,
+              medianGapEm: Number(medianGapEm.toFixed(4)),
+              maxGapEm: Number(maxGapEm.toFixed(4)),
+              nonCodeGapCount: gaps.length,
+              width,
+              left: l.left,
+              right: l.right,
+              top: Math.round(l.top),
+            };
+          })
+          .filter((l) => l.text.length > 0),
       });
     }
   }
@@ -176,13 +419,16 @@ const DOM_EXTRACT_SCRIPT = `
 })()
 `;
 
-function parseArgs(argv) {
+export function parseAuditArgs(argv) {
   const opts = {
     target: "",
     viewports: [375, 768, 1280],
     minLast: 3,
     protect: [],
+    colorScheme: "light",
+    mediaOnly: false,
     json: false,
+    help: false,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -197,26 +443,96 @@ function parseArgs(argv) {
       while (argv[i + 1] && !argv[i + 1].startsWith("-")) {
         opts.protect.push(argv[++i]);
       }
+    } else if (a === "--color-scheme" && argv[i + 1]) {
+      const val = String(argv[++i]).trim().toLowerCase();
+      if (val !== "light" && val !== "dark" && val !== "both") {
+        throw new Error(`Invalid --color-scheme "${val}". Expected: light, dark, or both.`);
+      }
+      opts.colorScheme = val;
+    } else if (a === "--dark") {
+      opts.colorScheme = "dark";
+    } else if (a === "--media-only") {
+      opts.mediaOnly = true;
     } else if (a === "--json") {
       opts.json = true;
     } else if (a === "-h" || a === "--help") {
-      console.log(
-        "Usage: node scripts/audit_web.mjs <url-or-html-path> [--viewports 375,768,1280] [--min-last 3] [--protect WORD ...] [--json]"
-      );
-      process.exit(0);
+      opts.help = true;
+    } else if (a.startsWith("-")) {
+      throw new Error(`Unknown option: ${a}`);
     } else if (!opts.target) {
       opts.target = a;
     }
+  }
+  return opts;
+}
+
+function printUsage() {
+  console.log(
+    "Usage: node scripts/audit_web.mjs <url-or-html-path> [--viewports 375,768,1280] [--min-last 3] [--protect WORD ...] [--color-scheme light|dark|both] [--dark] [--media-only] [--json]"
+  );
+}
+
+async function applyColorScheme(cdp, sessionId, scheme, mediaOnly) {
+  await cdp.send(
+    "Emulation.setEmulatedMedia",
+    { features: [{ name: "prefers-color-scheme", value: scheme }] },
+    sessionId
+  );
+  if (!mediaOnly) {
+    await cdp.send(
+      "Runtime.evaluate",
+      {
+        expression: `(() => {
+          const html = document.documentElement;
+          if (!window.__ED_AUDIT_ORIG_THEME) {
+            window.__ED_AUDIT_ORIG_THEME = {
+              className: html.className,
+              dataTheme: html.getAttribute("data-theme"),
+            };
+          }
+          const orig = window.__ED_AUDIT_ORIG_THEME;
+          if (${JSON.stringify(scheme)} === "dark") {
+            html.classList.remove("light");
+            html.classList.add("dark");
+            if (orig.dataTheme === "light") html.setAttribute("data-theme", "dark");
+          } else {
+            html.className = orig.className;
+            if (orig.dataTheme === null) html.removeAttribute("data-theme");
+            else html.setAttribute("data-theme", orig.dataTheme);
+          }
+        })()`,
+        returnByValue: true,
+      },
+      sessionId
+    );
+  }
+  await cdp.send(
+    "Runtime.evaluate",
+    {
+      expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+      awaitPromise: true,
+    },
+    sessionId
+  );
+}
+
+async function main() {
+  let opts;
+  try {
+    opts = parseAuditArgs(process.argv);
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+    process.exit(2);
+  }
+  if (opts.help) {
+    printUsage();
+    process.exit(0);
   }
   if (!opts.target) {
     console.error("Error: Missing <url-or-html-path>.");
     process.exit(2);
   }
-  return opts;
-}
 
-async function main() {
-  const opts = parseArgs(process.argv);
   const url = /^https?:\/\/|^file:\/\//i.test(opts.target)
     ? opts.target
     : pathToFileURL(path.resolve(opts.target)).href;
@@ -226,11 +542,21 @@ async function main() {
     extraArgs: ["--allow-file-access-from-files"],
   });
 
-  const report = {
-    target: opts.target,
-    viewports: {},
-    total_issues: 0,
-  };
+  const schemes = opts.colorScheme === "both" ? ["light", "dark"] : [opts.colorScheme];
+  const isDual = schemes.length > 1;
+  const report = isDual
+    ? {
+        target: opts.target,
+        color_scheme: "both",
+        schemes: {},
+        total_issues: 0,
+      }
+    : {
+        target: opts.target,
+        color_scheme: schemes[0],
+        viewports: {},
+        total_issues: 0,
+      };
 
   try {
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
@@ -239,7 +565,6 @@ async function main() {
     await cdp.send("Runtime.enable", {}, sessionId);
 
     await cdp.send("Page.navigate", { url }, sessionId);
-    // Wait until document readyState === "complete"
     for (let retry = 0; retry < 50; retry++) {
       const r = await cdp.send(
         "Runtime.evaluate",
@@ -251,161 +576,83 @@ async function main() {
     }
 
     if (!opts.json) {
-      console.log(`=== Web Editorial Typesetting Audit: ${opts.target} ===`);
+      console.log(`=== Web Editorial Typesetting Audit: ${opts.target} (${opts.colorScheme}) ===`);
     }
 
-    for (const width of opts.viewports) {
-      await cdp.send(
-        "Emulation.setDeviceMetricsOverride",
-        {
-          width,
-          height: 900,
-          deviceScaleFactor: 2,
-          mobile: false,
-        },
-        sessionId
-      );
+    for (const scheme of schemes) {
+      await applyColorScheme(cdp, sessionId, scheme, opts.mediaOnly);
+      const schemeViewports = {};
+      let schemeIssues = 0;
 
-      const evalRes = await cdp.send(
-        "Runtime.evaluate",
-        {
-          expression: DOM_EXTRACT_SCRIPT,
-          awaitPromise: true,
-          returnByValue: true,
-        },
-        sessionId
-      );
+      if (!opts.json && isDual) {
+        console.log(`\n--- Color Scheme: ${scheme} ---`);
+      }
 
-      const blocks = evalRes?.result?.value || [];
-      const vpIssues = [];
+      for (const width of opts.viewports) {
+        await cdp.send(
+          "Emulation.setDeviceMetricsOverride",
+          {
+            width,
+            height: 900,
+            deviceScaleFactor: 2,
+            mobile: false,
+          },
+          sessionId
+        );
 
-      for (const blk of blocks) {
-        const isHeading = /^h[1-6]$/.test(blk.tag);
-        if (blk.isVertical && blk.missingTcy && blk.missingTcy.length > 0) {
-          vpIssues.push({
-            type: "MISSING_TCY",
-            tag: blk.tag,
-            y: blk.lines[0] ? blk.lines[0].top : 0,
-            context: `縦組みで 1〜2桁数字/2文字略語が横倒し: ${Array.from(new Set(blk.missingTcy)).join(", ")}`,
-          });
-        }
-        const lines = blk.lines.map((l) => ({ ...l, vis: cleanVisible(l.text) })).filter((l) => l.vis.length > 0);
-        if (lines.length < 2) continue;
+        const evalRes = await cdp.send(
+          "Runtime.evaluate",
+          {
+            expression: DOM_EXTRACT_SCRIPT,
+            awaitPromise: true,
+            returnByValue: true,
+          },
+          sessionId
+        );
 
-        // 1. Widow check on final line
-        const last = lines[lines.length - 1];
-        const lastCore = stripPunct(last.vis);
-        if (lastCore.length > 0 && lastCore.length <= opts.minLast) {
-          vpIssues.push({
-            type: "WIDOW",
-            tag: blk.tag,
-            chars: lastCore.length,
-            y: last.top,
-            context: `...${lines[lines.length - 2].vis.slice(-12)} / '${last.vis}'`,
-          });
+        const blocks = evalRes?.result?.value || [];
+        const vpIssues = [];
+
+        for (const blk of blocks) {
+          vpIssues.push(...evaluateBlockIssues(blk, { minLast: opts.minLast, protect: opts.protect }));
         }
 
-        // 2. Mid-word split check (for body prose blocks)
-        if (!isHeading) {
-          const fullVis = lines.map((l) => l.vis).join("");
-          const validTokens = segmentJapaneseWords(fullVis, {
-            protect: opts.protect,
-            minTailChars: 0,
-          })
-            .map((t) => cleanVisible(t))
-            .filter(Boolean);
+        schemeViewports[String(width)] = {
+          audited_blocks: blocks.length,
+          issues: vpIssues,
+        };
+        schemeIssues += vpIssues.length;
 
-          const validBreaks = new Set();
-          let acc = 0;
-          for (const vt of validTokens) {
-            acc += vt.length;
-            validBreaks.add(acc);
-          }
-
-          let curPos = 0;
-          for (let i = 0; i < lines.length - 1; i++) {
-            curPos += lines[i].vis.length;
-            if (!validBreaks.has(curPos) && !lines[i].hasCode && !lines[i + 1].hasCode) {
-              let tAcc = 0;
-              let broken = "";
-              for (const vt of validTokens) {
-                if (tAcc < curPos && curPos < tAcc + vt.length) {
-                  broken = `${vt.slice(0, curPos - tAcc)} / ${vt.slice(curPos - tAcc)} (in '${vt}')`;
-                  break;
-                }
-                tAcc += vt.length;
-              }
-              vpIssues.push({
-                type: "MID_WORD",
-                tag: blk.tag,
-                y: lines[i].top,
-                context: `'${lines[i].vis.slice(-8)}' / '${lines[i + 1].vis.slice(0, 8)}' -> 語中分割: ${broken}`,
-              });
-            }
-          }
-        }
-
-        // 3. Stretch & Rag checks on justified prose blocks
-        const isJustified = blk.textAlign === "justify";
-        if (isJustified && !isHeading) {
-          const colRight = Math.max(...lines.map((l) => l.right));
-          const capEm = Math.max(12, blk.contentWidth / blk.fontSize);
-          const stretchLimit = Math.max(0.19, 5.2 / capEm);
-          for (let i = 0; i < lines.length - 1; i++) {
-            const ln = lines[i];
-            if (ln.vis.length >= 10) {
-              const natPx = estimateNaturalEm(ln.vis, Boolean(blk.isVertical)) * blk.fontSize + ln.vis.length * (blk.letterSpacingPx || 0);
-              const extraPerCharEm = (ln.width - natPx) / Math.max(1, ln.vis.length - 1) / blk.fontSize;
-              if (extraPerCharEm > stretchLimit) {
-                vpIssues.push({
-                  type: "STRETCH",
-                  tag: blk.tag,
-                  extra_em: Number(extraPerCharEm.toFixed(2)),
-                  y: ln.top,
-                  context: `${ln.vis.slice(0, 20)}...`,
-                });
-              }
-            }
-            if (blk.contentWidth >= 260) {
-              const gapEm = (colRight - ln.right) / blk.fontSize;
-              if (gapEm > 0.85) {
-                vpIssues.push({
-                  type: "RAG",
-                  tag: blk.tag,
-                  gap_em: Number(gapEm.toFixed(2)),
-                  y: ln.top,
-                  context: `...${ln.vis.slice(-16)}`,
-                });
+        if (!opts.json) {
+          const schemeLabel = isDual ? ` [${scheme}]` : "";
+          if (vpIssues.length === 0) {
+            console.log(`\nViewport ${width}px${schemeLabel}: CLEAN (0 issues across ${blocks.length} blocks)`);
+          } else {
+            console.log(`\nViewport ${width}px${schemeLabel} (${vpIssues.length} items across ${blocks.length} blocks):`);
+            for (const iss of vpIssues) {
+              if (iss.type === "WIDOW") {
+                console.log(`  [WIDOW/${iss.chars}文字落ち] <${iss.tag}> y=${iss.y}: ${iss.context}`);
+              } else if (iss.type === "STRETCH") {
+                console.log(`  [STRETCH/字間開き +${iss.extra_em}em/字] <${iss.tag}> y=${iss.y}: ${iss.context}`);
+              } else if (iss.type === "RAG") {
+                console.log(`  [RAG/行末欠け ${iss.gap_em}em] <${iss.tag}> y=${iss.y}: ${iss.context}`);
+              } else {
+                console.log(`  [${iss.type}] <${iss.tag}> y=${iss.y}: ${iss.context}`);
               }
             }
           }
         }
       }
 
-      report.viewports[String(width)] = {
-        audited_blocks: blocks.length,
-        issues: vpIssues,
-      };
-      report.total_issues += vpIssues.length;
-
-      if (!opts.json) {
-        if (vpIssues.length === 0) {
-          console.log(`\nViewport ${width}px: CLEAN (0 issues across ${blocks.length} blocks)`);
-        } else {
-          console.log(`\nViewport ${width}px (${vpIssues.length} items across ${blocks.length} blocks):`);
-          for (const iss of vpIssues) {
-            if (iss.type === "WIDOW") {
-              console.log(`  [WIDOW/${iss.chars}文字落ち] <${iss.tag}> y=${iss.y}: ${iss.context}`);
-            } else if (iss.type === "STRETCH") {
-              console.log(`  [STRETCH/字間開き +${iss.extra_em}em/字] <${iss.tag}> y=${iss.y}: ${iss.context}`);
-            } else if (iss.type === "RAG") {
-              console.log(`  [RAG/行末欠け ${iss.gap_em}em] <${iss.tag}> y=${iss.y}: ${iss.context}`);
-            } else {
-              console.log(`  [${iss.type}] <${iss.tag}> y=${iss.y}: ${iss.context}`);
-            }
-          }
-        }
+      if (isDual) {
+        report.schemes[scheme] = {
+          viewports: schemeViewports,
+          total_issues: schemeIssues,
+        };
+      } else {
+        report.viewports = schemeViewports;
       }
+      report.total_issues += schemeIssues;
     }
 
     if (opts.json) {
@@ -419,8 +666,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  if (err?.code === "ERR_CDP_SIGNAL_ABORT") return;
-  console.error(err);
-  if (!process.exitCode) process.exitCode = 2;
-});
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  main().catch((err) => {
+    if (err?.code === "ERR_CDP_SIGNAL_ABORT") return;
+    console.error(err);
+    if (!process.exitCode) process.exitCode = 2;
+  });
+}

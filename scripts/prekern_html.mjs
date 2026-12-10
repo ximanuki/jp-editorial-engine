@@ -6,12 +6,17 @@
  *   - Waits for `Page.loadEventFired` + `document.fonts.ready` (no flaky fixed sleeps)
  *   - Runs Wao-konshoku auto-calibration (`autoCalibrateWao`) + DOM-attached `<canvas>`
  *     2D optical kerning (`hydrateOpticalElements`)
- *   - Removes temporary probe elements before writing clean static HTML
+ *   - Strips temporary probe elements, runtime `--ed-fit-offset` styles, and stale
+ *     `[data-ed-last-line]` spans before writing clean static HTML
+ *   - By default embeds the zero-dependency classic IIFE Hakogumi runtime (`<script data-ed-hakogumi="1">`)
+ *     idempotently before `</body>` (disable with `--no-embed-hakogumi` for strict 0-JS SSG or Print PDFs)
+ *   - Supports `--match-last-line-print` to bake static A4 print-geometry last-line pitch matching
+ *     into intermediate HTML right before Headless Chrome `--print-to-pdf`
  *   - Optionally emits a JSON kerning map (`--emit-map`) for Hydration-safe SSR (`<EditorialHeading kerningMap={...} />`)
  *
  * Usage:
  *   node scripts/prekern_html.mjs dist/index.html
- *   node scripts/prekern_html.mjs dist/index.html -o dist/index.kerned.html
+ *   node scripts/prekern_html.mjs dist/index.html -o dist/index.kerned.html [--no-embed-hakogumi]
  *   node scripts/prekern_html.mjs dist/*.html dist/**\/*.html
  *   node scripts/prekern_html.mjs dist/**\/*.html --emit-map kerning-map.json [--no-write]
  */
@@ -23,6 +28,50 @@ import { getMediumPreset, MEDIUM_PRESET_NAMES, resolveTrackingEm, formatEmValue 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.dirname(__dirname);
+const HAKOGUMI_FIT_PATH = path.join(REPO_ROOT, "web", "core", "hakogumi-fit.mjs");
+
+export function buildHakogumiInlineScript(sourcePath = HAKOGUMI_FIT_PATH) {
+  const raw = fs.readFileSync(sourcePath, "utf8");
+  const stripped = raw
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, "")
+    .replace(/<\/script>/gi, "<\\/script>")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim().length > 0)
+    .join("\n");
+
+  return [
+    "(function(){",
+    stripped,
+    'var __edBoot=function(){if(typeof window!=="undefined"){if(typeof window.__edHakogumiStop==="function"){window.__edHakogumiStop();}window.__edHakogumiStop=observeProseHakogumi(document);}};',
+    'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",__edBoot,{once:true});}else{__edBoot();}',
+    "})();",
+  ].join("\n");
+}
+
+const EXISTING_HAKOGUMI_SCRIPT_RE =
+  /[ \t]*<script\b[^>]*\bdata-ed-hakogumi=(?:"[^"]*"|'[^']*'|[^\s>]+)[^>]*>[\s\S]*?<\/script>[ \t]*\r?\n?/gi;
+
+export function applyHakogumiEmbed(html, { embed = true, scriptBody } = {}) {
+  if (typeof html !== "string") return "";
+  const cleaned = html.replace(EXISTING_HAKOGUMI_SCRIPT_RE, "");
+  if (!embed) return cleaned;
+  const body = typeof scriptBody === "string" && scriptBody.length > 0 ? scriptBody : buildHakogumiInlineScript();
+  const tag = `<script data-ed-hakogumi="1">\n${body}\n</script>`;
+  const bodyCloses = cleaned.match(/<\/body\s*>/gi);
+  if (bodyCloses && bodyCloses.length > 0) {
+    const lastClose = bodyCloses[bodyCloses.length - 1];
+    const idx = cleaned.toLowerCase().lastIndexOf(lastClose.toLowerCase());
+    const prefix = cleaned.slice(0, idx).replace(/[ \t\r\n]+$/, "");
+    const sep = prefix.length === 0 ? "" : "\n";
+    return `${prefix}${sep}${tag}\n${cleaned.slice(idx)}`;
+  }
+  const trimmed = cleaned.replace(/[ \t\r\n]+$/, "");
+  const sep = trimmed.length === 0 ? "" : "\n";
+  return `${trimmed}${sep}${tag}\n`;
+}
 
 export function parsePrekernArgs(argv) {
   const opts = {
@@ -30,6 +79,9 @@ export function parsePrekernArgs(argv) {
     output: "",
     emitMap: "",
     writeHtml: true,
+    embedHakogumi: true,
+    matchLastLinePrint: false,
+    printWidth: 658,
     jpFont: "",
     latinFont: "",
     fontWeight: 0,
@@ -45,6 +97,10 @@ export function parsePrekernArgs(argv) {
     else if ((a === "-o" || a === "--output") && argv[i + 1]) opts.output = argv[++i];
     else if (a === "--emit-map" && argv[i + 1]) opts.emitMap = argv[++i];
     else if (a === "--no-write") opts.writeHtml = false;
+    else if (a === "--no-embed-hakogumi") opts.embedHakogumi = false;
+    else if (a === "--embed-hakogumi") opts.embedHakogumi = true;
+    else if (a === "--match-last-line-print") opts.matchLastLinePrint = true;
+    else if (a === "--print-width" && argv[i + 1]) opts.printWidth = parseInt(argv[++i], 10) || 658;
     else if (a === "--jp" && argv[i + 1]) opts.jpFont = argv[++i];
     else if (a === "--en" && argv[i + 1]) opts.latinFont = argv[++i];
     else if (a === "--weight" && argv[i + 1]) opts.fontWeight = parseInt(argv[++i], 10) || 0;
@@ -72,7 +128,7 @@ export function parsePrekernArgs(argv) {
 
 function printUsage() {
   console.log(
-    `Usage: node scripts/prekern_html.mjs <file1.html> [file2.html ...] [-o output.html] [--emit-map map.json] [--no-write] [--preset ${MEDIUM_PRESET_NAMES.join("|")}] [--strength 0..1|book|editorial|display|poster] [--tracking 0.14em] [--jp "<JP>"] [--en "<Latin>"] [--weight 400] [--size 16]`
+    `Usage: node scripts/prekern_html.mjs <file1.html> [file2.html ...] [-o output.html] [--emit-map map.json] [--no-write] [--embed-hakogumi|--no-embed-hakogumi] [--match-last-line-print] [--print-width 658] [--preset ${MEDIUM_PRESET_NAMES.join("|")}] [--strength 0..1|book|editorial|display|poster] [--tracking 0.14em] [--jp "<JP>"] [--en "<Latin>"] [--weight 400] [--size 16]`
   );
 }
 
@@ -92,6 +148,8 @@ async function main() {
 
   const modUrl = pathToFileURL(path.join(REPO_ROOT, "web", "optical-kerning.mjs")).href;
   const waoUrl = pathToFileURL(path.join(REPO_ROOT, "web", "wao-calibrate.mjs")).href;
+  const hakUrl = pathToFileURL(HAKOGUMI_FIT_PATH).href;
+  const inlineHakogumiScript = opts.embedHakogumi ? buildHakogumiInlineScript() : "";
   const waoOpts = {};
   if (opts.jpFont) waoOpts.jpFont = opts.jpFont;
   if (opts.latinFont) waoOpts.latinFont = opts.latinFont;
@@ -115,6 +173,20 @@ async function main() {
     await cdp.call("Page.enable", {}, sessionId);
     await cdp.call("Runtime.enable", {}, sessionId);
 
+    if (opts.matchLastLinePrint) {
+      await cdp.call("Emulation.setEmulatedMedia", { media: "print" }, sessionId);
+      await cdp.call(
+        "Emulation.setDeviceMetricsOverride",
+        {
+          width: opts.printWidth,
+          height: 1123,
+          deviceScaleFactor: 2,
+          mobile: false,
+        },
+        sessionId
+      );
+    }
+
     for (const absIn of absInputs) {
       const absOut = opts.output ? path.resolve(opts.output) : absIn;
       await cdp.navigateAndWait(pathToFileURL(absIn).href, sessionId);
@@ -125,9 +197,29 @@ async function main() {
           expression: `(async () => {
             const optMod = await import(${JSON.stringify(modUrl)});
             const waoMod = await import(${JSON.stringify(waoUrl)});
+            const hakMod = await import(${JSON.stringify(hakUrl)});
             const cliPreset = ${JSON.stringify(opts.preset)};
             const cliStrength = ${JSON.stringify(opts.strength)};
             const cliTracking = ${JSON.stringify(opts.tracking)};
+            const matchLastLinePrint = ${JSON.stringify(Boolean(opts.matchLastLinePrint))};
+
+            // Disconnect any already-running embedded Hakogumi observer before mutating DOM
+            if (typeof window.__edHakogumiStop === "function") {
+              window.__edHakogumiStop();
+              delete window.__edHakogumiStop;
+            }
+            const cleanRuntimeHakogumi = () => {
+              document.querySelectorAll("script[data-ed-hakogumi]").forEach((el) => el.remove());
+              hakMod.unwrapLastLineSpans(document);
+              for (const el of document.querySelectorAll("[style]")) {
+                if (el.style.getPropertyValue("--ed-fit-offset")) {
+                  el.style.removeProperty("--ed-fit-offset");
+                  if (!el.getAttribute("style")?.trim()) el.removeAttribute("style");
+                }
+              }
+            };
+            cleanRuntimeHakogumi();
+
             if (cliPreset && document.body && !document.body.hasAttribute("data-ed-preset")) {
               document.body.setAttribute("data-ed-preset", cliPreset);
             }
@@ -143,6 +235,20 @@ async function main() {
             }
             await waoMod.autoCalibrateWao(${JSON.stringify(waoOpts)});
             const updated = await optMod.hydrateOpticalElements(document);
+
+            if (matchLastLinePrint) {
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              hakMod.fitProseParagraphs(document, {
+                selector: "p, li, td, dd, blockquote",
+                fitOffset: false,
+                matchLastLine: "force",
+                lastLineBudgetRatio: 0.94,
+                force: true,
+              });
+            } else {
+              cleanRuntimeHakogumi();
+            }
+
             const map = {};
             if (${JSON.stringify(Boolean(opts.emitMap))}) {
               for (const optEl of document.querySelectorAll(".ed-optical")) {
@@ -181,8 +287,12 @@ async function main() {
       const { html, map } = evalRes.result.value;
       if (opts.emitMap && map) Object.assign(mergedMap, map);
       if (opts.writeHtml) {
+        const finalHtml = applyHakogumiEmbed(html, {
+          embed: opts.embedHakogumi,
+          scriptBody: inlineHakogumiScript,
+        });
         fs.mkdirSync(path.dirname(absOut), { recursive: true });
-        fs.writeFileSync(absOut, html, "utf8");
+        fs.writeFileSync(absOut, finalHtml, "utf8");
       }
     }
 
