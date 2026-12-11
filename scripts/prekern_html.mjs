@@ -218,8 +218,8 @@ async function main() {
               for (const el of document.querySelectorAll("[style]")) {
                 if (el.style.getPropertyValue("--ed-fit-offset")) {
                   el.style.removeProperty("--ed-fit-offset");
-                  if (!el.getAttribute("style")?.trim()) el.removeAttribute("style");
                 }
+                if (!el.getAttribute("style")?.trim()) el.removeAttribute("style");
               }
             };
             cleanRuntimeHakogumi();
