@@ -1,5 +1,5 @@
 /**
- * rehype-editorial.mjs — Universal Rehype Plugin for Astro, Next.js (@next/mdx), Fumadocs & Unified (v3.1)
+ * rehype-editorial.mjs — Universal Rehype Plugin for Astro, Next.js (@next/mdx), Fumadocs & Unified (v3.0)
  *
  * Automatically transforms Japanese & Wao-konshoku HTML AST:
  *   1. Display Headings (`h1`–`h3` when `opticalHeadings: true`): 2D pairwise optical contour kerning

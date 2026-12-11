@@ -1,5 +1,5 @@
 /**
- * react.mjs — 3-Tier Japanese Editorial React & Next.js RSC Primitives (v3.1)
+ * react.mjs — 3-Tier Japanese Editorial React & Next.js RSC Primitives (v3.0)
  *
  *   1. `<EditorialHeading>` (Tier 1 Display): 1-grapheme 2D optical kerning + unified WAI-ARIA 1.2
  *      `.ed-sr-only` accessibility/copy-paste protection across nested JSX & numbers (`<strong>`, `<em>`, `{n}`)

@@ -308,7 +308,7 @@ python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --mi
 ```text
 jp-editorial-engine/
 ├── .github/workflows/ci.yml         # Unit/invariant tests, demo build, npm pack & .d.ts typecheck CI
-├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.1)
+├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.0)
 ├── package.json                     # Zero-dependency ESM package (/react, /client, /rehype, /optical, /model, /hakogumi, /wao, /css)
 ├── requirements.txt                 # Python deps for PDF workflow (janome, pymupdf, budoux)
 ├── vercel.json                      # Vercel static deployment config for the live interactive demo
@@ -351,7 +351,7 @@ jp-editorial-engine/
 │   └── render_banner_pills.mjs      # Dev-only Headless Chrome Pill Live Demo banner renderer
 └── assets/
     ├── editorial-web.css            # `@layer editorial` Web stylesheet (GPOS, Wao, vertical Hakogumi, tcy, `.ed-hanging`)
-    ├── editorial-hakogumi.css       # Reference A4 print stylesheet (v3.1 parity, `--ed-font-latin-display`)
+    ├── editorial-hakogumi.css       # Reference A4 print stylesheet (v3.0 parity, `--ed-font-latin-display`)
     ├── hero-banner-{dark,light}.png # Darkroom & Silver Paper masthead monograph header (Dark / Light)
     ├── live-demo-banner-{dark,light}.png # Transparent RGBA Inverted Editorial Pill README demo banner (Dark / Light)
     ├── specimen-comparison-light.png # FIG. 01 Before/After heading, box prose & vertical-rl plate

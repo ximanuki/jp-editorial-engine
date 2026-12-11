@@ -1,5 +1,5 @@
 /**
- * optical-kerning.mjs — Pairwise Optical Letter-Spacing Engine (v3.1)
+ * optical-kerning.mjs — Pairwise Optical Letter-Spacing Engine (v3.0)
  *
  *   1. Native Latin Metrics & GPOS `kern` / `liga` Preservation (Butterick; Glyphs; W3C CSS Text 3):
  *      - Mixed/lowercase English words (`Official`, `Typography`, `Next.js`) are NEVER split into
@@ -35,7 +35,19 @@ import {
   buildOpticalSide,
   solveOpticalLine,
 } from "./core/optical-model.mjs";
-import { fitProseParagraphs, observeProseHakogumi } from "./core/hakogumi-fit.mjs";
+import {
+  computePitchDispersion,
+  scoreHakogumiCandidate,
+  solveKnuthPlassLineBreaks,
+  shouldAcceptParagraphBalance,
+  computeRepresentativeExpansion,
+  computeLastLineTarget,
+  isReactManagedElement,
+  unwrapLastLineSpans,
+  unwrapParagraphBalance,
+  fitProseParagraphs,
+  observeProseHakogumi,
+} from "./core/hakogumi-fit.mjs";
 import {
   VERTICAL_TCY_RE,
   OPTICAL_STRENGTH_PRESETS,
@@ -65,6 +77,15 @@ export {
   measureEuclidStop,
   buildOpticalSide,
   solveOpticalLine,
+  computePitchDispersion,
+  scoreHakogumiCandidate,
+  solveKnuthPlassLineBreaks,
+  shouldAcceptParagraphBalance,
+  computeRepresentativeExpansion,
+  computeLastLineTarget,
+  isReactManagedElement,
+  unwrapLastLineSpans,
+  unwrapParagraphBalance,
   fitProseParagraphs,
   observeProseHakogumi,
 };

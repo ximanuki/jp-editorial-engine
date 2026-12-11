@@ -366,3 +366,79 @@ test("editorial-web.css and editorial-hakogumi.css keep all 9 medium presets, to
     assert.ok(css.includes('[data-ed-end="1"]'), `${rel}: missing deep-nest [data-ed-end="1"] trailing margin reset`);
   }
 });
+
+test("hakogumi-fit exports stay in exact parity across editorial.mjs, optical-kerning.mjs, and core/hakogumi-fit.mjs", async () => {
+  const hakogumi = await import("../web/core/hakogumi-fit.mjs");
+  const required = [
+    "fitProseParagraphs",
+    "observeProseHakogumi",
+    "computePitchDispersion",
+    "solveKnuthPlassLineBreaks",
+    "unwrapParagraphBalance",
+    "scoreHakogumiCandidate",
+    "shouldAcceptParagraphBalance",
+    "computeRepresentativeExpansion",
+    "computeLastLineTarget",
+    "isReactManagedElement",
+    "unwrapLastLineSpans",
+  ];
+  for (const name of required) {
+    assert.equal(typeof hakogumi[name], "function", `core/hakogumi-fit.mjs missing ${name}`);
+    assert.equal(optical[name], hakogumi[name], `optical-kerning.mjs.${name} parity mismatch`);
+    assert.equal(editorial[name], hakogumi[name], `editorial.mjs.${name} parity mismatch`);
+  }
+});
+
+test("client.mjs exports hydrators and forwards hakogumiOptions into fitProseParagraphs and observeProseHakogumi", async () => {
+  const fs = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+  const clientPath = new URL("../web/client.mjs", import.meta.url);
+  const clientDtsPath = new URL("../web/client.d.ts", import.meta.url);
+  const clientSrc = fs.readFileSync(clientPath, "utf8");
+  const clientDts = fs.readFileSync(clientDtsPath, "utf8");
+
+  assert.match(clientSrc, /fitProseParagraphs\s*\(\s*targetRoot\s*,\s*hakogumiOpts\s*\)/);
+  assert.match(clientSrc, /observeProseHakogumi\s*\(\s*targetRoot\s*,\s*hakogumiOpts\s*\)/);
+  assert.match(clientDts, /hakogumiOptions\?:\s*HakogumiFitOptions/);
+
+  // Verify runtime exports and option forwarding in an isolated Node process with mocked "react" + optical hook
+  // so this test runs identically on zero-dependency CI runners without node_modules/react.
+  const reactStub =
+    'export function useEffect(fn){ const cleanup = fn(); if (typeof cleanup === "function") globalThis.__edCleanup = cleanup; }';
+  const opticalStub =
+    'export async function hydrateOpticalElements(){ return 0; } export function fitProseParagraphs(r, o){ globalThis.__edFitCalls = (globalThis.__edFitCalls || []); globalThis.__edFitCalls.push(o); return 0; } export function observeProseHakogumi(r, o){ globalThis.__edObsCalls = (globalThis.__edObsCalls || []); globalThis.__edObsCalls.push(o); return () => {}; }';
+  const hookCode = `export async function resolve(s, c, n) {
+    if (s === "react") return { shortCircuit: true, url: "data:text/javascript;base64,${Buffer.from(reactStub).toString("base64")}" };
+    if (s === "./optical-kerning.mjs" && c.parentURL && c.parentURL.endsWith("/client.mjs")) return { shortCircuit: true, url: "data:text/javascript;base64,${Buffer.from(opticalStub).toString("base64")}" };
+    return n(s, c);
+  }`;
+  const hookUrl = `data:text/javascript;base64,${Buffer.from(hookCode).toString("base64")}`;
+  const probeScript = `
+    import { register } from "node:module";
+    register(${JSON.stringify(hookUrl)});
+    const mod = await import(${JSON.stringify(clientPath.href)});
+    if (typeof mod.useEditorialClient !== "function") throw new Error("missing useEditorialClient");
+    if (typeof mod.EditorialClientHydrator !== "function") throw new Error("missing EditorialClientHydrator");
+    if (mod.EditorialClientHydrator !== mod.EditorialOpticalHydrator) throw new Error("hydrator alias mismatch");
+    const opts = { balanceParagraph: "force", minLastCore: 6 };
+    const res = mod.EditorialClientHydrator({
+      root: { nodeType: 1 },
+      fitProse: true,
+      observeMutations: false,
+      hakogumiOptions: opts,
+    });
+    if (res !== null) throw new Error("EditorialClientHydrator must return null");
+    await new Promise((r) => setTimeout(r, 20));
+    const obs = globalThis.__edObsCalls || [];
+    if (obs.length !== 1 || obs[0]?.balanceParagraph !== "force" || obs[0]?.minLastCore !== 6) {
+      throw new Error("observeProseHakogumi did not receive hakogumiOptions: " + JSON.stringify(obs));
+    }
+    if (typeof globalThis.__edCleanup === "function") globalThis.__edCleanup();
+    console.log("CLIENT_OK");
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", probeScript], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.ok(out.includes("CLIENT_OK"), out);
+});

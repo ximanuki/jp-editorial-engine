@@ -1,6 +1,6 @@
 "use client";
 /**
- * client.mjs — Next.js App Router / React Client Hydrator (v3.1)
+ * client.mjs — Next.js App Router / React Client Hydrator (v3.0)
  *
  * Mount `<EditorialClientHydrator />` (alias: `<EditorialOpticalHydrator />`) once in `app/layout.tsx`
  * while keeping `<EditorialHeading>` and `<EditorialText>` as 0-JS Server Components:
@@ -37,8 +37,11 @@ export function useEditorialClient({
   fontSizePx,
   fitProse = true,
   observeMutations = true,
+  hakogumiOptions,
 } = {}) {
+  const hakogumiKey = hakogumiOptions ? JSON.stringify(hakogumiOptions) : "";
   useEffect(() => {
+    const hakogumiOpts = hakogumiOptions ?? undefined;
     let cancelled = false;
     let unobserveResize = null;
     let mutationObserver = null;
@@ -60,7 +63,7 @@ export function useEditorialClient({
         try {
           await hydrateOpticalElements(targetRoot);
           if (!cancelled && fitProse) {
-            fitProseParagraphs(targetRoot);
+            fitProseParagraphs(targetRoot, hakogumiOpts);
           }
         } finally {
           running = false;
@@ -89,7 +92,7 @@ export function useEditorialClient({
       await hydrateOpticalElements(targetRoot);
       if (cancelled) return;
       if (fitProse) {
-        unobserveResize = observeProseHakogumi(targetRoot);
+        unobserveResize = observeProseHakogumi(targetRoot, hakogumiOpts);
       }
       if (observeMutations && typeof MutationObserver === "function") {
         const obsTarget = targetRoot === document ? document.body || document.documentElement : targetRoot;
@@ -119,7 +122,7 @@ export function useEditorialClient({
       if (mutationObserver) mutationObserver.disconnect();
       if (unobserveResize) unobserveResize();
     };
-  }, [root, jpFont, latinFont, fontWeight, fontSizePx, fitProse, observeMutations]);
+  }, [root, jpFont, latinFont, fontWeight, fontSizePx, fitProse, observeMutations, hakogumiKey]);
 }
 
 export function EditorialOpticalHydrator(props = {}) {

@@ -840,7 +840,7 @@ test(
     const prekernHtml = path.join(cdp.tmpDir, "prekern-idemp.html");
     try {
       const pBalance = formatEditorialHtml(
-        "Next.js 15 や Astro の静的ビルドでは、<mark>OpenType GPOS</mark> のカーニング情報を壊さずに、ビルド時に <code>prekern_html.mjs</code> を自動実行して見出しの字詰めを焼き込みます。本文には箱組みの均等割り付けを適用し、行ごとの字間ばらつきを抑えながら美しい版面を保ちます。"
+        "Next.js 15 や Astro の静的ビルドでは、<mark>OpenType GPOS</mark> のカーニング情報を壊さずに、ビルド時に <code>prekern_html.mjs</code> を自動実行して見出しの字詰めを焼き込みます。本文には <code>hakogumi-fit.mjs</code> で箱組みの均等割り付けを適用し、行ごとの字間ばらつきを抑えながら美しい版面を保ちます。"
       );
       const pShort2Lines = formatEditorialHtml("短い二行だけの段落です。二行しかないので段落均等化はスキップされます。");
       const pUniform = formatEditorialHtml(
@@ -853,15 +853,18 @@ test(
         ${css}
         body { font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.85; padding: 20px; }
         .col { width: 520px; }
+        .col-short { width: 520px; }
         .col-uniform { width: 320px; }
         .col-mobile { width: 358px; font-size: 15px; }
         .col-mobile p { font-size: 15px; line-height: 1.8; font-feature-settings: "palt" 1, "kern" 1; --ed-prose-tracking: 0.006em; }
         code { font-family: Menlo, monospace; font-size: 0.88em; padding: 1px 4px; }
       </style></head><body>
-        <div class="col ed-container">
+        <div id="col-balance" class="col ed-container">
           <p id="p-normal" class="ed-prose">${pBalance}</p>
           <p id="p-react" class="ed-prose">${pBalance}</p>
           <p id="p-react-optin" class="ed-prose" data-ed-static-dom="1">${pBalance}</p>
+        </div>
+        <div class="col-short ed-container">
           <p id="p-short" class="ed-prose">${pShort2Lines}</p>
         </div>
         <div class="col-uniform ed-container">
@@ -892,12 +895,44 @@ test(
         {
           expression: `(async () => {
             const hak = await import(${JSON.stringify(hakUrl)});
+            const colBalance = document.getElementById("col-balance");
             const pNormal = document.getElementById("p-normal");
             const pReact = document.getElementById("p-react");
             const pReactOptIn = document.getElementById("p-react-optin");
             const pShort = document.getElementById("p-short");
             const pUniform = document.getElementById("p-uniform");
             const pLongCode = document.getElementById("p-long-code");
+
+            // Select a real editorial column width where the active OS font metrics exhibit
+            // uneven breaks that exercise both Stage 1 (--ed-fit-offset) and Stage 2 (Knuth-Plass).
+            // Tries 520px first (immediate hit on macOS Hiragino Sans) before probing fallback widths
+            // for headless Linux system fonts (DejaVu / Noto Sans CJK / Liberation).
+            const pProbe = pNormal.cloneNode(true);
+            pProbe.id = "p-probe";
+            colBalance.appendChild(pProbe);
+            const candidateWidths = [520, 500, 480, 460, 440, 420, 400, 380, 360, 540, 560];
+            for (let w = 320; w <= 580; w += 5) {
+              if (!candidateWidths.includes(w)) candidateWidths.push(w);
+            }
+            let selectedWidth = 520;
+            for (const w of candidateWidths) {
+              colBalance.style.width = w + "px";
+              pProbe.style.removeProperty("--ed-fit-offset");
+              hak.unwrapLastLineSpans(pProbe);
+              hak.unwrapParagraphBalance(pProbe);
+              hak.fitProseParagraphs(colBalance, { selector: "#p-probe", balanceParagraph: false, matchLastLine: false, force: true });
+              const s1Off = pProbe.style.getPropertyValue("--ed-fit-offset");
+              if (!s1Off) continue;
+              hak.fitProseParagraphs(colBalance, { selector: "#p-probe", force: true });
+              const probeJoins = pProbe.querySelectorAll("[data-ed-kp-join]").length;
+              const probeWbrs = pProbe.querySelectorAll("[data-ed-kp-wbr]").length;
+              if (probeJoins > 0 && probeWbrs > 0) {
+                selectedWidth = w;
+                break;
+              }
+            }
+            pProbe.remove();
+            colBalance.style.width = selectedWidth + "px";
 
             // Mark React-owned elements
             pReact.__reactFiber$test = {};

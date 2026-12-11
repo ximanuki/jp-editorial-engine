@@ -471,6 +471,8 @@ export interface KnuthPlassSolution {
   trueObj: number;
 }
 
+export type KnuthPlassBreakResult = KnuthPlassSolution;
+
 export interface HakogumiFitOptions {
   /** Override target CSS selector (default includes `.ed-prose`, `.ed-prose-justify`, `.ed-container p/li/td/dd/blockquote`). */
   selector?: string;
