@@ -851,7 +851,7 @@ test(
       );
       const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><style>
         ${css}
-        body { font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.85; padding: 20px; }
+        body { font-family: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "IPAGothic", sans-serif; font-size: 16px; line-height: 1.85; padding: 20px; }
         .col { width: 520px; }
         .col-short { width: 520px; }
         .col-uniform { width: 320px; }
@@ -1019,6 +1019,7 @@ test(
             const reactRestoredExact = pReact.innerHTML === origReactHtml;
 
             return {
+              selectedWidth,
               normalJoins,
               normalWbrs,
               copyPasteExact: normalTextAfter === origNormalText,
