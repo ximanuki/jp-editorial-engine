@@ -812,8 +812,9 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
 }
 
 /**
- * Tier 1 (Display / Headline): Full 1-grapheme 3-char optical kerning HTML with WAI-ARIA 1.2
- * `.ed-sr-only` + `aria-hidden="true"` accessibility/copy-paste protection, Wao isolation, and `tcy`.
+ * Tier 1 (Display / Headline): Full 1-grapheme 3-char optical kerning HTML with Wao isolation and `tcy`.
+ * The kerned spans carry the text once (`a11yLayer: "single"`, default); `a11yLayer: "sr-only"` restores the
+ * former visually-hidden copy + `aria-hidden` visual layer.
  */
 export function formatOpticalHeadingHtml(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
@@ -908,6 +909,10 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
   if (!includeSrOnly) {
     return pieces.join("");
   }
+  // "single" (default): the kerned spans ARE the text — copy, search, translation, reader view and
+  // `textContent` see each character exactly once. "sr-only": the former two-layer markup (a visually
+  // hidden copy for assistive technology + an `aria-hidden` visual layer), which duplicates the text.
+  const a11yLayer = options.a11yLayer === "sr-only" ? "sr-only" : "single";
   const tcyAttr = tcy === false ? ' data-ed-tcy="false"' : "";
   const presetAttr = presetDef ? ` data-ed-preset="${escapeHtml(presetDef.id)}"` : "";
   const strAttr = effStrength !== undefined && effStrength !== null ? ` data-ed-strength="${escapeHtml(String(effStrength))}"` : "";
@@ -918,7 +923,11 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
       ? ` style="--ed-tracking:${formatEmValue(resolveTrackingEm(tracking, 0))}"`
       : "";
   const hydAttr = preSolved ? ' data-ed-hydrated="prekern-map"' : "";
-  return `<span class="ed-optical"${presetAttr}${tcyAttr}${strAttr}${toneAttr}${hydAttr}${trackStyle}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
+  const attrs = `${presetAttr}${tcyAttr}${strAttr}${toneAttr}${hydAttr}${trackStyle}`;
+  if (a11yLayer === "single") {
+    return `<span class="ed-optical"${attrs}>${pieces.join("")}</span>`;
+  }
+  return `<span class="ed-optical"${attrs}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
 }
 
 /**

@@ -102,7 +102,9 @@ def apply_heading_budoux(html_str: str, parser=None) -> str:
     return re.sub(r"<h[1-4][^>]*>.*?</h[1-4]>", _tr, html_str, flags=re.DOTALL)
 
 
-def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = ()) -> str:
+def apply_optical_headings_html(
+    html_str: str, extra_protected: Iterable[str] = (), a11y_layer: str = "single"
+) -> str:
     """
     Prepare `<h1>`–`<h3>` headings with WAI-ARIA 1.2 `.ed-sr-only` + unbroken `.ed-latin` / `.ed-caps`
     Metrics spans + `[data-ed-u]` unit markers so `prekern_html.mjs` solves exact HT Letterspacer 2D
@@ -155,9 +157,13 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
             else:
                 pieces.append(f'<span data-ed-u>{_esc(u)}</span>')
 
-        sr = f'<span class="ed-sr-only">{_esc(text)}</span>'
-        vis = f'<span aria-hidden="true">{"".join(pieces)}</span>'
-        return f'<{tag}{attrs}><span class="ed-optical">{sr}{vis}</span></{tag}>'
+        if a11y_layer == "sr-only":
+            sr = f'<span class="ed-sr-only">{_esc(text)}</span>'
+            vis = f'<span aria-hidden="true">{"".join(pieces)}</span>'
+            return f'<{tag}{attrs}><span class="ed-optical">{sr}{vis}</span></{tag}>'
+        # Single layer (default): the kerned spans carry the text once, so the PDF text layer,
+        # copy-paste and search never see the heading twice.
+        return f'<{tag}{attrs}><span class="ed-optical">{"".join(pieces)}</span></{tag}>'
 
     return re.sub(r"<(h[1-3])(\s[^>]*)?>(.*?)</\1>", _transform_heading, html_str, flags=re.DOTALL | re.IGNORECASE)
 

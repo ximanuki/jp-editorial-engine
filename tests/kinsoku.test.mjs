@@ -85,3 +85,14 @@ test("text integrity: rehype output carries no U+2060 for in-token glue", () => 
   assert.ok(!flat.includes("\\u2060") && !flat.includes("\u2060"), flat);
   assert.ok(flat.includes("ed-nowrap"), flat);
 });
+
+test("text integrity: an optical heading carries its text exactly once by default", async () => {
+  const { formatOpticalHeadingHtml } = await import("../web/editorial.mjs");
+  const text = "和文組版の新しい基準とAI";
+  const html = formatOpticalHeadingHtml(text, { fontSizePx: 32 });
+  const visible = html.replace(/<[^>]+>/g, "");
+  assert.equal(visible, text, "textContent equals the source exactly once");
+  assert.ok(!html.includes("aria-hidden"), html);
+  const legacy = formatOpticalHeadingHtml(text, { fontSizePx: 32, a11yLayer: "sr-only" });
+  assert.equal(legacy.replace(/<[^>]+>/g, ""), text + text, "legacy two-layer markup is opt-in");
+});

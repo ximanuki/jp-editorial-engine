@@ -225,8 +225,17 @@ test("ruby readings (<rt>/<rp>) are untouched by HTML and Rehype formatters", ()
       },
     ],
   };
+  const legacyTree = structuredClone(tree);
   rehypeEditorial({})(tree);
-  const sr = findElements(tree, (el) => el.properties?.className?.includes("ed-sr-only"))[0];
+  // Single-layer heading: the text exists once (no hidden duplicate), ruby readings stay outside the base text
+  assert.equal(findElements(tree, (el) => el.properties?.className?.includes("ed-sr-only")).length, 0);
+  const withoutRt = (n) =>
+    n.type === "text" ? n.value || "" : n.tagName === "rt" || n.tagName === "rp" ? "" : (n.children || []).map(withoutRt).join("");
+  const optical = findElements(tree, (el) => el.properties?.className?.includes("ed-optical"))[0];
+  assert.equal(withoutRt(optical), "組版の設計");
+  // Legacy two-layer markup still available
+  rehypeEditorial({ a11yLayer: "sr-only" })(legacyTree);
+  const sr = findElements(legacyTree, (el) => el.properties?.className?.includes("ed-sr-only"))[0];
   assert.equal(collectText(sr), "組版の設計");
   const rt = findElements(tree, (el) => el.tagName === "rt")[0];
   assert.equal(rt.children.length, 1);

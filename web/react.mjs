@@ -203,6 +203,9 @@ export function renderOpticalHeadingNodes(rawText, options = {}) {
   if (options.tcy === false) optProps["data-ed-tcy"] = "false";
   if (options.strength !== undefined && options.strength !== null) optProps["data-ed-strength"] = String(options.strength);
   if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
+  if (options.a11yLayer !== "sr-only") {
+    return createElement("span", optProps, inner);
+  }
   return createElement(
     "span",
     optProps,
@@ -403,8 +406,9 @@ export function EditorialLead({
 }
 
 /**
- * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 2D optical kerning
- * with unified `.ed-sr-only` WAI-ARIA 1.2 accessibility & copy-paste protection across nested JSX).
+ * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 2D optical kerning across nested JSX).
+ * The kerned spans carry the text once (`a11yLayer="single"`, default); `a11yLayer="sr-only"` restores the former
+ * visually-hidden copy + `aria-hidden` visual layer, which duplicates the text for search, translation and copy.
  */
 export function EditorialHeading({
   as = "h2",
@@ -422,6 +426,7 @@ export function EditorialHeading({
   darkMode = false,
   fontSizePx = 32,
   fontWeight = 600,
+  a11yLayer = "single",
   className = "",
   style,
   children,
@@ -473,12 +478,14 @@ export function EditorialHeading({
     as,
     hostProps,
     plainText
-      ? createElement(
-          "span",
-          optProps,
-          createElement("span", { className: "ed-sr-only" }, plainText),
-          createElement("span", { "aria-hidden": "true" }, visualNodes)
-        )
+      ? a11yLayer === "sr-only"
+        ? createElement(
+            "span",
+            optProps,
+            createElement("span", { className: "ed-sr-only" }, plainText),
+            createElement("span", { "aria-hidden": "true" }, visualNodes)
+          )
+        : createElement("span", optProps, visualNodes)
       : visualNodes
   );
 }

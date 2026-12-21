@@ -126,7 +126,43 @@ export interface EditorialOptions extends OpticalKerningOptions {
   waoIsolate?: boolean;
   /** Wrap 1–2 digit numbers / 2-letter acronyms in `.ed-tcy` under `direction: "vertical"` (default: `true`). */
   tcy?: boolean;
+  /**
+   * How a token is kept whole where the browser would still break it (after `」`, `％`, `〜`, `-`, `・`):
+   * `"span"` (default) wraps it in `<span class="ed-nowrap" data-ed-glue>`, leaving the text untouched;
+   * `"wj"` injects U+2060 WORD JOINER characters (former behaviour; they end up in copied/searched text).
+   */
+  joiner?: "span" | "wj";
+  /**
+   * Heading markup: `"single"` (default) — the kerned spans carry the text once; `"sr-only"` — former
+   * visually-hidden copy + `aria-hidden` visual layer (duplicates the text for search, translation and copy).
+   */
+  a11yLayer?: "single" | "sr-only";
+  /** Punctuation-spacing fallback for browsers without `text-spacing-trim` (default: `true`). */
+  punctTrim?: boolean;
 }
+
+export type KinsokuRule =
+  | "inseparable"
+  | "line-start"
+  | "line-end"
+  | "number"
+  | "prefix-unit"
+  | "postfix-unit"
+  | "number-counter"
+  | "kanji-number"
+  | "number-range";
+
+/** JLREQ line-breaking check between the text that would end a line and the text that would start the next. */
+export declare function checkBreak(before: string, after: string): { allowed: boolean; rule?: KinsokuRule };
+export declare function isBreakAllowed(before: string, after: string): boolean;
+/** Merge adjacent tokens whose boundary JLREQ forbids as a line break (idempotent). */
+export declare function mergeKinsokuTokens(tokens: string[]): string[];
+/** JLREQ violations in already-broken lines (visible text of consecutive lines). */
+export declare function findKinsokuViolations(lines: string[]): Array<{ line: number; rule: KinsokuRule; context: string }>;
+/** Offsets inside a token after which the browser would still break although the engine keeps the token whole. */
+export declare function findNativeBreaksToSuppress(token: string): number[];
+export declare const LINE_START_PROHIBITED: ReadonlySet<string>;
+export declare const LINE_END_PROHIBITED: ReadonlySet<string>;
 
 export declare const WORD_JOINER: string;
 

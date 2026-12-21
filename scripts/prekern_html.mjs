@@ -258,8 +258,7 @@ async function main() {
             const map = {};
             if (${JSON.stringify(Boolean(opts.emitMap))}) {
               for (const optEl of document.querySelectorAll(".ed-optical")) {
-                const vis = optEl.querySelector('[aria-hidden="true"]');
-                if (!vis) continue;
+                const vis = optEl.querySelector(':scope > [aria-hidden="true"]') || optEl;
                 const units = Array.from(vis.querySelectorAll("[data-ed-u]"));
                 if (units.length < 2) continue;
                 const key = units.map((u) => u.textContent || "").join("");

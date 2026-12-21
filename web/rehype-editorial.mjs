@@ -515,20 +515,23 @@ export default function rehypeEditorial(options = {}) {
               type: "element",
               tagName: "span",
               properties: optProps,
-              children: [
-                {
-                  type: "element",
-                  tagName: "span",
-                  properties: { className: ["ed-sr-only"] },
-                  children: [{ type: "text", value: plain }],
-                },
-                {
-                  type: "element",
-                  tagName: "span",
-                  properties: { "aria-hidden": "true" },
-                  children: visualChildren,
-                },
-              ],
+              children:
+                options.a11yLayer === "sr-only"
+                  ? [
+                      {
+                        type: "element",
+                        tagName: "span",
+                        properties: { className: ["ed-sr-only"] },
+                        children: [{ type: "text", value: plain }],
+                      },
+                      {
+                        type: "element",
+                        tagName: "span",
+                        properties: { "aria-hidden": "true" },
+                        children: visualChildren,
+                      },
+                    ]
+                  : visualChildren,
             },
           ];
           return;

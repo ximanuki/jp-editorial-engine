@@ -1154,8 +1154,8 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const cs = getComputedStyle(host);
     const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
 
-    const visualRoot = optEl.querySelector('[aria-hidden="true"]');
-    if (!visualRoot) continue;
+    // Two-layer markup keeps the kerned spans under `[aria-hidden]`; single-layer markup puts them directly in `.ed-optical`.
+    const visualRoot = optEl.querySelector(':scope > [aria-hidden="true"]') || optEl;
 
     const latProbe = visualRoot.querySelector(".ed-latin") || visualRoot.querySelector(".ed-caps-phrase, .ed-caps");
     const capsProbe = visualRoot.querySelector(".ed-caps");
