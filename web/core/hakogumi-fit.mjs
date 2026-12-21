@@ -20,6 +20,9 @@ const _DEFAULT_SELECTOR =
 const _LAST_LINE_SKIP_ANCESTOR_SEL =
   "code, pre, svg, rt, rp, .ed-sr-only, .sr-only, .ed-latin, .ed-latin-pure, .ed-caps, .ed-caps-phrase, .ed-caps-optical, .ed-tcy";
 
+/** Default cap for the per-paragraph Stage 1 tracking offset (`--ed-fit-offset`), in em. */
+export const FIT_OFFSET_MAX_EM = 0.016;
+
 const _KP_OPAQUE_SEL = "code, .ed-tcy, .ed-nowrap, .nowrap, ruby";
 const _KP_PROTECTED_INLINE_SEL =
   "code, .ed-latin, .ed-latin-pure, .ed-caps, .ed-caps-phrase, .ed-caps-optical, .ed-tcy, .ed-nowrap, .nowrap, ruby";
@@ -1813,7 +1816,8 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
 /**
  * W3C JLReq-compliant responsive Hakogumi micro-fitter (both horizontal-tb AND vertical-rl!):
  * - Stage 1 (zero DOM mutation, safe everywhere incl. React): pitch-dispersion-aware `--ed-fit-offset`
- *   micro-fitting capped at `-0.038em .. +0.042em` while `.ed-latin` and `.ed-tcy` remain locked at `0em`.
+ *   micro-fitting capped at `±FIT_OFFSET_MAX_EM` (0.016em; `opts.fitOffsetMaxEm` to change) while `.ed-latin`
+ *   and `.ed-tcy` remain locked at `0em`.
  * - Stage 2 (reversible DOM glue, auto-skipped on React-managed elements): Knuth-Plass paragraph line-break
  *   balancing preserving exact line count `N` with zero `<br>` and 100% native `text-align: justify`.
  * - Last-line average-pitch matching: harmonizes the final line with the newly balanced preceding lines.
@@ -1830,7 +1834,14 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
   const forceRefit = Boolean(opts.force);
 
   const range = document.createRange();
-  const candidates = [-0.008, -0.016, -0.024, -0.032, -0.038, 0.012, 0.022, 0.032, 0.042];
+  // Every paragraph used to pick its own tracking from -0.038em..+0.042em, so neighbouring paragraphs could
+  // differ by 0.08em and the page showed patches of tight and loose texture. The default cap keeps the
+  // per-paragraph change below what the eye reads as a different texture; Stage 2 (line-break balancing)
+  // does the rest without touching tracking. `fitOffsetMaxEm: 0.042` restores the former range.
+  const fitCap = Number.isFinite(opts.fitOffsetMaxEm) ? Math.max(0, opts.fitOffsetMaxEm) : FIT_OFFSET_MAX_EM;
+  const candidates = [-0.004, -0.008, -0.012, -0.016, -0.024, -0.032, -0.038, 0.004, 0.008, 0.012, 0.016, 0.022, 0.032, 0.042].filter(
+    (d) => Math.abs(d) <= fitCap + 1e-9
+  );
   let adjusted = 0;
 
   for (const el of blocks) {

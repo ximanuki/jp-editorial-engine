@@ -5,7 +5,7 @@
    - Orthogonal tracking (`--ed-tracking`) + 9 agent-ready medium presets (`[data-ed-preset]`)
    - Native Latin Metrics + GPOS `kern` / `liga` / `font-optical-sizing: auto`
    - ALL CAPS tracking (`--ed-caps-tracking`) + GPOS `kern` preservation
-   - Smartphone-and-up Hakogumi (`>= 300px` justify + `palt` + `--ed-fit-offset`)
+   - Smartphone-and-up Hakogumi (`>= 300px` justify + `--ed-fit-offset`; `palt` body text is opt-in)
    - Dark-mode irradiation compensation, 6 mood tones, vertical-rl + `.ed-tcy`, `.ed-hanging`
    ========================================================================== */
 
@@ -74,8 +74,8 @@
   --ed-heading-line-height: 1.28;
   --ed-lead-line-height: 1.6;
   --ed-prose-line-height: 1.65;
-  --ed-measure-min: 28ch;
-  --ed-measure-max: 42ch;
+  --ed-measure-min: 28ic;
+  --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
 }
 [data-ed-preset="lp"] {
@@ -85,8 +85,8 @@
   --ed-heading-line-height: 1.16;
   --ed-lead-line-height: 1.7;
   --ed-prose-line-height: 1.78;
-  --ed-measure-min: 30ch;
-  --ed-measure-max: 40ch;
+  --ed-measure-min: 30ic;
+  --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.4;
 }
 [data-ed-preset="editorial"] {
@@ -96,8 +96,8 @@
   --ed-heading-line-height: 1.3;
   --ed-lead-line-height: 1.78;
   --ed-prose-line-height: 1.85;
-  --ed-measure-min: 32ch;
-  --ed-measure-max: 42ch;
+  --ed-measure-min: 32ic;
+  --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
 }
 [data-ed-preset="book"] {
@@ -107,8 +107,8 @@
   --ed-heading-line-height: 1.42;
   --ed-lead-line-height: 1.88;
   --ed-prose-line-height: 1.95;
-  --ed-measure-min: 32ch;
-  --ed-measure-max: 40ch;
+  --ed-measure-min: 32ic;
+  --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
 }
 [data-ed-preset="magazine"] {
@@ -118,8 +118,8 @@
   --ed-heading-line-height: 1.24;
   --ed-lead-line-height: 1.78;
   --ed-prose-line-height: 1.82;
-  --ed-measure-min: 22ch;
-  --ed-measure-max: 34ch;
+  --ed-measure-min: 22ic;
+  --ed-measure-max: 34ic;
   --ed-caps-tracking-ratio: 0.45;
 }
 [data-ed-preset="luxury"] {
@@ -129,8 +129,8 @@
   --ed-heading-line-height: 1.45;
   --ed-lead-line-height: 1.95;
   --ed-prose-line-height: 2.05;
-  --ed-measure-min: 24ch;
-  --ed-measure-max: 36ch;
+  --ed-measure-min: 24ic;
+  --ed-measure-max: 36ic;
   --ed-caps-tracking-ratio: 0.55;
 }
 [data-ed-preset="poster"] {
@@ -140,8 +140,8 @@
   --ed-heading-line-height: 1.18;
   --ed-lead-line-height: 1.72;
   --ed-prose-line-height: 1.75;
-  --ed-measure-min: 20ch;
-  --ed-measure-max: 32ch;
+  --ed-measure-min: 20ic;
+  --ed-measure-max: 32ic;
   --ed-caps-tracking-ratio: 0.6;
 }
 [data-ed-preset="docs"] {
@@ -151,8 +151,8 @@
   --ed-heading-line-height: 1.34;
   --ed-lead-line-height: 1.7;
   --ed-prose-line-height: 1.76;
-  --ed-measure-min: 38ch;
-  --ed-measure-max: 48ch;
+  --ed-measure-min: 36ic;
+  --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
 }
 [data-ed-preset="slide"] {
@@ -162,8 +162,8 @@
   --ed-heading-line-height: 1.22;
   --ed-lead-line-height: 1.55;
   --ed-prose-line-height: 1.6;
-  --ed-measure-min: 18ch;
-  --ed-measure-max: 30ch;
+  --ed-measure-min: 18ic;
+  --ed-measure-max: 30ic;
   --ed-caps-tracking-ratio: 0.45;
 }
 
@@ -210,8 +210,17 @@
   font-optical-sizing: auto;
   text-spacing-trim: trim-start;
   text-autospace: normal;
-  letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
+  /* Body text keeps one glyph texture at every width and in both colour schemes: no viewport-dependent `palt`,
+     and the dark-mode irradiation offset is opt-in (`--ed-prose-irradiation-offset`), because changing tracking
+     when the theme or the viewport changes reflows every line of every paragraph. */
+  letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-prose-irradiation-offset, 0em) + var(--ed-fit-offset, 0em));
   text-align: left;
+}
+
+/* Opt-in proportional body text (`palt`) at every width: `data-ed-palt` on a container, or `.ed-palt`. */
+:where([data-ed-palt], .ed-palt) :is(.ed-prose, p, li, dd, blockquote),
+:where(.ed-prose[data-ed-palt], .ed-prose.ed-palt) {
+  font-feature-settings: "palt" 1, "kern" 1;
 }
 
 @media (min-width: 300px) {
@@ -223,17 +232,6 @@
     text-align: justify;
     text-justify: inter-ideograph;
     text-wrap: wrap;
-  }
-}
-
-@media (min-width: 300px) and (max-width: 639px) {
-  .ed-prose,
-  .ed-container p,
-  .ed-container li,
-  .ed-container dd,
-  .ed-container blockquote {
-    font-feature-settings: "palt" 1, "kern" 1;
-    letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.006em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   }
 }
 
@@ -491,11 +489,66 @@ u .ed-latin,
   text-wrap: wrap !important;
 }
 
+/* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em`
+   gets sesame dots instead and `strong` keeps its weight: the two stay distinguishable.
+   - `--ed-em-mark` picks the mark (`filled sesame` default, `filled dot`, `open sesame`, `none`).
+   - `[data-ed-em="bold"]` on any ancestor switches `em` to bold, `[data-ed-em="none"]` to plain text.
+   - `text-box` trims the emphasised box to its cap height so WebKit, which otherwise adds the mark's height
+     to that one line, keeps the paragraph's line pitch (Chromium already sets the mark in the leading). */
 .ed-prose em,
 .ed-lead em,
 .ed-heading em,
 .ed-container em {
   font-style: normal;
+  -webkit-text-emphasis: var(--ed-em-mark, filled sesame);
+  text-emphasis: var(--ed-em-mark, filled sesame);
+  -webkit-text-emphasis-position: over right;
+  text-emphasis-position: over right;
+  text-box: trim-both cap alphabetic;
+}
+/* Dots over Latin words read as noise: Latin inside `em` is set in the font's real italic instead. */
+.ed-prose em :is(.ed-latin, .ed-caps, .ed-caps-phrase),
+.ed-lead em :is(.ed-latin, .ed-caps, .ed-caps-phrase),
+.ed-container em :is(.ed-latin, .ed-caps, .ed-caps-phrase) {
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+  font-style: italic;
+}
+[data-ed-em="bold"] em,
+em[data-ed-em="bold"] {
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+  font-weight: 700;
+}
+[data-ed-em="none"] em,
+em[data-ed-em="none"] {
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+}
+
+/* 8. Ruby (JLREQ §3.3). Mono/group ruby set over (right in vertical), half size, untracked.
+   `line-height: 0` + `text-box` keep the annotation inside the leading so the line pitch stays even:
+   without them WebKit grows every line that carries ruby by ~0.3em (measured, WebKitGTK 2.52).
+   Needs a line-height of about 1.6 or more; jukugo-ruby (熟語ルビ) overhang has no browser support yet. */
+.ed-prose ruby,
+.ed-lead ruby,
+.ed-heading ruby,
+.ed-container ruby {
+  ruby-position: over;
+  ruby-align: space-around;
+}
+.ed-prose rt,
+.ed-lead rt,
+.ed-heading rt,
+.ed-container rt {
+  font-size: 0.5em;
+  line-height: 0;
+  letter-spacing: 0;
+  font-weight: inherit;
+  font-feature-settings: "ruby" 1;
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+  text-box: trim-both cap alphabetic;
 }
 
 /* Optional hanging punctuation for flush right/bottom optical edges (JLReq §3.8.2) */
@@ -503,9 +556,18 @@ u .ed-latin,
   hanging-punctuation: allow-end;
 }
 
-/* Optional comfortable line measure driven by the active `[data-ed-preset]` (defaults to 42ch) */
+/* Optional comfortable line measure driven by the active `[data-ed-preset]`, in full-width characters (`ic`).
+   `ch` is the width of the Latin `0` (about half an ideograph), so the former `42ch` set only ~21–23 字.
+   Default 40ic = the JLREQ guideline maximum for horizontal body text. */
 .ed-measure {
-  max-inline-size: var(--ed-measure-max, 42ch);
+  max-inline-size: var(--ed-measure-max, 40ic);
+}
+
+/* Optional paragraph indent (段落頭の字下げ, one full-width character, every paragraph including the one after
+   a heading, as in Japanese books). Opt in on a container or a paragraph: `data-ed-indent` / `.ed-indent`. */
+:where([data-ed-indent], .ed-indent) :where(p),
+:where(p[data-ed-indent], p.ed-indent) {
+  text-indent: 1ic;
 }
 
 .ed-nowrap,

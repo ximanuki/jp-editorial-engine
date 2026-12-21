@@ -39,10 +39,29 @@ body {
     overflow-wrap: break-word;
 }
 
-/* Prevent browser synthetic oblique shearing on Japanese glyphs */
+/* Prevent browser synthetic oblique shearing on Japanese glyphs: emphasis is set with sesame dots (圏点),
+   matching editorial-web.css. Set `--ed-em-mark: none` to get plain text back. */
 em {
     font-style: normal;
-    color: #52525B;
+    -webkit-text-emphasis: var(--ed-em-mark, filled sesame);
+    text-emphasis: var(--ed-em-mark, filled sesame);
+    -webkit-text-emphasis-position: over right;
+    text-emphasis-position: over right;
+    text-box: trim-both cap alphabetic;
+}
+
+ruby {
+    ruby-position: over;
+    ruby-align: space-around;
+}
+
+rt {
+    font-size: 0.5em;
+    line-height: 0;
+    letter-spacing: 0;
+    font-feature-settings: "ruby" 1;
+    text-emphasis: none;
+    text-box: trim-both cap alphabetic;
 }
 
 strong {

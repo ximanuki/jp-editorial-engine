@@ -39,7 +39,10 @@ export interface MediumPreset {
     trackingEm: number;
     lineHeight: number;
     justify: boolean;
+    /** @deprecated `ch` is half an ideograph wide; use `measureIc`. */
     measureCh: readonly [number, number];
+    /** Comfortable line length in full-width characters (CSS `ic`), [min, max]. */
+    measureIc: readonly [number, number];
   }>;
   readonly caps: Readonly<{
     trackingRatio: number;

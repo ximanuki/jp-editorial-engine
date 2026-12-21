@@ -312,7 +312,29 @@ test("resolveSpacingTone and medium presets support wide aki-gumi and agent rout
   const css = presetsMod.formatPresetCss("luxury", ":root");
   assert.ok(css.includes("--ed-heading-tracking: 0.14em;"));
   assert.ok(css.includes("--ed-prose-tracking: 0.045em;"));
-  assert.ok(css.includes("--ed-measure-max: 36ch;"));
+  // Line measure is counted in full-width characters (ic), never in Latin `ch` (half an ideograph)
+  assert.ok(css.includes("--ed-measure-max: 36ic;"));
+  assert.ok(!/measure-(?:min|max): \d+ch/.test(css));
+  for (const name of presetsMod.MEDIUM_PRESET_NAMES) {
+    const p = presetsMod.getMediumPreset(name);
+    assert.ok(p.prose.measureIc[1] <= 40, `${name}: JLREQ caps horizontal body text at 40 characters`);
+    assert.ok(p.prose.measureIc[0] <= p.prose.measureIc[1], name);
+  }
+});
+
+test("editorial-web.css sets the measure in ic and keeps every preset in sync with presets.mjs", async () => {
+  const fs = await import("node:fs");
+  const presetsMod = await import("../web/core/presets.mjs");
+  const css = fs.readFileSync(new URL("../assets/editorial-web.css", import.meta.url), "utf8");
+  assert.ok(!/--ed-measure-(?:min|max): \d+ch/.test(css), "no ch-based measure left in the stylesheet");
+  for (const name of presetsMod.MEDIUM_PRESET_NAMES) {
+    const p = presetsMod.getMediumPreset(name);
+    const block = css.match(new RegExp(`\\[data-ed-preset="${name}"\\] \\{[^}]*\\}`));
+    assert.ok(block, name);
+    assert.ok(block[0].includes(`--ed-measure-max: ${p.prose.measureIc[1]}ic;`), `${name} measure max`);
+    assert.ok(block[0].includes(`--ed-measure-min: ${p.prose.measureIc[0]}ic;`), `${name} measure min`);
+  }
+  assert.ok(css.includes("max-inline-size: var(--ed-measure-max, 40ic)"));
 });
 
 test("preset, orthogonal tracking, and numeric tone emit consistent attributes in HTML and Rehype", () => {
