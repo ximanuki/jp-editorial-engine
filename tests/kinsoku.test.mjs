@@ -62,7 +62,7 @@ test("kinsoku: audit finds violations in rendered lines independently of the seg
 });
 
 test("text integrity: no U+2060 in body output; tokens the browser could still split get a nowrap box", () => {
-  const html = formatEditorialHtml("詳細は「ここ」は68％でした。受付は10:30〜18:00です。");
+  const html = formatEditorialHtml("詳細は「ここ」は68％でした。受付は10:30〜18:00です。", { autospace: false, punctTrim: false });
   assert.ok(!html.includes("\u2060"), html);
   assert.ok(html.includes('<span class="ed-nowrap" data-ed-glue>「ここ」は</span>'), html);
   assert.ok(html.includes('<span class="ed-nowrap" data-ed-glue>68％でした。</span>'), html);
@@ -72,7 +72,7 @@ test("text integrity: no U+2060 in body output; tokens the browser could still s
   // Legacy behaviour stays available
   assert.ok(formatEditorialHtml("「ここ」は68％でした。", { joiner: "wj" }).includes("\u2060"));
   // Idempotent
-  assert.equal(formatEditorialHtml(html), html);
+  assert.equal(formatEditorialHtml(html, { autospace: false, punctTrim: false }), html);
   // Long tokens (URLs) are left breakable instead of overflowing a narrow column
   const url = formatEditorialHtml("詳しくはhttps://example.com/very-long-path-name/and-more-segments-here/を参照。");
   assert.ok(!/ed-nowrap">[^<]*https/.test(url), url);
@@ -95,4 +95,36 @@ test("text integrity: an optical heading carries its text exactly once by defaul
   assert.ok(!html.includes("aria-hidden"), html);
   const legacy = formatOpticalHeadingHtml(text, { fontSizePx: 32, a11yLayer: "sr-only" });
   assert.equal(legacy.replace(/<[^>]+>/g, ""), text + text, "legacy two-layer markup is opt-in");
+});
+
+test("punctuation-spacing fallback marks adjacent punctuation for browsers without text-spacing-trim", async () => {
+  const { findAdjacentPunctuationTrims } = await import("../web/core/kinsoku.mjs");
+  const idx = (s, o) => [...findAdjacentPunctuationTrims(Array.from(s), o)].sort((a, b) => a - b);
+  assert.deepEqual(idx("言った。「待って」"), [3], "。「 -> the full stop is set half-width");
+  assert.deepEqual(idx("「ここ」「そこ」"), [3], "」「 -> the closing bracket");
+  assert.deepEqual(idx("（「注」）"), [1, 3], "（「 -> second opening; 」） -> first closing");
+  assert.deepEqual(idx("「始まり」", { atBlockStart: true }), [0], "opening bracket at the start of a block");
+  assert.deepEqual(idx("普通の文。"), []);
+  const html = formatEditorialHtml("<p>「ここ」「そこ」と言った。（「注」）</p>");
+  assert.equal((html.match(/data-ed-pt/g) || []).length, 5, html);
+  assert.equal((html.match(/ed-pt-w/g) || []).length, 2, "pairs split by <wbr> are trimmed in every browser: " + html);
+  assert.equal(html.replace(/<[^>]+>/g, ""), "「ここ」「そこ」と言った。（「注」）", "text unchanged");
+  assert.equal(formatEditorialHtml(html), html, "idempotent");
+  assert.ok(!formatEditorialHtml("<p>「ここ」「そこ」</p>", { punctTrim: false }).includes("ed-pt"));
+});
+
+test("和欧間のアキ: marks only the sides of Latin words and figures that touch kana or kanji", () => {
+  const html = formatEditorialHtml("<p>価格は12,800円で、Claude Codeを使い、「AI」は2026年にAランク。</p>");
+  // `は<wbr>12,800`: the space goes after は (line-end side), so a line that breaks there starts flush
+  assert.ok(html.includes('<span class="ed-as-e" data-ed-as>は</span><wbr><span class="ed-num ed-as-e" data-ed-as>12,800</span>円'), html);
+  assert.ok(html.includes('<span class="ed-latin ed-as-e">Claude Code</span>'), "no start space after 、: " + html);
+  assert.ok(html.includes('「<span class="ed-caps">AI</span>」'), "no space next to brackets: " + html);
+  assert.ok(html.includes('<span class="ed-as-e" data-ed-as>に</span><wbr><span class="ed-num ed-as-e" data-ed-as>A</span>ランク'), "single capitals are covered too: " + html);
+  assert.ok(html.includes('<span class="ed-num ed-as-s ed-as-e" data-ed-as>7</span>') === false);
+  const noWbr = formatEditorialHtml("<p>第7章</p>");
+  assert.ok(noWbr.includes('第<span class="ed-num ed-as-s ed-as-e" data-ed-as>7</span>章'), "start side on the token when no <wbr> separates it: " + noWbr);
+  assert.equal(html.replace(/<[^>]+>/g, ""), "価格は12,800円で、Claude Codeを使い、「AI」は2026年にAランク。");
+  assert.equal(formatEditorialHtml(html), html, "idempotent");
+  assert.ok(!formatEditorialHtml("<p>縦の12月</p>", { direction: "vertical" }).includes("ed-as-"));
+  assert.ok(!formatEditorialHtml("<p>価格は12円</p>", { autospace: false }).includes("ed-as-"));
 });

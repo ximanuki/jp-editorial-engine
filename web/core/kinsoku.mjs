@@ -201,3 +201,39 @@ export function findKinsokuViolations(lines) {
   }
   return issues;
 }
+
+/** Punctuation that carries a half-em of built-in space after its ink (closing brackets, 、。，．). */
+const TRAILING_AKI = new Set(Array.from("’”）〕］｝〉》」』】⦆〙〗»〟、。，．"));
+/** Punctuation that carries a half-em of built-in space before its ink (opening brackets). */
+const LEADING_AKI = new Set(Array.from("‘“（〔［｛〈《「『【⦅〘〖«〝"));
+
+/**
+ * JLREQ adjacent-punctuation spacing (約物の連続): which characters of `chars` should be set half-width so two
+ * neighbouring punctuation marks leave a half-em, not a full em, between them. This is what CSS
+ * `text-spacing-trim` does natively (Chromium only); the engine uses it as a fallback elsewhere.
+ * Also halves an opening bracket that starts a block (`trim-start`).
+ *
+ * @param {string[]} chars visible characters of one block-level run, in order
+ * @param {{ atBlockStart?: boolean }} [opts]
+ * @returns {Set<number>} indices to set half-width
+ */
+export function findAdjacentPunctuationTrims(chars, opts = {}) {
+  return new Set(findAdjacentPunctuationPairs(chars, opts).map((p) => p.trim));
+}
+
+/**
+ * Same as `findAdjacentPunctuationTrims`, with the pair each trim belongs to:
+ * `{ trim, first, second }` (`first`/`second` are the indices of the two neighbours; -1 for a block start).
+ */
+export function findAdjacentPunctuationPairs(chars, { atBlockStart = false } = {}) {
+  const out = [];
+  if (atBlockStart && chars.length && LEADING_AKI.has(chars[0])) out.push({ trim: 0, first: -1, second: 0 });
+  for (let i = 0; i + 1 < chars.length; i++) {
+    const a = chars[i];
+    const b = chars[i + 1];
+    if (TRAILING_AKI.has(a) && (TRAILING_AKI.has(b) || LEADING_AKI.has(b))) out.push({ trim: i, first: i, second: i + 1 });
+    else if (LEADING_AKI.has(a) && LEADING_AKI.has(b)) out.push({ trim: i + 1, first: i, second: i + 1 });
+  }
+  return out;
+}
+

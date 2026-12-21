@@ -39,3 +39,12 @@ test("body text keeps one texture: no viewport-dependent palt, no dark-mode trac
   assert.match(prose, /--ed-prose-irradiation-offset, 0em/);
   assert.ok(WEB.includes(":where([data-ed-palt], .ed-palt)"), "palt body text is still available as an opt-in");
 });
+
+test("fallbacks are gated on the missing feature, so browsers with native support are unaffected", () => {
+  assert.match(WEB, /@supports not \(text-spacing-trim: trim-start\)\s*\{\s*\.ed-pt\s*\{\s*font-feature-settings:\s*"halt" 1/);
+  assert.match(WEB, /\.ed-vertical \.ed-pt\s*\{\s*font-feature-settings:\s*"vert" 1, "vhal" 1/);
+  // Autospace is set explicitly at the marked sides and the browser's own is turned off only where marks exist
+  assert.match(ruleBody(WEB, ".ed-as-s {"), /margin-inline-start:\s*0\.125em/);
+  assert.match(WEB, /:has\(\.ed-as-s, \.ed-as-e\)\s*\{\s*text-autospace:\s*no-autospace/);
+  assert.doesNotMatch(ruleBody(WEB, ".ed-pt {"), /margin/);
+});

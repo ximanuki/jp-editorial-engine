@@ -392,12 +392,44 @@ u .ed-latin,
   font-feature-settings: "kern" 1, "cpsp" 1;
 }
 
-@supports not (text-autospace: normal) {
-  .ed-latin,
-  .ed-caps {
-    margin-inline: 0.08em;
+/* Adjacent punctuation (約物の連続, JLREQ §3.1.4) where `text-spacing-trim` is missing (Safari, Firefox as of
+   2026-12): the engine marks each mark that should be half-width (`.ed-pt`) and the font's own half-width
+   punctuation feature sets it. Chromium keeps its native trim and ignores the marker. */
+/* A pair split by the engine's own `<wbr>` (`」<wbr>「`) is not trimmed by Chromium either, so it is set
+   half-width everywhere. */
+.ed-pt-w {
+  font-feature-settings: "halt" 1, "kern" 1;
+}
+.ed-vertical .ed-pt-w {
+  font-feature-settings: "vert" 1, "vhal" 1;
+}
+@supports not (text-spacing-trim: trim-start) {
+  .ed-pt {
+    font-feature-settings: "halt" 1, "kern" 1;
+  }
+  .ed-vertical .ed-pt {
+    font-feature-settings: "vert" 1, "vhal" 1;
   }
 }
+
+/* 和欧間のアキ (JLREQ §3.2.2). Browsers drop their own `text-autospace` at every `<wbr>` and WebKit also at inline
+   element boundaries (measured: Chromium 158, WebKit 2.52), which is where the engine puts its break opportunities.
+   So the engine marks the sides that touch kana or kanji (`.ed-as-s` / `.ed-as-e`) and the space is set here,
+   1/8 em like `text-autospace`; paragraphs that carry the marks switch the browser's own autospace off so the
+   two never add up. */
+.ed-as-s {
+  margin-inline-start: 0.125em;
+}
+.ed-as-e {
+  margin-inline-end: calc(0.125em + var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
+}
+.ed-caps.ed-as-e {
+  margin-inline-end: calc(0.125em + var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra, 0em)));
+}
+:is(.ed-prose, .ed-lead, .ed-container p, .ed-container li, .ed-container td, .ed-container dd, .ed-container blockquote):has(.ed-as-s, .ed-as-e) {
+  text-autospace: no-autospace;
+}
+
 
 /* 5. Vertical Writing (`vertical-rl`), Vertical Hakogumi (`天地揃え`) & Tatechuyoko (`縦中横`)
    Note: `text-autospace: no-autospace` works around Chromium's vertical `<span>Latin</span>かな<wbr>` X/Y offset bug;

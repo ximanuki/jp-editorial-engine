@@ -203,7 +203,7 @@ test("Point 3a: cross-tag <wbr> inserts at morphological boundaries outside inli
   // <code> and <pre> remain untouched; Latin stays a single unbroken .ed-latin span
   const withCode = formatEditorialHtml("参照する<code>japanese-readability.md</code>と<a href=\"#\">Next.js 15</a>で構築する。");
   assert.ok(withCode.includes("<code>japanese-readability.md</code>"), withCode);
-  assert.ok(withCode.includes('<span class="ed-latin">Next.js\u00a015</span>'), withCode);
+  assert.ok(/<span class="ed-latin[^"]*">Next\.js\u00a015<\/span>/.test(withCode), withCode);
 
   // rehypeEditorial parity: <wbr> before <mark>, none inside <mark>, no joiner before です。
   const tree = {
