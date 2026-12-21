@@ -91,6 +91,17 @@ import {
   splitGraphemes,
 } from "./optical-kerning.mjs";
 import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
+import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
+
+export {
+  checkBreak,
+  isBreakAllowed,
+  mergeKinsokuTokens,
+  findKinsokuViolations,
+  findNativeBreaksToSuppress,
+  LINE_START_PROHIBITED,
+  LINE_END_PROHIBITED,
+} from "./core/kinsoku.mjs";
 
 const _SEGMENTER =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
@@ -370,6 +381,24 @@ export function segmentJapaneseWords(rawText, options = {}) {
     m4.push(cur);
   }
 
+  // Pass 4.5 (JLREQ kinsoku / 分離禁止): a token boundary becomes a hard `<wbr>` opportunity that the browser
+  // honours even where `line-break: strict` would forbid a break, so merge every boundary JLREQ forbids:
+  // line-start-prohibited heads (`〜`, `℃`, `ー`, small kana…), line-end-prohibited tails (`「`, `¥`…),
+  // inseparable runs (`——`, `……`) and numbers with their separators, signs, units and counters.
+  const m45 = [];
+  for (const cur of m4) {
+    const prev = m45.length ? m45[m45.length - 1] : null;
+    if (prev && !/^\s+$/.test(prev.s) && !/^\s+$/.test(cur.s) && !isBreakAllowed(prev.s, cur.s)) {
+      prev.s += cur.s;
+      prev.wordLike = prev.wordLike || cur.wordLike;
+      prev.protected = prev.protected || cur.protected;
+      continue;
+    }
+    m45.push(cur);
+  }
+  m4.length = 0;
+  m4.push(...m45);
+
   // Pass 5 (Responsive Web Block-Tail Anti-Widow Lock):
   // Ensure only paragraph/block-ending tokens (final token or immediately before an explicit newline,
   // ending with 。！？) have at least `minTailChars` core characters so fluid viewports never leave
@@ -437,10 +466,64 @@ function normalizeForFlatSegment(text) {
   );
 }
 
+/** Tokens longer than this are left breakable (an over-long nowrap box would overflow narrow columns). */
+const GLUE_MAX_GRAPHEMES = 24;
+
+/**
+ * Wrap a rendered token in a `white-space: nowrap` box when the browser would still find a UAX #14 break
+ * opportunity inside it (after `」`, `％`, `〜`, `-`, `・` …). This replaces the U+2060 WORD JOINER the engine
+ * used to inject, so the text the reader copies, searches and translates stays exactly the source text.
+ */
+function glueNativeBreaks(plainPiece, html) {
+  if (!findNativeBreaksToSuppress(plainPiece).length) return html;
+  if (splitGraphemes(plainPiece).length > GLUE_MAX_GRAPHEMES) return html;
+  return `<span class="ed-nowrap" data-ed-glue>${html}</span>`;
+}
+
+const GLUE_OPEN_RE = /^<span\b[^>]*\bdata-ed-glue\b[^>]*>$/i;
+
+/** Remove the engine's own glue boxes so a second `formatEditorialHtml` pass re-derives them (idempotency). */
+function unwrapGlueSpans(html) {
+  if (!html.includes("data-ed-glue")) return html;
+  const parts = html.split(/(<[^>]+>)/);
+  const out = [];
+  const stack = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith("<")) {
+      if (/^<span\b/i.test(part) && !/\/>$/.test(part)) {
+        const isGlue = GLUE_OPEN_RE.test(part);
+        stack.push(isGlue);
+        if (isGlue) continue;
+      } else if (/^<\/span\s*>$/i.test(part)) {
+        const wasGlue = stack.pop();
+        if (wasGlue) continue;
+      }
+    }
+    out.push(part);
+  }
+  return out.join("");
+}
+
+/**
+ * Across an inline tag boundary (`」</strong>は`) the engine cannot wrap both sides in one box, so it still
+ * uses a WORD JOINER — but only where the browser would actually break: after closing punctuation, `％`,
+ * `〜`, `-`, `・`. Between two letters `word-break: keep-all` already forbids the break, so no joiner is needed.
+ */
+function needsCrossTagJoiner(prevText, nextText, joinerMode) {
+  if (joinerMode === "wj") return true;
+  if (typeof prevText !== "string") return false;
+  const prevChars = Array.from(String(prevText || "").replace(/\u2060/g, ""));
+  const nextChars = Array.from(String(nextText || ""));
+  if (!prevChars.length || !nextChars.length) return false;
+  return findNativeBreaksToSuppress(prevChars[prevChars.length - 1] + nextChars[0]).length > 0;
+}
+
 function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
   const useWao = options.waoIsolate !== false;
   const useTcy = options.tcy !== false;
   const dir = options.direction || "horizontal";
+  const joinerMode = options.joiner === "wj" ? "wj" : "span";
 
   // Build flat normalized text across inline phrasing tags (skipping existing `<wbr>` for idempotency)
   const items = [];
@@ -504,9 +587,15 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
         if (buf.length > 0 && !/^\s+$/.test(buf[buf.length - 1])) {
           buf.push("<wbr>");
         }
-        const protectedPiece = protectInternalBreaks(piece);
-        const safeSeg = escapeHtml(protectedPiece);
-        buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg);
+        if (joinerMode === "wj") {
+          const protectedPiece = protectInternalBreaks(piece);
+          const safeSeg = escapeHtml(protectedPiece);
+          buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg);
+        } else {
+          const safeSeg = escapeHtml(piece);
+          const html = useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg;
+          buf.push(glueNativeBreaks(piece, html));
+        }
       }
     }
     return buf.join("");
@@ -520,7 +609,12 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
 
     let rendered = renderTextSlices(item.norm, item.start);
 
-    if (!hasEmittedFirstText && precededByCloseTag && /^[はがをにでとのへやも、。）」』】]/.test(item.norm)) {
+    if (
+      !hasEmittedFirstText &&
+      precededByCloseTag &&
+      /^[はがをにでとのへやも]/.test(item.norm) &&
+      needsCrossTagJoiner(precededByCloseTag, item.norm, joinerMode)
+    ) {
       rendered = WORD_JOINER + rendered;
     }
     hasEmittedFirstText = true;
@@ -544,12 +638,16 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
           for (let t = insertAt; t < pendingTags.length; t++) out.push(pendingTags[t].raw);
           pendingTags = [];
         } else {
-          if (hasOpen && /[「『（【〔〈《(]$/.test(prevTextItem.norm) && out.length > 0) {
+          if (joinerMode === "wj" && hasOpen && /[「『（【〔〈《(]$/.test(prevTextItem.norm) && out.length > 0) {
             out[out.length - 1] += WORD_JOINER;
           }
           for (const t of pendingTags) out.push(t.raw);
           pendingTags = [];
-          if (hasClose && /^[はがをにでとのへやも、。）」』】]/.test(item.norm)) {
+          if (
+            hasClose &&
+            /^[はがをにでとのへやも、。）」』】]/.test(item.norm) &&
+            needsCrossTagJoiner(prevTextItem.norm, item.norm, joinerMode)
+          ) {
             rendered = WORD_JOINER + rendered;
           }
         }
@@ -560,6 +658,15 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
     } else if (pendingTags.length > 0) {
       for (const t of pendingTags) out.push(t.raw);
       pendingTags = [];
+    } else if (
+      // Two text items with nothing between them (an input `<wbr>` was dropped for idempotency):
+      // re-emit the opportunity when the boundary is still a valid break.
+      prevTextItem &&
+      validBreaks.has(item.start) &&
+      !/\s$/.test(prevTextItem.norm) &&
+      !/^\s/.test(item.norm)
+    ) {
+      out.push("<wbr>");
     }
 
     out.push(rendered);
@@ -578,7 +685,7 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
 export function formatEditorialHtml(htmlStr, options = {}) {
   if (!htmlStr) return "";
   const stashed = [];
-  const staged = htmlStr.replace(
+  const staged = unwrapGlueSpans(htmlStr).replace(
     /<(svg|pre|code|style|script|textarea|rt|rp)\b[^>]*>[\s\S]*?<\/\1>/gi,
     (match) => {
       stashed.push(match);
@@ -592,6 +699,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
   const out = [];
   let runParts = [];
   let runPrecededByCloseTag = false;
+  let lastTextSeen = "";
 
   const flushRun = () => {
     if (!runParts.length) return;
@@ -640,12 +748,14 @@ export function formatEditorialHtml(htmlStr, options = {}) {
     } else {
       if (skipDepth > 0) {
         out.push(part);
+        lastTextSeen = part;
         continue;
       }
       if (runParts.length === 0 && out.length > 0 && /^<\/[A-Za-z]/.test(out[out.length - 1])) {
-        runPrecededByCloseTag = true;
+        runPrecededByCloseTag = lastTextSeen ? unescapeHtmlEntities(lastTextSeen) : true;
       }
       runParts.push(part);
+      lastTextSeen = part;
     }
   }
   flushRun();
@@ -818,10 +928,14 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
 export function formatEditorialLeadHtml(text, options = {}) {
   if (!text) return "";
   const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
-  const words = toEditorialSegments(text, { protect, minTailChars });
+  const useWj = options.joiner === "wj";
+  const words = useWj ? toEditorialSegments(text, { protect, minTailChars }) : segmentJapaneseWords(text, { protect, minTailChars });
   const renderedWords = words.map((word) => {
     if (/^\s+$/.test(word)) return word;
     const cleanWord = word.replace(/\u2060/g, "");
+    return useWj ? renderLeadWord(word, cleanWord) : glueNativeBreaks(cleanWord, renderLeadWord(word, cleanWord));
+  });
+  function renderLeadWord(word, cleanWord) {
     const kerned = solveOpticalKerning(cleanWord, { ...options, tcy, fontSizePx: options.fontSizePx || 19 });
     const hasSignificantKanaDelta = kerned.some(
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
@@ -840,7 +954,7 @@ export function formatEditorialLeadHtml(text, options = {}) {
         return Math.abs(r.trackingEm) >= 0.014 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
       })
       .join("");
-  });
+  }
 
   const out = [];
   for (let i = 0; i < renderedWords.length; i++) {

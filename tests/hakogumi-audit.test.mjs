@@ -191,7 +191,8 @@ test("Point 2: audit_web detects short 2-9 char pre-code STRETCH while ignoring 
 test("Point 3a: cross-tag <wbr> inserts at morphological boundaries outside inline tags while preserving <code> and unbroken Latin", () => {
   const input = '説明する<mark class="m-good">考え方</mark>です。';
   const out = formatEditorialHtml(input);
-  assert.equal(out, '説明する<wbr><mark class="m-good">考え方</mark>\u2060です。');
+  // `方|で` is a letter–letter boundary that `word-break: keep-all` already keeps together: no joiner needed.
+  assert.equal(out, '説明する<wbr><mark class="m-good">考え方</mark>です。');
   assert.equal(formatEditorialHtml(out), out, "formatEditorialHtml must be idempotent");
 
   // Mid-word inline highlight must NOT insert <wbr> inside 日本語
@@ -204,7 +205,7 @@ test("Point 3a: cross-tag <wbr> inserts at morphological boundaries outside inli
   assert.ok(withCode.includes("<code>japanese-readability.md</code>"), withCode);
   assert.ok(withCode.includes('<span class="ed-latin">Next.js\u00a015</span>'), withCode);
 
-  // rehypeEditorial parity: <wbr> before <mark>, none inside <mark>, \u2060 before です。
+  // rehypeEditorial parity: <wbr> before <mark>, none inside <mark>, no joiner before です。
   const tree = {
     type: "root",
     children: [
@@ -228,7 +229,7 @@ test("Point 3a: cross-tag <wbr> inserts at morphological boundaries outside inli
   assert.equal(ch[2].tagName, "mark");
   assert.equal(ch[2].children.length, 1);
   assert.equal(ch[2].children[0].value, "考え方");
-  assert.equal(ch[3].value, "\u2060です。");
+  assert.equal(ch[3].value, "です。");
 });
 
 test("Point 3b: minTailChars scopes strictly to block/paragraph tails and never merges mid-paragraph clauses or across periods", () => {

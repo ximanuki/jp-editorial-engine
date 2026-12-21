@@ -10,6 +10,9 @@
  *   - WIDOW    (短行落ち: final line <= N non-punctuation characters, default 3 on responsive Web)
  *   - STRETCH  (字間爆発: justified line stretched above limit, including short 2–9 char lines before `<code>`)
  *   - RAG      (行末欠け: non-final line in a justified desktop block stopping short of right edge)
+ *   - KINSOKU  (禁則違反: JLREQ line-start/line-end prohibited characters, split `——`/`……`, a number split
+ *              from its separator, sign, unit or counter). Checked independently of the engine's segmenter,
+ *              so it also catches breaks the engine itself put in the wrong place.
  *
  * Usage:
  *   node scripts/audit_web.mjs http://localhost:3000
@@ -19,6 +22,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
+import { findKinsokuViolations } from "../web/core/kinsoku.mjs";
 import { launchChromeCdp } from "./lib/cdp.mjs";
 
 export function cleanVisible(s) {
@@ -133,6 +137,18 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [] } = {}) {
         });
       }
     }
+  }
+
+  // 2b. JLREQ kinsoku check (headings included), independent of the segmenter
+  const rawLines = lines.map((l) => String(typeof l.text === "string" ? l.text : l.vis).replace(/[\u200b\u2060]/g, ""));
+  for (const v of findKinsokuViolations(rawLines)) {
+    issues.push({
+      type: "KINSOKU",
+      tag: blk.tag,
+      rule: v.rule,
+      y: lines[v.line - 1] ? lines[v.line - 1].top : 0,
+      context: `${v.context} -> 禁則違反 (${v.rule})`,
+    });
   }
 
   // 3. Stretch & Rag checks on justified prose blocks

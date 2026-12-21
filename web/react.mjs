@@ -24,6 +24,21 @@ import {
   formatEmValue,
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
+import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
+
+const GLUE_MAX_GRAPHEMES = 24;
+
+/** Keep a token whole with a nowrap box (instead of injecting U+2060) where the browser would still break it. */
+function glueReactNode(plainWord, node, key, joiner) {
+  if (joiner === "wj") return node;
+  if (!findNativeBreaksToSuppress(plainWord).length) return node;
+  if (splitGraphemes(plainWord).length > GLUE_MAX_GRAPHEMES) return node;
+  return createElement("span", { key, className: "ed-nowrap", "data-ed-glue": "" }, node);
+}
+
+function editorialWords(text, options) {
+  return options.joiner === "wj" ? toEditorialSegments(text, options) : segmentJapaneseWords(text, options);
+}
 
 function buildHostSpacingProps({ preset, tone, tracking, style }) {
   const dataAttrs = {};
@@ -78,14 +93,15 @@ export function renderEditorialNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", waoIsolate = true, tcy = true } = options;
-  const segs = toEditorialSegments(text, options);
+  const segs = editorialWords(text, options);
   const nodes = [];
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
     if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
       nodes.push(createElement("wbr", { key: `wbr-${i}` }));
     }
-    nodes.push(renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy));
+    const rendered = renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy);
+    nodes.push(/^\s+$/.test(seg) ? rendered : glueReactNode(seg, rendered, `nw-${i}`, options.joiner));
   }
   return nodes;
 }
@@ -199,7 +215,7 @@ function renderLeadNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
-  const words = toEditorialSegments(text, { protect, minTailChars });
+  const words = editorialWords(text, { protect, minTailChars, joiner: options.joiner });
   const out = [];
   for (let wIdx = 0; wIdx < words.length; wIdx++) {
     const word = words[wIdx];
@@ -216,11 +232,18 @@ function renderLeadNodes(rawText, options = {}) {
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSigKana) {
-      out.push(renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy));
+      out.push(
+        glueReactNode(
+          cleanWord,
+          renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy),
+          `lnw-${wIdx}`,
+          options.joiner
+        )
+      );
     } else {
       const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
       out.push(
-        createElement(
+        glueReactNode(cleanWord, createElement(
           Fragment,
           { key: `lkf-${wIdx}` },
           runs.map((r, rIdx) => {
@@ -232,7 +255,7 @@ function renderLeadNodes(rawText, options = {}) {
               ? createElement("span", { key: `lk-${wIdx}-${rIdx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
               : r.char;
           })
-        )
+        ), `lnw-${wIdx}`, options.joiner)
       );
     }
   }
