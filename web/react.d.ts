@@ -20,6 +20,11 @@ export type BaseEditorialProps<T extends ElementType> = {
   /** Explicit uniform tracking (`em` number or `"0.14em"` string) applied orthogonally via `--ed-tracking`. */
   tracking?: number | string;
   darkMode?: boolean;
+  /**
+   * Plain-text children are rendered once as engine HTML with `suppressHydrationWarning` (default `true`), so a
+   * client component never disagrees with the server markup (segmentation differs between Node and browsers).
+   */
+  htmlMode?: boolean;
   className?: string;
   children?: ReactNode;
 } & Omit<ComponentPropsWithoutRef<T>, "as" | "children" | "className">;

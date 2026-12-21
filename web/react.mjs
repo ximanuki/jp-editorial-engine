@@ -8,7 +8,13 @@
  *   3. `<EditorialText>`    (Tier 3 Body):    Zero-DOM-bloat Wao `.ed-latin`/`.ed-caps` isolation + `<wbr>`.
  */
 import React, { Fragment, createElement } from "react";
-import { toEditorialSegments, segmentJapaneseWords } from "./editorial.mjs";
+import {
+  toEditorialSegments,
+  segmentJapaneseWords,
+  formatEditorialHtml,
+  formatEditorialLeadHtml,
+  formatOpticalHeadingHtml,
+} from "./editorial.mjs";
 import {
   solveOpticalKerning,
   groupOpticalRuns,
@@ -34,6 +40,36 @@ function glueReactNode(plainWord, node, key, joiner) {
   if (!findNativeBreaksToSuppress(plainWord).length) return node;
   if (splitGraphemes(plainWord).length > GLUE_MAX_GRAPHEMES) return node;
   return createElement("span", { key, className: "ed-nowrap", "data-ed-glue": "" }, node);
+}
+
+/**
+ * Plain-text children (strings and numbers only) as one string, or `null` when the children hold elements.
+ */
+function plainChildrenText(children) {
+  const flat = React.Children.toArray(children);
+  if (!flat.length) return null;
+  let acc = "";
+  for (const item of flat) {
+    if (typeof item === "string" || typeof item === "number") acc += String(item);
+    else return null;
+  }
+  return acc;
+}
+
+function escapeHtmlText(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Hydration-stable rendering. The markup depends on `Intl.Segmenter`, whose dictionary differs between Node,
+ * Chromium, Safari and Firefox, so a client component re-rendering the same text can disagree with the server
+ * HTML and React then throws the server markup away and re-renders (a layout shift). For plain-text children the
+ * components therefore emit the engine's HTML once through `dangerouslySetInnerHTML` with
+ * `suppressHydrationWarning`: React keeps whatever the server sent. It is also the same HTML `formatEditorialHtml`
+ * produces, punctuation trimming and 和欧アキ included. `htmlMode={false}` restores element rendering.
+ */
+function htmlHost(as, props, html) {
+  return createElement(as, { ...props, suppressHydrationWarning: true, dangerouslySetInnerHTML: { __html: html } });
 }
 
 function editorialWords(text, options) {
@@ -333,6 +369,7 @@ export function EditorialText({
   tone,
   tracking,
   darkMode = false,
+  htmlMode = true,
   className = "",
   style,
   children,
@@ -350,6 +387,20 @@ export function EditorialText({
     .filter(Boolean)
     .join(" ");
   const props = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
+  const plain = htmlMode ? plainChildrenText(children) : null;
+  if (plain !== null) {
+    return htmlHost(
+      as,
+      props,
+      formatEditorialHtml(escapeHtmlText(normalizeJapaneseKana(plain)), {
+        protect,
+        minTailChars: effMinTail,
+        waoIsolate,
+        tcy,
+        direction,
+      })
+    );
+  }
   return createElement(
     as,
     props,
@@ -372,6 +423,7 @@ export function EditorialLead({
   tracking,
   darkMode = false,
   fontSizePx = 19,
+  htmlMode = true,
   className = "",
   style,
   children,
@@ -389,6 +441,23 @@ export function EditorialLead({
     .filter(Boolean)
     .join(" ");
   const props = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
+  const plainLead = htmlMode ? plainChildrenText(children) : null;
+  if (plainLead !== null) {
+    return htmlHost(
+      as,
+      props,
+      formatEditorialLeadHtml(normalizeJapaneseKana(plainLead), {
+        protect,
+        minTailChars: effMinTail,
+        waoIsolate,
+        tcy,
+        direction,
+        tone,
+        darkMode,
+        fontSizePx,
+      })
+    );
+  }
   return createElement(
     as,
     props,
@@ -427,6 +496,7 @@ export function EditorialHeading({
   fontSizePx = 32,
   fontWeight = 600,
   a11yLayer = "single",
+  htmlMode = true,
   className = "",
   style,
   children,
@@ -459,6 +529,32 @@ export function EditorialHeading({
     fontSizePx,
     fontWeight,
   };
+
+  const plainHeading = htmlMode ? plainChildrenText(children) : null;
+  if (plainHeading !== null) {
+    const text = normalizeJapaneseKana(plainHeading);
+    if (!optical) {
+      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction }));
+    }
+    return htmlHost(
+      as,
+      hostProps,
+      formatOpticalHeadingHtml(text, {
+        protect,
+        minTailChars: effMinTail,
+        tcy,
+        direction,
+        tone,
+        strength: effStrength,
+        preset: presetDef ? presetDef.id : undefined,
+        kerningMap,
+        darkMode,
+        fontSizePx,
+        fontWeight,
+        a11yLayer,
+      })
+    );
+  }
 
   if (!optical) {
     return createElement(as, hostProps, transformChildren(children, "body", opts));

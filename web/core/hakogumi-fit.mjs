@@ -1859,6 +1859,8 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}`;
     if (!forceRefit && el._edFitDim === dim && el._edFitKey === fitKey) continue;
 
+    // Layout-shift guard: the block size the reader currently sees is the reference.
+    const shownBlockPx = isVertical ? rect.width : rect.height;
     unwrapLastLineSpans(el);
     unwrapParagraphBalance(el);
 
@@ -2005,6 +2007,20 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     if (canWrapLastLine) {
       if (_applyLastLinePitchMatch(el, _GRAPHEME_SEG, range, isVertical, bestDelta, opts)) {
         changed = true;
+      }
+    }
+
+    // Never move the content below: if fitting changed the paragraph's block size (a line more or fewer), fall
+    // back to the natural setting. Fitting is a refinement and must not cost layout shift (CLS).
+    if (!opts.allowReflow) {
+      const afterRect = el.getBoundingClientRect();
+      const afterBlockPx = isVertical ? afterRect.width : afterRect.height;
+      if (Math.abs(afterBlockPx - shownBlockPx) > 0.5) {
+        unwrapLastLineSpans(el);
+        unwrapParagraphBalance(el);
+        el.style.removeProperty("--ed-fit-offset");
+        changed = false;
+        el.setAttribute("data-ed-fit", "reverted-reflow");
       }
     }
 
