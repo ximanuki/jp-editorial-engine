@@ -128,3 +128,19 @@ test("和欧間のアキ: marks only the sides of Latin words and figures that t
   assert.ok(!formatEditorialHtml("<p>縦の12月</p>", { direction: "vertical" }).includes("ed-as-"));
   assert.ok(!formatEditorialHtml("<p>価格は12円</p>", { autospace: false }).includes("ed-as-"));
 });
+
+test("audit_web: KINSOKU issues from rendered lines; a break at a space is never flagged", async () => {
+  const { evaluateBlockIssues, parseAuditArgs } = await import("../scripts/audit_web.mjs");
+  const blk = (texts) => ({
+    tag: "p",
+    textAlign: "left",
+    lines: texts.map((t, i) => ({ text: t.trim(), endsWithSpace: /\s$/.test(t), top: i * 30, left: 0, right: 300, width: 300 })),
+  });
+  const k = (texts) => evaluateBlockIssues(blk(texts)).filter((x) => x.type === "KINSOKU");
+  assert.equal(k(["気温は25", "℃でした。今日は晴れです。"]).length, 1);
+  assert.equal(k(["彼は言った—", "—「待って」と言った。"])[0].rule, "inseparable");
+  assert.equal(k(["価格は12 ", "800円です。今日は晴れです。"]).length, 0, "the line ended at a space");
+  const o = parseAuditArgs(["node", "audit", "x.html", "--stretch-limit", "0.15", "--rag-limit", "0.5"]);
+  assert.equal(o.stretchLimitEm, 0.15);
+  assert.equal(o.ragLimitEm, 0.5);
+});

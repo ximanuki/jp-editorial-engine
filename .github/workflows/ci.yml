@@ -42,3 +42,31 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --prefer-offline typescript @types/react
           npx tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM,DOM.Iterable web/*.d.ts
+
+  browsers:
+    # Cross-browser rendering regression: kinsoku, text integrity, emphasis/ruby line pitch, measure,
+    # punctuation spacing and layout shift, measured in real Chromium, Firefox and WebKit layouts.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Japanese CJK font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+          fc-cache -f
+      - name: Install Playwright with Chromium, Firefox and WebKit
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Run browser regression
+        run: node tests/browser/regression.mjs --browsers chromium,firefox,webkit --out artifacts/browser
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-regression-screenshots
+          path: artifacts/browser
+          if-no-files-found: ignore

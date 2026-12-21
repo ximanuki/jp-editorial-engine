@@ -11,3 +11,4 @@ akapen/
 demo/dist/
 .vercel
 .env*
+artifacts/
