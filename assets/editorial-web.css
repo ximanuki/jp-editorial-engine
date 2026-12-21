@@ -187,6 +187,8 @@
 .ed-prose[data-ed-preset="slide"] {
   text-align: left;
 }
+/* Hanging punctuation (ぶら下げ): only Safari implements `hanging-punctuation` (2026-12). Chromium and Firefox ignore
+   it and fall back to pushing the punctuation in, which is still correct JLREQ setting, just not hanging. */
 [data-ed-preset="book"] .ed-prose,
 [data-ed-preset="magazine"] .ed-prose,
 [data-ed-preset="luxury"] .ed-prose,
@@ -587,7 +589,7 @@ em[data-ed-em="none"] {
   text-box: trim-both cap alphabetic;
 }
 
-/* Optional hanging punctuation for flush right/bottom optical edges (JLReq §3.8.2) */
+/* Optional hanging punctuation for flush right/bottom optical edges (JLReq §3.8.2). Safari only (2026-12). */
 .ed-hanging {
   hanging-punctuation: allow-end;
 }

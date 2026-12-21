@@ -48,3 +48,12 @@ test("fallbacks are gated on the missing feature, so browsers with native suppor
   assert.match(WEB, /:has\(\.ed-as-s, \.ed-as-e\)\s*\{\s*text-autospace:\s*no-autospace/);
   assert.doesNotMatch(ruleBody(WEB, ".ed-pt {"), /margin/);
 });
+
+test("hanging punctuation is documented as Safari-only wherever a preset promises it", () => {
+  const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const skill = fs.readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
+  assert.ok(!/（ぶら下げ） \|/.test(readme), "README must not promise hanging without saying it is Safari-only");
+  assert.ok(readme.includes("ぶら下げは Safari のみ"));
+  assert.ok(!/\| `allow-end` \|/.test(skill) && skill.includes("`allow-end` (Safari only)"));
+  assert.ok(!/\d+–\d+ch`/.test(readme + skill), "measures are given in full-width characters, not ch");
+});

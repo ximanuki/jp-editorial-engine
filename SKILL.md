@@ -34,17 +34,17 @@ Good Japanese typography is **NOT** always tight (`tsume-gumi`). Wide, serene tr
 
 When generating any page, card, slide, or PDF, **pick one preset** (or query `recommendMediumPreset(userBrief)` from `jp-editorial-engine/presets`), set `data-ed-preset="<id>"` (or `preset="<id>"`), and override `strength` / `tracking` only if the brand asks for more or less air:
 
-| `preset` | Target Media | Heading `strength` | Heading `tracking` | Heading LH | Prose `tracking` | Prose LH | Measure (`ch`) | Prose Align | Hanging |
+| `preset` | Target Media | Heading `strength` | Heading `tracking` | Heading LH | Prose `tracking` | Prose LH | Measure (`ic`, full-width chars) | Prose Align | Hanging |
 |---|---|---:|---:|---:|---:|---:|---|---|---|
-| `ui` | SaaS dashboards, web apps, admin UI | `0.85` | `0em` | `1.28` | `0.005em` | `1.65` | `28–42ch` | `left` | — |
-| `lp` | Product LP, startup hero, campaign | `1.0` | `-0.01em` | `1.16` | `0.015em` | `1.78` | `30–40ch` | `justify` | — |
-| `editorial` | Web articles, blogs, owned media | `0.8` | `0.01em` | `1.30` | `0.018em` | `1.85` | `32–42ch` | `justify` | — |
-| `book` | Books, novels, essays, vertical-rl | `0.55` | `0.035em` | `1.42` | `0.028em` | `1.95` | `32–40ch` | `justify` | `allow-end` |
-| `magazine` | Interviews, culture features, lifestyle | `0.9` | `0.045em` | `1.24` | `0.02em` | `1.82` | `22–34ch` | `justify` | `allow-end` |
-| `luxury` | Museums, ryokan, hotels, architecture | `0.9` | `0.14em` | `1.45` | `0.045em` | `2.05` | `24–36ch` | `justify` | `allow-end` |
-| `poster` | Exhibitions, film titles, poetic KV | `1.0` | `0.18em` | `1.18` | `0.03em` | `1.75` | `20–32ch` | `left` | — |
-| `docs` | API docs, specs, A4 whitepaper PDF | `0.7` | `0.005em` | `1.34` | `0.012em` | `1.76` | `38–48ch` | `justify` | — |
-| `slide` | Pitch decks, keynotes, X cards, OGP | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ch` | `left` | — |
+| `ui` | SaaS dashboards, web apps, admin UI | `0.85` | `0em` | `1.28` | `0.005em` | `1.65` | `28–40ic` | `left` | — |
+| `lp` | Product LP, startup hero, campaign | `1.0` | `-0.01em` | `1.16` | `0.015em` | `1.78` | `30–40ic` | `justify` | — |
+| `editorial` | Web articles, blogs, owned media | `0.8` | `0.01em` | `1.30` | `0.018em` | `1.85` | `32–40ic` | `justify` | — |
+| `book` | Books, novels, essays, vertical-rl | `0.55` | `0.035em` | `1.42` | `0.028em` | `1.95` | `32–40ic` | `justify` | `allow-end` (Safari only) |
+| `magazine` | Interviews, culture features, lifestyle | `0.9` | `0.045em` | `1.24` | `0.02em` | `1.82` | `22–34ic` | `justify` | `allow-end` (Safari only) |
+| `luxury` | Museums, ryokan, hotels, architecture | `0.9` | `0.14em` | `1.45` | `0.045em` | `2.05` | `24–36ic` | `justify` | `allow-end` (Safari only) |
+| `poster` | Exhibitions, film titles, poetic KV | `1.0` | `0.18em` | `1.18` | `0.03em` | `1.75` | `20–32ic` | `left` | — |
+| `docs` | API docs, specs, A4 whitepaper PDF | `0.7` | `0.005em` | `1.34` | `0.012em` | `1.76` | `36–40ic` | `justify` | — |
+| `slide` | Pitch decks, keynotes, X cards, OGP | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ic` | `left` | — |
 
 ```js
 import { recommendMediumPreset, formatPresetCss } from "jp-editorial-engine/presets";
