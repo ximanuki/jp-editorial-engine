@@ -57,3 +57,29 @@ test("hanging punctuation is documented as Safari-only wherever a preset promise
   assert.ok(!/\| `allow-end` \|/.test(skill) && skill.includes("`allow-end` (Safari only)"));
   assert.ok(!/\d+–\d+ch`/.test(readme + skill), "measures are given in full-width characters, not ch");
 });
+
+test("print: every block takes whole 15.6pt lines, so the grid survives page breaks", () => {
+  const LINE = 15.6;
+  const A4 = 841.89;
+  const toPt = (v) => (v.endsWith("mm") ? (parseFloat(v) * 72) / 25.4 : parseFloat(v));
+  for (const [sel, lines] of [["@page {", 48], ["@page :first {", 47]]) {
+    const m = ruleBody(PRINT, sel).match(/margin:\s*([^;]+);/);
+    const [top, , bottom] = m[1].trim().split(/\s+/).map(toPt);
+    const text = A4 - top - bottom;
+    assert.ok(Math.abs(text - lines * LINE) < 0.05, `${sel} text area ${text.toFixed(2)}pt is not ${lines} lines`);
+  }
+  // Headings: padding above + one line + margin below is a whole number of lines.
+  for (const h of ["h1 {", "h2 {", "h3 {"]) {
+    const b = ruleBody(PRINT, h + "\n    font-size");
+    const pad = parseFloat(b.match(/padding-block-start:\s*([\d.]+)pt/)[1]);
+    const mar = parseFloat(b.match(/margin-block-end:\s*([\d.]+)pt/)[1]);
+    assert.match(b, /line-height:\s*15\.6pt/);
+    const total = pad + LINE + mar;
+    assert.ok(Math.abs(total / LINE - Math.round(total / LINE)) < 1e-6, `${h} takes ${total}pt`);
+  }
+  // Lists add one blank line above and below; tables, code and figures are padded by hakogumi-grid.js.
+  assert.match(ruleBody(PRINT, "ul, ol {"), /padding-block:\s*15\.6pt/);
+  const js = fs.readFileSync(new URL("../assets/hakogumi-grid.js", import.meta.url), "utf8");
+  assert.match(js, /table, pre, figure, img/);
+  assert.match(PRINT, /h1, h2, h3, h4 \{\s*break-after:\s*avoid/);
+});

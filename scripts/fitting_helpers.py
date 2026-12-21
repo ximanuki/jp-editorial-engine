@@ -103,13 +103,30 @@ def apply_heading_budoux(html_str: str, parser=None) -> str:
 
 
 def apply_optical_headings_html(
-    html_str: str, extra_protected: Iterable[str] = (), a11y_layer: str = "single"
+    html_str: str, extra_protected: Iterable[str] = (), a11y_layer: str = "single", engine: str = "auto"
 ) -> str:
     """
     Prepare `<h1>`–`<h3>` headings with WAI-ARIA 1.2 `.ed-sr-only` + unbroken `.ed-latin` / `.ed-caps`
     Metrics spans + `[data-ed-u]` unit markers so `prekern_html.mjs` solves exact HT Letterspacer 2D
     polygon kerning on Headless Chrome before PDF rendering (zero character-name tables!).
     """
+    import shutil as _shutil
+    import subprocess as _sp
+
+    node = _shutil.which("node")
+    mjs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "segment_html.mjs")
+    if engine in ("auto", "js") and node and os.path.exists(mjs):
+        # Same heading markup as the web engine (formatOpticalHeadingHtml); prekern_html.mjs then solves it.
+        cmd = [node, mjs, "--mode", "headings"]
+        protect = [p for p in extra_protected if p]
+        if protect:
+            cmd += ["--protect", *protect]
+        if a11y_layer == "sr-only":
+            cmd.append("--sr-only")
+        return _sp.run(cmd, input=html_str, text=True, capture_output=True, check=True).stdout
+    if engine == "js":
+        raise RuntimeError("engine='js' needs Node.js (node) on PATH")
+
     from html import escape as _esc, unescape as _unesc
     from scripts.word_segmenter import segment_japanese_words
 

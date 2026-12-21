@@ -297,9 +297,18 @@ Web（外部辞書 `0 KB`・RSC / Astro 対応）と Print PDF（Janome ＋ Chro
 # 1コマンドで Markdown -> 事前2D光学カーニング見出し＋形態素箱組み PDF 生成 ＋ 5項目座標監査
 python3 scripts/build_pdf.py report.md -o report.pdf --audit
 
-# 既存 PDF の単体座標監査（MID_WORD / WIDOW / RAG / STRETCH / PAGE_COUNT）
+# 既存 PDF の単体座標監査（MID_WORD / WIDOW / RAG / STRETCH / PAGE_COUNT / KINSOKU / OFF_GRID）
 python3 scripts/audit_typesetting.py path/to/output.pdf --expected-pages 10 --min-last 6
+
+# 縦組み・段落の区切りを1行アキに・柱を指定
+python3 scripts/build_pdf.py report.md -o report.pdf --vertical --para space --running-head "社内報 12月号"
 ```
+
+- **分かち書きは Web と同じエンジン**：`build_pdf.py` は Node があれば `scripts/segment_html.mjs`（`web/editorial.mjs` と同じ禁則・分離禁止）で `<wbr>` を入れます。Node がない環境や `--py-segmenter` では従来の Janome（`requirements.txt`）を使い、どちらも `scripts/kinsoku.py` の同じ禁則表で行頭・行末・数字と単位の分離を防ぎます。
+- **行取り**：本文 1 行 = 15.6pt。見出しは 3 行取り（h1・h2）/ 2 行取り（h3）、リストは前後 1 行アキ、表・コード・図は `assets/hakogumi-grid.js` が後ろを詰め物して次の行に揃えます。版面の高さも行の整数倍（A4 で 48 行、1 ページ目 47 行）なので、ページをまたいでも本文の行位置は揃います。`--no-grid-snap` で表まわりの調整だけ外せます。
+- **柱とノンブル**：2 ページ目以降の左上に柱（既定は最初の h1、`--running-head ''` で無し）、下中央にノンブル。
+- **段落**：既定は 1 字下げ（書籍・白書の流儀）。`--para space` で 1 行アキ。
+- **強調**：`<em>` は圏点（ゴマ）。`--ed-em-mark: none` で無効。ルビは親文字の半分、行送りを乱しません。
 
 ---
 

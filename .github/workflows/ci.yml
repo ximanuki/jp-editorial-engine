@@ -27,6 +27,8 @@ jobs:
           fc-cache -f
       - name: Run unit & invariant tests
         run: npm test
+      - name: Run Python tests (PDF pipeline kinsoku mirror, grid check)
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build static live demo
         run: node demo/build.mjs
       - name: Verify npm package manifest

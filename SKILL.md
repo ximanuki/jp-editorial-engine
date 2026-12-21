@@ -142,6 +142,8 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
    python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --tracking 0.14em --audit
    ```
    `build_pdf.py` automatically runs Pandoc (`--wrap=none`), applies optical heading markup, Morphological `Janome` `<wbr>` + `\u2060` + `.nowrap` protection, pre-solves exact `<canvas>` HTLS kerning via `prekern_html.mjs`, renders via Headless Chromium with `assets/editorial-hakogumi.css`, and verifies **`0 issues`** via `audit_typesetting.py`.
+   Segmentation uses the same engine as the web (`scripts/segment_html.mjs` → `web/editorial.mjs`) when Node is available; `--py-segmenter` (or no Node) falls back to Janome. Both apply the shared kinsoku table (`scripts/kinsoku.py` mirrors `web/core/kinsoku.mjs`; `tests/fixtures/kinsoku-cases.json` keeps them in step).
+   Layout: 1L = 15.6pt line grid (h1/h2 3行取り, h3 2行取り, lists one blank line around, tables/code/figures padded to the grid by `assets/hakogumi-grid.js`, text area a whole number of lines), running head (`--running-head`, default first h1) and folio, 1-character paragraph indent (`--para space` for a blank line), `<em>` as sesame dots, `--vertical` for 縦組み. The auditor adds `KINSOKU` and `OFF_GRID` (`--grid-pt`).
 2. **Visual Inspection Gate**: Always rasterize and visually inspect rendered PDF pages (`150–220 DPI`) alongside `exit 0` coordinate verification.
 
 ---

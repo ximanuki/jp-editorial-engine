@@ -3,13 +3,26 @@
    Reference Print Stylesheet for A4 Japanese Editorial Hakogumi & Micro-Fitting
    ========================================================================== */
 
+/* The text area is a whole number of grid lines tall (A4 = 841.89pt): 48 lines × 15.6pt = 748.8pt, 47 on the
+   first page. A page break then never moves the grid; the leftover goes to the bottom margin. Change both
+   numbers together if you change the page size, the top margin or the 15.6pt line. */
 @page {
     size: A4;
-    margin: 15mm 18mm 15mm 18mm;
+    margin: 15mm 18mm 50.57pt 18mm;
+    /* ノンブル (page number). The running head (柱) is added by build_pdf.py (`--running-head`, default: the
+       document's first h1) as an `@top-left` rule, because Chromium has no `string-set` to take it from the page. */
+    @bottom-center {
+        content: counter(page);
+        font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
+        font-size: 7pt;
+        color: #71717A;
+        vertical-align: top;
+        padding-top: 4mm;
+    }
 }
 
 @page :first {
-    margin: 18mm 20mm 18mm 20mm;
+    margin: 18mm 18mm 57.67pt 18mm;
     @top-left { content: none; }
     @top-right { content: none; }
     @bottom-center { content: none; }
@@ -21,7 +34,7 @@
 
 /* 1. Unified Book Baseline Grid (1L = 15.6pt) & JIS Strict Kinsoku */
 body {
-    font-family: "AxisStd-Regular", "AXIS Std", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-family: "AxisStd-Regular", "AXIS Std", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
     font-weight: 400;
     font-size: 8.65pt;
     line-height: 15.6pt;
@@ -71,7 +84,7 @@ strong {
 
 /* 2. Display Headings: Serif + Proportional Kerning + Phrase Wrapping */
 h1, h2, h3, h4 {
-    font-family: "A P-OTF A1 Mincho StdN", "Hiragino Mincho ProN", "Noto Serif JP", serif;
+    font-family: "A P-OTF A1 Mincho StdN", "Hiragino Mincho ProN", "Noto Serif JP", "Noto Serif CJK JP", serif;
     color: #18181B;
     font-weight: 600;
     letter-spacing: 0.018em;
@@ -84,44 +97,95 @@ h1, h2, h3, h4 {
     overflow-wrap: anywhere;
 }
 
-/* 3. Fixed 1L Proportional Scale & Hakogumi (Flush Right Edge) */
+/* 3. Line grid (行取り). Every block takes a whole number of body lines (1L = 15.6pt), so body text on
+   every page sits on one grid: a one-line h1 or h2 takes 3 lines (3行取り), h3 takes 2, and a heading that wraps
+   adds exactly one line per line (line-height = 1L). Paragraphs are separated by an indent (段落頭の字下げ),
+   the Japanese book and 白書 convention; `data-ed-para="space"` on <body> uses one blank line instead.
+   Tables, figures and code blocks have their own height: assets/hakogumi-grid.js (inlined by build_pdf.py)
+   pads the end of each one to the next grid line, and the auditor (`--grid-pt`) reports any line that is off. */
 h1 {
     font-size: 13.4pt;
-    line-height: 19pt;
-    padding: 8.5pt 0 8pt 0;
-    margin: 0 0 14pt 0;
+    line-height: 15.6pt;
+    padding: 0;
+    padding-block-start: 15.6pt;
+    margin: 0;
+    margin-block-end: 15.6pt;
 }
 
+/* Space above headings is padding, not margin: a margin is dropped when the heading starts a new page, which
+   would shift that page's grid by the dropped amount. */
 h2 {
     font-size: 11.3pt;
-    line-height: 16.2pt;
-    padding: 0 0 4.5pt 0;
-    margin: 18.5pt 0 8.5pt 0;
-}
-
-h2 + h3 {
-    margin-top: 9.5pt;
+    line-height: 15.6pt;
+    padding: 0;
+    padding-block-start: 23.4pt;
+    margin: 0;
+    margin-block-end: 7.8pt;
 }
 
 h3 {
     font-size: 9.65pt;
-    line-height: 14.8pt;
-    padding: 1.2pt 0 1.2pt 8pt;
-    margin: 15pt 0 6.8pt 0;
+    line-height: 15.6pt;
+    padding: 0;
+    padding-block-start: 7.8pt;
+    padding-inline-start: 8pt;
+    margin: 0;
+    margin-block-end: 7.8pt;
+}
+
+/* Page breaks: a heading never ends a page, and a table, code block or figure is not split. */
+h1, h2, h3, h4 {
+    break-after: avoid;
+}
+
+table, pre, figure, tr, li {
+    break-inside: avoid;
 }
 
 p {
-    margin: 0 0 7.2pt 0;
+    orphans: 2;
+    widows: 2;
+}
+
+p {
+    margin: 0;
+    text-indent: 1em;
     text-align: justify;
 }
 
+/* Japanese books indent every paragraph, the one after a heading included. Lists and table cells never indent. */
+li p,
+td p,
+th p,
+blockquote p:first-child:last-child {
+    text-indent: 0;
+}
+
+body[data-ed-para="space"] p {
+    margin: 0;
+    margin-block-end: 15.6pt;
+    text-indent: 0;
+}
+
+/* A list keeps its items on the grid and takes one blank line above and below. Padding, not margin, so it
+   never collapses into a neighbour's margin; no blank line right under a heading or inside another list. */
 ul, ol {
-    margin: 4pt 0 8.5pt 0;
+    margin: 0;
+    padding-block: 15.6pt;
     padding-left: 14pt;
 }
 
+:is(h1, h2, h3, h4) + :is(ul, ol),
+li :is(ul, ol) {
+    padding-block-start: 0;
+}
+
+li :is(ul, ol) {
+    padding-block-end: 0;
+}
+
 li {
-    margin: 0 0 5.0pt 0;
+    margin: 0;
     text-align: justify;
 }
 
@@ -140,8 +204,8 @@ li:last-child {
 blockquote {
     border: none;
     border-left: 1.5pt solid #16325C;
-    margin: 6.5pt 0 5.5pt 1.5pt;
-    padding: 1pt 0 1pt 9pt;
+    margin: 0 0 0 1.5pt;
+    padding: 0 0 0 9pt;
     color: #3F3F46;
 }
 
@@ -154,7 +218,8 @@ table {
     width: 100%;
     table-layout: fixed;
     border-collapse: collapse;
-    margin: 5pt 0;
+    margin: 0;
+    margin-block-start: 7.8pt; /* the end is padded to the grid by hakogumi-grid.js */
     font-size: 7.75pt;
     line-height: 11.5pt;
     letter-spacing: 0.010em;
@@ -192,7 +257,7 @@ td.col-prose {
 .effect-grid-2x2 {
     border-top: 1.1pt solid #16325C;
     border-bottom: 0.9pt solid #18181B;
-    margin: 12pt 0 20pt 0;
+    margin: 7.8pt 0 0 0;
 }
 .effect-row { display: flex; align-items: stretch; }
 .effect-row + .effect-row { border-top: 0.5pt solid #D4D4D8; }
@@ -224,7 +289,7 @@ pre {
     border-top: 0.75pt solid #D4D4D8;
     border-bottom: 0.75pt solid #D4D4D8;
     padding: 7pt 9pt;
-    margin: 6pt 0 9pt 0;
+    margin: 7.8pt 0 0 0;
     white-space: pre-wrap;
     word-break: break-all;
 }
@@ -349,6 +414,38 @@ h3 .ed-caps-phrase {
     letter-spacing: 0em;
     margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
     font-feature-settings: "kern" 1, "cpsp" 1;
+}
+
+/* Engine markup shared with the web (scripts/segment_html.mjs): glue boxes, adjacent-punctuation trim, 和欧アキ.
+   Print always runs in Chromium, which trims punctuation natively except across a <wbr>. */
+.ed-pt-w {
+    font-feature-settings: "halt" 1, "kern" 1;
+}
+
+.ed-vertical .ed-pt-w {
+    font-feature-settings: "vert" 1, "vhal" 1;
+}
+
+.ed-as-s {
+    margin-inline-start: 0.125em;
+}
+
+.ed-as-e {
+    margin-inline-end: calc(0.125em + var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
+}
+
+:is(p, li, td, th, dd, blockquote):has(.ed-as-s, .ed-as-e) {
+    text-autospace: no-autospace;
+}
+
+/* Vertical book page (縦組み): `build_pdf.py --vertical` sets `class="ed-vertical"` on <body>. The line grid and
+   heading 行取り above use logical properties, so they hold in vertical-rl too. */
+html:has(> body.ed-vertical) {
+    writing-mode: vertical-rl;
+}
+
+body.ed-vertical {
+    text-align: justify;
 }
 
 .ed-vertical {
