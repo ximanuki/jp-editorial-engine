@@ -56,6 +56,8 @@ const INVISIBLE_RE = /[\u2060\u200b\u00ad\ufeff]/g;
 const INVISIBLE_CHAR_RE = /^[\u2060\u200b\u00ad\ufeff]$/;
 const DIGIT_RE = /^[0-9０-９]$/u;
 const KANJI_DIGIT_RE = /^[〇一二三四五六七八九十百千万億兆]$/u;
+/** Magnitude kanji written after figures (`30万`, `1.5億`, `三千万`): the number goes on with its counter. */
+const KANJI_MAGNITUDE_RE = /^[十百千万億兆]$/u;
 /** UAX #14 PR (prefix numeric) — currency signs, `#`, `№`, `±` … — glue to a following number. */
 const PREFIX_NUMERIC_RE = /^[\p{Sc}#＃№±＋\-－+]$/u;
 /** Currency signs written after a number (`100€`, `12,800円` is handled as an ideograph). */
@@ -111,6 +113,10 @@ export function checkBreak(before, after) {
   }
   // A figure binds to the counter / unit ideograph that follows it (`25日`, `3匹`, `12,800円`).
   if (isDigitChar(a) && IDEOGRAPH_RE.test(b)) return { allowed: false, rule: "number-counter" };
+  // A magnitude after a figure is still the number, so its counter / unit binds to it too (`30万円`, `1.5億人`, `三千万円`).
+  if (KANJI_MAGNITUDE_RE.test(a) && (isDigitChar(p2) || KANJI_DIGIT_RE.test(p2)) && IDEOGRAPH_RE.test(b) && !KANJI_DIGIT_RE.test(b)) {
+    return { allowed: false, rule: "number-counter" };
+  }
   // Kanji numerals (`二〇二六`, `三十五`) are one number.
   if (KANJI_DIGIT_RE.test(a) && KANJI_DIGIT_RE.test(b)) return { allowed: false, rule: "kanji-number" };
   // A wave dash between two figures is a range (`10:30〜18:00`): keep the range on one line.
