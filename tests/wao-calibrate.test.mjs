@@ -72,3 +72,17 @@ test("word-space calibration trims a wide space and never inflates a compact one
     }
   }
 });
+
+test("a fixed scale (one Latin size per pair) keeps the size and still aligns the baseline at this weight", () => {
+  // LINE Seed JP ExtraBold vs Allo 900 (em metrics measured in Chromium at 30px): solving per weight gives ~112%.
+  const jp = { faceHeightEm: 0.9146, bottomEm: -0.0792, companionCapHeightEm: 0.8167, companionXHeightEm: 0.5917, companionBaselineEm: -0.0417 };
+  const lat = { capHeightEm: 0.7389, xHeightEm: 0.5222, baselineEm: 0, spaceAdvanceEm: 0.1667 };
+  const perWeight = computeWaoHarmonyFromMetrics(jp, lat);
+  assert.ok(perWeight.scale > 1.1, String(perWeight.scale));
+  const family = computeWaoHarmonyFromMetrics(jp, lat, "sans", { scale: 1.0412 });
+  assert.equal(family.scale, 1.0412);
+  assert.equal(family.sizeAdjustPct, "104.1%");
+  // the baseline still follows this weight's companion Latin, which sits lower in the heavy cut
+  assert.ok(Math.abs(family.baselineShiftEm - (-0.0417)) < 0.001, String(family.baselineShiftEm));
+  assert.equal(family.capsScale, Number((1.0412 * 0.96).toFixed(4)));
+});
