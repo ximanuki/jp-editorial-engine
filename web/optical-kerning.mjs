@@ -45,6 +45,8 @@ import {
   isReactManagedElement,
   unwrapLastLineSpans,
   unwrapParagraphBalance,
+  unwrapLineFill,
+  planLineFill,
   fitProseParagraphs,
   observeProseHakogumi,
 } from "./core/hakogumi-fit.mjs";
@@ -86,6 +88,8 @@ export {
   isReactManagedElement,
   unwrapLastLineSpans,
   unwrapParagraphBalance,
+  unwrapLineFill,
+  planLineFill,
   fitProseParagraphs,
   observeProseHakogumi,
 };

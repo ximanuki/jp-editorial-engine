@@ -428,6 +428,13 @@ u .ed-latin,
 .ed-caps.ed-as-e {
   margin-inline-end: calc(0.125em + var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra, 0em)));
 }
+/* No 和欧間のアキ at a line edge: the fitter marks the side that ended up at the start or end of a line. */
+.ed-as-e[data-ed-as-edge] {
+  margin-inline-end: 0;
+}
+.ed-as-s[data-ed-as-edge] {
+  margin-inline-start: 0;
+}
 :is(.ed-prose, .ed-lead, .ed-container p, .ed-container li, .ed-container td, .ed-container dd, .ed-container blockquote):has(.ed-as-s, .ed-as-e) {
   text-autospace: no-autospace;
 }

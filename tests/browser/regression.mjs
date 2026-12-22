@@ -17,6 +17,11 @@
  *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
  *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
  *   7. cls       — client hydration + prose fitting keep CLS under 0.05 (Chromium only: Layout Instability API).
+ *   8. justify   — after `fitProseParagraphs`, every non-final line of justified prose ends within 1px of the box edge,
+ *                  at 16–40ic, horizontal and vertical (WebKit does not widen gaps between ideographs; the engine's
+ *                  Stage 4 line fill does it there, and is a no-op where the browser justifies)
+ *   9. words     — across the same widths no line breaks inside a word or its okurigana (お問い合わせくだ／さい,
+ *                  置き／換えます, 30万／円 …)
  *                  Headings never change line count; paragraph balancing may still move text inside a paragraph
  *                  (≈0.002 per paragraph), which pre-computing with scripts/prekern_html.mjs avoids entirely.
  */
@@ -82,6 +87,20 @@ const PAGES = {
     `<script>window.__cls=0;try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__cls+=e.value}).observe({type:"layout-shift",buffered:true});window.__clsSupported=true}catch(e){window.__clsSupported=false}</script>`
   ),
 };
+
+const JUSTIFY_PROSE = [
+  "XBRは、問い合わせフォームの「お問い合わせください」を、その場で金額が出るQuote Simulatorに置き換えます。導入は最短2週間、初期費用は30万円から。SlackやGoogle Sheets、kintoneともつながり、月120件の見積もりを8割ほど自動化した例もあります。",
+  "和文と欧文を混ぜて組むとき、まず目につくのは大きさと太さの差です。数字の読みやすさと丸み（ROND軸）を細かく選べるからです。v1.2.5では、等幅数字や字形の切り替えも使えます。",
+  "箱組みは、行頭と行末を一直線に揃え、本文を一枚の四角い面として見せる組み方です。「、」や「。」を行頭に置かず、語の途中でも折り返さず、ひとかたまりのまま保ちます。",
+  "私たちは知らないうちに視線の速さを測っています。読む人は文字の並びを意識せずに内容へ入っていけます。この見本では、縦に組んだときの収まりも確かめています。",
+];
+const JUSTIFY_WORDS = ["ください", "置き換えます", "30万円", "2週間", "読みやすさ", "細かく", "置かず", "折り返さず", "測っています", "意識せずに", "入っていけます", "確かめています", "目につく"];
+PAGES["justify.html"] = page(
+  "justify",
+  JUSTIFY_PROSE.map((t, i) => `<section><p class="ed-prose" data-j="${i}" style="font-size:17px">${formatEditorialHtml(esc("　" + t), { protect: ["Quote Simulator", "Google Sheets"] })}</p></section>`).join("\n") +
+    `<section style="height:24em"><p class="ed-prose ed-vertical" data-jv style="font-size:17px;height:20em">${formatEditorialHtml(esc("　" + JUSTIFY_PROSE[3]), { direction: "vertical" })}</p></section>` +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`
+);
 
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || "/").split("?")[0]);
@@ -227,6 +246,78 @@ for (const name of BROWSERS) {
   if (f.punctEngine > f.punctRaw + 1) fail(name, "punct", `engine ${f.punctEngine}px wider than plain ${f.punctRaw}px`);
   else pass("punctuation spacing", `engine ${f.punctEngine.toFixed(1)}px, plain ${f.punctRaw.toFixed(1)}px`);
   await tab.screenshot({ path: path.join(OUT, `${name}-features.png`), fullPage: true });
+
+  // 8–9. justify + words
+  await tab.setViewportSize({ width: 1000, height: 1400 });
+  await tab.goto(`${BASE}/justify.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const jr = await tab.evaluate(({ words }) => {
+    const issues = [];
+    const wordIssues = [];
+    let lines = 0;
+    let worst = 0;
+    let keptAki = 0;
+    const measure = (p, vertical) => {
+      const cs = getComputedStyle(p);
+      const box = p.getBoundingClientRect();
+      const edge = vertical ? box.bottom - parseFloat(cs.paddingBottom) : box.right - parseFloat(cs.paddingRight);
+      const r = document.createRange();
+      const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      const chars = [];
+      let n;
+      while ((n = w.nextNode())) {
+        if (n.parentElement.closest("rt, rp, .ed-sr-only")) continue;
+        let i = 0;
+        for (const ch of n.nodeValue) {
+          if (!/[\s\u2060\u200b]/.test(ch)) {
+            r.setStart(n, i); r.setEnd(n, i + ch.length);
+            const b = r.getClientRects()[0];
+            if (b) chars.push({ ch, lo: vertical ? b.left : b.top, hi: vertical ? b.right : b.bottom, end: vertical ? b.bottom : b.right, asEnd: Boolean(n.parentElement.closest(".ed-as-e:not([data-ed-as-edge])")) });
+          }
+          i += ch.length;
+        }
+      }
+      const ls = [];
+      for (const c of chars) {
+        const L = ls[ls.length - 1];
+        if (L && c.lo < L.hi - 2 && c.hi > L.lo + 2) { L.text += c.ch; L.end = Math.max(L.end, c.end); L.lo = Math.min(L.lo, c.lo); L.hi = Math.max(L.hi, c.hi); L.asEnd = c.asEnd; }
+        else ls.push({ text: c.ch, end: c.end, lo: c.lo, hi: c.hi, asEnd: c.asEnd });
+      }
+      return { edge, ls, fs: parseFloat(cs.fontSize) };
+    };
+    const ps = [...document.querySelectorAll("[data-j]")];
+    const pv = document.querySelector("[data-jv]");
+    for (let ic = 14; ic <= 40; ic += 2) {
+      ps.forEach((p) => (p.style.width = ic + "em"));
+      pv.style.height = Math.min(ic, 24) + "em";
+      window.__fit();
+      for (const [p, vertical] of [...ps.map((x) => [x, false]), [pv, true]]) {
+        const { edge, ls, fs } = measure(p, vertical);
+        // Below 16ic a Latin-heavy line can have too few Japanese gaps to fill within 1em each (as native justify)
+        if (ic >= 16) ls.slice(0, -1).forEach((L) => {
+          lines++;
+          const d = Math.abs(edge - L.end);
+          // A line that ends before Latin keeps its 1/8 em 和欧アキ when dropping it would pull the next word up
+          if (d > 1 && L.asEnd && d <= fs * 0.13) { keptAki++; return; }
+          worst = Math.max(worst, d);
+          if (d > 1) issues.push(`${vertical ? "V" : "H"}@${ic}ic ${d.toFixed(1)}px …${L.text.slice(-6)}`);
+        });
+        const flat = ls.map((L) => L.text).join("|");
+        for (const wd of words) {
+          for (let k = 1; k < wd.length; k++) {
+            if (flat.includes(wd.slice(0, k) + "|" + wd.slice(k))) wordIssues.push(`${vertical ? "V" : "H"}@${ic}ic ${wd.slice(0, k)}／${wd.slice(k)}`);
+          }
+        }
+      }
+    }
+    return { issues, wordIssues, lines, worst, keptAki };
+  }, { words: JUSTIFY_WORDS });
+  if (jr.issues.length) fail(name, "justify", `${jr.issues.length} of ${jr.lines} lines miss the edge, e.g. ${jr.issues.slice(0, 3).join("; ")}`);
+  else pass("justify", `${jr.lines} lines, worst ${jr.worst.toFixed(2)}px; ${jr.keptAki} kept a 1/8em 和欧アキ at the line end`);
+  if (jr.wordIssues.length) fail(name, "words", `${jr.wordIssues.length} breaks inside a word, e.g. ${jr.wordIssues.slice(0, 3).join("; ")}`);
+  else pass("words", "no break inside a word at 14–40ic");
+  await tab.screenshot({ path: path.join(OUT, `${name}-justify.png`), fullPage: true });
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

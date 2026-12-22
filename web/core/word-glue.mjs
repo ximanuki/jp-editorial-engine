@@ -86,6 +86,10 @@ export function checkWordGlue(before, after, opts = {}) {
     if (/(?:くだ|な)$/.test(a) && /^さい/.test(run)) return { glue: true, rule: "okurigana" };
     if (STEM_END_RE.test(a) && OKURIGANA_TAIL_RE.test(run)) return { glue: true, rule: "okurigana" };
     if (/[てで]$/.test(a) && TE_AUX_RE.test(run) && fits) return { glue: true, rule: "te-form" };
+    // the auxiliary itself cut by the dictionary: `入ってい|けます`, `測ってい|ます`
+    if (/[てで](?:い|お|しま|み|あ|く)$/.test(a) && fits) return { glue: true, rule: "te-form" };
+    // a polite ending never starts a word: `いけ|ます`, `換え|ました`
+    if (/^(?:ます|ました|ません|ましょう|まして)/.test(run) && new RegExp(`[${KANJI}${HIRA}]$`).test(a)) return { glue: true, rule: "okurigana" };
     if (new RegExp(`[${KANJI}][${HIRA}]*$`).test(a) && /[\u3041-\u3096]$/.test(a) && TE_LEAD_RE.test(run) && fits) {
       return { glue: true, rule: "te-form" };
     }
