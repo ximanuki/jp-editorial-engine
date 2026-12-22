@@ -2022,7 +2022,6 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         unwrapParagraphBalance(el, { keepCodeMitigation: true });
         el.style.removeProperty("--ed-fit-offset");
         changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
-        el.setAttribute("data-ed-fit", "reverted-reflow");
       }
     }
 
