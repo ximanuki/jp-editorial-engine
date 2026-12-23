@@ -434,7 +434,9 @@ for (const name of BROWSERS) {
       for (const [preset, r] of Object.entries(seam)) {
         const flat = r.lines.join("|");
         for (let i = 1; i < r.lines.length; i++) if (bad.includes(r.lines[i][0])) issues.push(`${preset}-seam: line starts with ${r.lines[i][0]}`);
-        for (const g of ["30万円", "2週間", "120件", "8割", "Quote", "Simulator", "Google", "Sheets", "Slack", "kintone", "XBR"]) if (!flat.includes(g)) issues.push(`${preset}-seam: ${g} split`);
+        // A figure binds to the one counter ideograph after it (`2週`); `2週／間` is an ordinary character-level break
+        for (const g of ["30万円", "2週", "120件", "8割", "Quote", "Simulator", "Google", "Sheets", "Slack", "kintone", "XBR"]) if (!flat.includes(g)) issues.push(`${preset}-seam: ${g} split`);
+        if (preset !== "book" && !flat.includes("2週間")) issues.push(`${preset}-seam: 2週／間`);
         if (preset !== "book") for (const wd of ["フォーム", "ください", "その場で", "金額", "導入", "最短", "費用", "見積もり", "自動化", "あります"]) {
           for (let k = 1; k < wd.length; k++) if (flat.includes(wd.slice(0, k) + "|" + wd.slice(k))) issues.push(`${preset}-seam: ${wd.slice(0, k)}／${wd.slice(k)}`);
         }
