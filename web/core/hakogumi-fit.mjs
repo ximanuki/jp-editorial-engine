@@ -2446,12 +2446,13 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       const afterRect = el.getBoundingClientRect();
       const afterBlockPx = isVertical ? afterRect.width : afterRect.height;
       if (Math.abs(afterBlockPx - shownBlockPx) > 0.5) {
+        // The oversized-<code> break hints stay: they remove a visible hole in the line before the code, which is a
+        // defect, not a refinement (prekern_html.mjs bakes them in, so static pages do not shift at all).
         unwrapLineFill(el);
         unwrapLastLineSpans(el);
-        unwrapParagraphBalance(el);
+        unwrapParagraphBalance(el, { keepCodeMitigation: true });
         el.style.removeProperty("--ed-fit-offset");
-        changed = false;
-        el.setAttribute("data-ed-fit", "reverted-reflow");
+        changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
       }
     }
 
