@@ -218,7 +218,8 @@ export declare function planChunkBoxes(
 };
 /**
  * `[start, end)` ranges that must never break at any level and that the browser would break at character level
- * (`30万円`, `二〇二六`, `5㎜`, a protected term). `¥12,800` or `25℃` need no box: browsers keep them natively.
+ * (`30万円`, `二〇二六`, `5㎜`, the Japanese parts of a protected term). `¥12,800`, `25℃` or a word in Latin letters
+ * need no box: browsers keep them natively. A space inside a protected term stays a break opportunity.
  */
 export declare function findKeepRanges(text: string, options?: { protect?: string[] }): Array<[number, number]>;
 export declare function toEditorialSegments(text: string, options?: EditorialOptions): string[];

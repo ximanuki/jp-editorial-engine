@@ -160,6 +160,9 @@ test("inseparable groups: figure + unit or counter and kanji numbers get a box o
   assert.deepEqual(findKeepRanges("10:30"), []);
   // A protected term is one group
   assert.deepEqual(findKeepRanges("新製品の青空文庫です", { protect: ["青空文庫"] }), [[4, 8]]);
+  // A space inside a protected term stays a break opportunity, and a part in Latin letters needs no box
+  assert.deepEqual(findKeepRanges("表はGoogle Sheetsに置く", { protect: ["Google Sheets"] }), []);
+  assert.deepEqual(findKeepRanges("XBR 見積もりシステムを使う", { protect: ["XBR 見積もりシステム"] }), [[4, 12]]);
 });
 
 test("boxes: keep spans hold at every level, split glue opens with its fold, plain chunks get no box", () => {

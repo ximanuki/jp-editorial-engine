@@ -158,7 +158,9 @@ function isNativelyKept(rule, a, b) {
  * Inseparable groups the engine has to hold itself when the browser breaks at character level (書籍の基準):
  * maximal runs of characters joined by a boundary that is forbidden at every level, where at least one of those
  * boundaries is not enforced natively. Returns `[start, end)` code-unit ranges, in order, never overlapping.
- * `protect` adds terms the caller wants kept whole (product names).
+ * `protect` adds terms the caller wants kept whole (product names). A space inside a term stays a legitimate break
+ * opportunity, as everywhere else in this module (`Google／Sheets`), and a part in Latin letters needs no box: the
+ * browser never breaks inside it. So only the parts a character-level break could split are returned.
  *
  * @param {string} text
  * @param {{ protect?: string[] }} [opts]
@@ -202,7 +204,9 @@ export function findKeepRanges(text, opts = {}) {
   for (const term of terms) {
     let at = s.indexOf(term);
     while (at >= 0) {
-      ranges.push([at, at + term.length]);
+      for (const part of term.matchAll(/\S+/g)) {
+        if (part[0].length > 1 && /[^\u0000-\u024f]/.test(part[0])) ranges.push([at + part.index, at + part.index + part[0].length]);
+      }
       at = s.indexOf(term, at + term.length);
     }
   }

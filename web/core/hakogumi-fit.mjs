@@ -2019,6 +2019,38 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
   return { edge, lines, fontSizePx: parseFloat(cs.fontSize) || 16 };
 }
 
+/** The `.ed-as-e` box a line ends with, if it still carries its 1/8 em 和欧アキ there (not trimmed by `data-ed-as-edge`). */
+function _keptLineEndAutospace(el, L) {
+  const last = L.items[L.items.length - 1];
+  const host = last && last.node.parentElement ? last.node.parentElement.closest(".ed-as-e") : null;
+  if (!host || !el.contains(host) || host.hasAttribute("data-ed-as-edge")) return null;
+  if (last.end < (last.node.nodeValue || "").trimEnd().length) return null;
+  const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+  let lastText = null;
+  while (w.nextNode()) if ((w.currentNode.nodeValue || "").trim()) lastText = w.currentNode;
+  return lastText === last.node ? host : null;
+}
+
+/** Of the fill targets of a line, those whose text node is covered from its first to its last character. */
+function _wholeNodeTargets(targets) {
+  const byNode = new Map();
+  for (const it of targets) {
+    if (!byNode.has(it.node)) byNode.set(it.node, []);
+    byNode.get(it.node).push(it);
+  }
+  const out = [];
+  for (const [node, list] of byNode) {
+    list.sort((a, b) => a.start - b.start);
+    let at = 0;
+    for (const it of list) {
+      if (it.start !== at) break;
+      at = it.end;
+    }
+    if (at === (node.nodeValue || "").length && list[0].start === 0) out.push(...list);
+  }
+  return out;
+}
+
 function _lineText(L) {
   return L.items.map((it) => it.node.nodeValue.slice(it.start, it.end)).join("");
 }
@@ -2114,42 +2146,98 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
     const L = geo.lines[i];
     const slack0 = geo.edge - L.endPx - _FILL_SAFETY_PX;
     if (!(slack0 > _FILL_MIN_PX - _FILL_SAFETY_PX)) continue;
-    const lastIdx = L.items.length - 1;
-    const targets = L.items.filter((it, k) => it.unit && !(k === lastIdx && L.endsWithUnit));
+    const fillTargets = (line) => {
+      const lastIdx = line.items.length - 1;
+      return line.items.filter((it, k) => it.unit && !(k === lastIdx && line.endsWithUnit));
+    };
+    let targets = fillTargets(L);
     if (!targets.length) continue;
-    const spans = _wrapFillRuns(targets);
-    let per = Math.min(maxPer, slack0 / targets.length);
+    const tailHost = _keptLineEndAutospace(el, L);
+    let spans = [];
+    let per = 0;
     let good = 0;
-    let bad = Infinity;
-    for (let step = 0; step < 8; step++) {
-      _setFill(spans, per);
+    const tryFill = (line) => {
+      spans = _wrapFillRuns(targets);
+      per = Math.min(maxPer, slack0 / targets.length);
+      good = 0;
+      let bad = Infinity;
+      for (let step = 0; step < 10; step++) {
+        _setFill(spans, per);
+        geo = _lineFillGeometry(el, gSeg, range, isVertical);
+        const now = geo.lines[i];
+        const intact = now && _lineText(now) === texts[i] && geo.lines.length === texts.length;
+        if (!intact || now.endPx > geo.edge + 0.5) {
+          // The line rewrapped: WebKit's line breaker can need a few px more than the glyph boxes show
+          bad = per;
+          per = (good + bad) / 2;
+          if (bad - good < 0.02) break;
+          continue;
+        }
+        const added = now.endPx - line.endPx;
+        if (step === 0 && added < 0.2 * per * targets.length) {
+          // The browser absorbed the spacing into its own justification: nothing to fill here
+          break;
+        }
+        good = per;
+        const rest = geo.edge - now.endPx - _FILL_SAFETY_PX;
+        if (Math.abs(rest) <= 0.35 || per >= maxPer) break;
+        let next = added > 0.01 ? per * (slack0 / added) : per + rest / targets.length;
+        next = Math.min(maxPer, next);
+        if (next >= bad - 0.01) next = (good + bad) / 2;
+        if (Math.abs(next - per) < 0.005) break;
+        per = next;
+      }
+    };
+    const dropSpans = () => {
+      for (const sp of spans) {
+        const parent = sp.parentNode;
+        while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
+        parent.removeChild(sp);
+        parent.normalize();
+      }
+      spans = [];
       geo = _lineFillGeometry(el, gSeg, range, isVertical);
-      const now = geo.lines[i];
-      const intact = now && _lineText(now) === texts[i] && geo.lines.length === texts.length;
-      if (!intact || now.endPx > geo.edge + 0.5) {
-        // The line rewrapped: WebKit's line breaker can need a few px more than the glyph boxes show
-        bad = per;
-        per = (good + bad) / 2;
-        if (bad - good < 0.02) break;
-        continue;
+    };
+    tryFill(L);
+    if (!(good > 0)) {
+      // Cutting a text node costs the line its kerning across the cut (WebKit shapes each text node on its own), and a
+      // line with a pixel of slack cannot afford that: it rewraps before any spacing is added. Such a line is filled
+      // through the text nodes that take the fill whole, which need no cut.
+      dropSpans();
+      const again = geo.lines.length === texts.length ? geo.lines[i] : null;
+      targets = again && _lineText(again) === texts[i] ? _wholeNodeTargets(fillTargets(again)) : [];
+      if (targets.length) {
+        tryFill(again);
+        if (!(good > 0)) dropSpans();
       }
-      const added = now.endPx - L.endPx;
-      if (step === 0 && added < 0.2 * per * targets.length) {
-        // The browser absorbed the spacing into its own justification: nothing to fill here
-        break;
-      }
-      good = per;
-      const rest = geo.edge - now.endPx - _FILL_SAFETY_PX;
-      if (Math.abs(rest) <= 0.35 || per >= maxPer) break;
-      let next = added > 0.01 ? per * (slack0 / added) : per + rest / targets.length;
-      next = Math.min(maxPer, next);
-      if (next >= bad) next = (good + bad) / 2;
-      if (Math.abs(next - per) < 0.005) break;
-      per = next;
     }
     if (good > 0) {
       if (good !== per) {
         _setFill(spans, good);
+        geo = _lineFillGeometry(el, gSeg, range, isVertical);
+      }
+      // A line end that kept its 1/8 em 和欧アキ (dropping it would have pulled the next word up): now that the line
+      // is full the next word no longer fits, so the アキ goes and its width is spread over the line as well.
+      if (tailHost && good < maxPer) {
+        const holds = (g) => g.lines.length === texts.length && g.lines[i] && _lineText(g.lines[i]) === texts[i] && g.lines[i].endPx <= g.edge + 0.5;
+        tailHost.setAttribute("data-ed-as-edge", "1");
+        let g2 = _lineFillGeometry(el, gSeg, range, isVertical);
+        if (holds(g2)) {
+          const rest2 = g2.edge - g2.lines[i].endPx - _FILL_SAFETY_PX;
+          for (const share of [1, 0.6]) {
+            if (!(rest2 > 0.35)) break;
+            const per2 = Math.min(maxPer, good + (rest2 * share) / targets.length);
+            _setFill(spans, per2);
+            g2 = _lineFillGeometry(el, gSeg, range, isVertical);
+            if (holds(g2)) {
+              good = per2;
+              break;
+            }
+            _setFill(spans, good);
+          }
+        } else {
+          tailHost.removeAttribute("data-ed-as-edge");
+        }
         geo = _lineFillGeometry(el, gSeg, range, isVertical);
       }
       // A loose line with few Japanese gaps: once they reach the cap, the rest goes to its word spaces
@@ -2160,14 +2248,6 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
         geo = _lineFillGeometry(el, gSeg, range, isVertical);
       }
       filled++;
-    } else {
-      for (const sp of spans) {
-        const parent = sp.parentNode;
-        while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
-        parent.removeChild(sp);
-        parent.normalize();
-      }
-      geo = _lineFillGeometry(el, gSeg, range, isVertical);
     }
   }
   if (!filled) {
@@ -2513,7 +2593,11 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     // Layout-shift guard: the block size the reader currently sees is the reference.
     // Spans left by an earlier fit at another width (resize) belong to that width's lines, so the reference is the
     // natural setting at this width: that is what the reader saw before any refinement (SSR / first paint).
-    const hadRuntime = unwrapLineFill(el) + unwrapLastLineSpans(el) + unwrapParagraphBalance(el) + unwrapSoftFolds(el) > 0;
+    // The offset an earlier fit chose is part of that fit too: left in place, the reference could sit a line off the
+    // natural setting and every fit at the new width would be taken back.
+    const hadOffset = allowFitOffset && el.style.getPropertyValue("--ed-fit-offset") !== "";
+    if (hadOffset) el.style.removeProperty("--ed-fit-offset");
+    const hadRuntime = unwrapLineFill(el) + unwrapLastLineSpans(el) + unwrapParagraphBalance(el) + unwrapSoftFolds(el) > 0 || hadOffset;
     const shownRect = hadRuntime ? el.getBoundingClientRect() : rect;
     const shownBlockPx = isVertical ? shownRect.width : shownRect.height;
 
@@ -2560,6 +2644,10 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         for (const d of candidates) {
           el.style.setProperty("--ed-fit-offset", `${d}em`);
           const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+          // An offset that adds or drops a line would be undone by the layout-shift guard below, and the whole fit
+          // with it. Soft folds make that common (a small squeeze pulls a lone particle up a line), so such an
+          // offset is not a candidate unless reflow is allowed.
+          if (!opts.allowReflow && m.lineCount !== base.lineCount) continue;
           const sc = scoreHakogumiCandidate(m, d, base);
           if (sc < bestScore - 0.015) {
             bestScore = sc;
@@ -2690,6 +2778,12 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         unwrapSoftFolds(el);
         el.style.removeProperty("--ed-fit-offset");
         changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
+        // The natural setting still has to reach the edge where the browser does not justify Japanese: the line
+        // fill never moves a break (it takes itself back if one would move), so it is safe to run here.
+        if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
+          if (_trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
+          if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
+        }
       }
     }
 
