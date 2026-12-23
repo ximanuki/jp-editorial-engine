@@ -11,6 +11,7 @@ import {
   DEFAULT_BREAK_LEVEL,
   resolveBreakLevel,
   findSoftBreakOffsets,
+  findInnerBreakOffsets,
   planChunkBoxes,
   findKeepRanges,
   segmentJapaneseWords,
@@ -107,6 +108,10 @@ test("stylesheet: the level decides word-break, the glue and whether soft folds 
   assert.ok(!/\[data-ed-keep\][^{]*\{[^}]*white-space/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")));
   // Print (PDF pipeline) stays at phrase level: soft folds give no break there
   assert.match(readRel("../assets/editorial-hakogumi.css"), /wbr\[data-ed-soft\] \{\s*display: none;/);
+  // Inner folds are dormant in every stylesheet state; only the fitter's `="on"` makes one a break opportunity
+  assert.match(css, /wbr\[data-ed-inner\] \{\s*display: none;/);
+  assert.match(css, /wbr\[data-ed-inner="on"\] \{\s*display: inline;/);
+  assert.match(readRel("../assets/editorial-hakogumi.css"), /wbr\[data-ed-inner\] \{\s*display: none;/);
 });
 
 test("word level: a line may also break before a particle that follows a content word", () => {
@@ -150,6 +155,77 @@ test("word level: the last line of a block never ends up as a stub", () => {
   for (const off of last.soft) assert.ok(Array.from(last.text.slice(off).replace(/[。、]/g, "")).length >= 4, last.text);
 });
 
+const dictBounds = (w) => {
+  const out = [];
+  let at = 0;
+  for (const part of new Intl.Segmenter("ja", { granularity: "word" }).segment(w)) {
+    if (at > 0) out.push(at);
+    at += part.segment.length;
+  }
+  return out;
+};
+const innerOf = (w) => {
+  const soft = findSoftBreakOffsets(w, dictBounds(w));
+  const inner = findInnerBreakOffsets(w, dictBounds(w), soft);
+  let out = "";
+  let at = 0;
+  for (const off of inner) {
+    out += w.slice(at, off) + "／";
+    at = off;
+  }
+  return out + w.slice(at);
+};
+
+test("inner folds: only at the seam of a compound, two characters on each side, never inside okurigana or katakana", () => {
+  // A kanji that follows a kanji stem and its okurigana opens a new part of the compound
+  assert.equal(innerOf("お問い合わせください"), "お問い／合わせください");
+  assert.equal(innerOf("置き換えます。"), "置き／換えます。");
+  assert.equal(innerOf("折り返さず、"), "折り／返さず、");
+  assert.equal(innerOf("引っ越しの"), "引っ／越しの");
+  assert.equal(innerOf("取り扱いを"), "取り／扱いを");
+  // Never inside okurigana, an inflection or a hiragana word; never inside katakana or Latin
+  assert.equal(innerOf("読みやすさは"), "読みやすさは");
+  assert.equal(innerOf("入っていけます"), "入っていけます");
+  assert.equal(innerOf("進められるよう、"), "進められるよう、");
+  assert.equal(innerOf("スマートフォンの"), "スマートフォンの");
+  assert.equal(innerOf("Simulatorに"), "Simulatorに");
+  // A kanji that only closes the word before it is no seam (`組み方`, `買い物`, `使い方`)
+  assert.equal(innerOf("組み方です。"), "組み方です。");
+  assert.equal(innerOf("買い物を"), "買い物を");
+  assert.equal(innerOf("使い方を"), "使い方を");
+  // A one-character prefix is not left alone, and hiragana alone is no stem (`その場で`)
+  assert.equal(innerOf("お知らせします"), "お知らせします");
+  assert.equal(innerOf("その場で"), "その場で");
+  // Never where a soft fold already is, and the last line of a block keeps its tail
+  assert.deepEqual(findInnerBreakOffsets("取り扱いを", dictBounds("取り扱いを"), [2]), []);
+  assert.deepEqual(findInnerBreakOffsets("置き換えます。", dictBounds("置き換えます。"), [], { minTailChars: 6 }), []);
+});
+
+test("inner folds: in the markup they are dormant wbr of their own; chunks and split helpers carry them", () => {
+  const chunks = segmentJapaneseBreaks("フォームの「お問い合わせください」を、Quote Simulatorに置き換えます。", { protect: ["Quote Simulator"], minTailChars: 0 });
+  const withInner = chunks.filter((c) => c.inner.length).map((c) => c.text.slice(0, c.inner[0]) + "／" + c.text.slice(c.inner[0]));
+  assert.deepEqual(withInner, ["「お問い／合わせ", "置き／換えます。"]);
+  assert.equal(
+    segmentJapaneseWords("語の途中でも折り返さず、保ちます。", { softSplit: true, innerSplit: true, minTailChars: 0 }).join("|"),
+    "語の|途中|でも|折り|返さず、|保ちます。"
+  );
+  const src = "<p>問い合わせフォームの「お問い合わせください」を、その場で置き換えます。</p>";
+  const html = formatEditorialHtml(src);
+  assert.equal(textOf(html), textOf(src));
+  assert.ok(html.includes("「お問い<wbr data-ed-inner>合わせ"), html);
+  assert.ok(html.includes("置き<wbr data-ed-inner>換えます。"), html);
+  assert.ok(!/data-ed-inner="on"/.test(html), "never on in the markup");
+  assert.equal(formatEditorialHtml(html), html, "idempotent");
+  assert.ok(!formatEditorialHtml(src, { innerBreaks: false }).includes("data-ed-inner"));
+  assert.ok(formatEditorialHtml(src, { innerBreaks: false }).includes("data-ed-soft"));
+  assert.ok(!formatEditorialHtml(src, { softBreaks: false }).includes("data-ed-inner"), "phrase-level markup has neither fold");
+  // No nowrap box spans an inner fold, and a fold never falls inside an inseparable group
+  const plan = planChunkBoxes("「ここ」を取り扱い", [4], { inner: [7] });
+  assert.deepEqual(plan.parts.map((p) => p.fold), [null, "soft", "inner"]);
+  assert.equal(plan.outerGlue && plan.split, true, "the outer box is the one the level opens");
+  assert.deepEqual(planChunkBoxes("30万円から", [], { inner: [2] }).parts.map((p) => p.fold), [null]);
+});
+
 test("inseparable groups: figure + unit or counter and kanji numbers get a box only where the browser would break", () => {
   const t = "初期費用は30万円、5㎜と二〇二六年と25℃と¥12,800";
   const kept = findKeepRanges(t).map(([a, b]) => t.slice(a, b));
@@ -170,8 +246,8 @@ test("boxes: keep spans hold at every level, split glue opens with its fold, pla
     outerGlue: false,
     split: false,
     parts: [
-      { glue: false, runs: [{ text: "気温", keep: false }] },
-      { glue: false, runs: [{ text: "は", keep: false }] },
+      { glue: false, fold: null, runs: [{ text: "気温", keep: false }] },
+      { glue: false, fold: "soft", runs: [{ text: "は", keep: false }] },
     ],
   });
   // `」／は`: the browser would break there anyway, so the box must open while the fold is live
@@ -217,6 +293,7 @@ test("markup: rehype emits the same folds and boxes as the HTML formatter", () =
   for (const kids of [
     [T("詳細は「ここ」は68％でした。受付は10:30〜18:00です。")],
     [T("価格は"), El("strong", [T("12,800円")]), T("です。見積もり"), El("em", [T("を")]), T("出します。")],
+    [T("フォームの「お問い合わせください」を、その場で置き換えます。語の途中でも折り返さず、保ちます。")],
   ]) {
     const tree = { type: "root", children: [El("p", JSON.parse(JSON.stringify(kids)))] };
     rehypeEditorial({ preset: "editorial", breakLevel: "char" })(tree);
@@ -228,6 +305,14 @@ test("markup: rehype emits the same folds and boxes as the HTML formatter", () =
   const noSoft = { type: "root", children: [El("p", [T("受付は10:30〜18:00です。")])] };
   rehypeEditorial({ softBreaks: false })(noSoft);
   assert.ok(!JSON.stringify(noSoft).includes("dataEdSoft"));
+  const inner = (opts) => {
+    const tree = { type: "root", children: [El("p", [T("語の途中でも折り返さず、保ちます。")])] };
+    rehypeEditorial(opts)(tree);
+    return JSON.stringify(tree).includes("dataEdInner");
+  };
+  assert.equal(inner({}), true);
+  assert.equal(inner({ innerBreaks: false }), false);
+  assert.equal(inner({ softBreaks: false }), false);
 });
 
 test("markup: React element mode emits the same folds and boxes, and breakLevel sets data-ed-break", () => {
@@ -305,6 +390,21 @@ test("fitter: line openings are slack over gaps, the last line is free; soft fol
   assert.deepEqual(solve(-1), [0, 2], "no folds: first chunk alone");
   assert.deepEqual(solve(0), [1, 2], "a fold after the first chunk: the break moves to the phrase boundary");
   assert.deepEqual(solve(1), [0, 2]);
+  // An inner fold splits a word: the composer takes it to close a wide-open line, not for a small gain.
+  // Three lines of 10em. The second and third chunk are one word with a fold between them: with whole words the first
+  // line holds 6em (0.8em per gap), with the fold it holds 9em.
+  const chunk = (startEm, widthEm, innerAfter = false) => ({ startPx: startEm * 20, endPx: (startEm + widthEm) * 20, visLen: widthEm, coreLen: widthEm, justSlots: widthEm, innerAfter });
+  const wide = (cost) =>
+    solveKnuthPlassLineBreaks([chunk(0, 6), chunk(6, 3, true), chunk(9, 4), chunk(13, 3), chunk(16, 5), chunk(21, 4)], {
+      targetLines: 3, contentDimPx: 205, fontSizePx: 20, minLastCore: 1, ...(cost === undefined ? {} : { innerBreakCost: cost }),
+    }).breaks;
+  assert.deepEqual(wide(), [1, 3], "the fold closes a line that would open 0.8em");
+  assert.deepEqual(wide(1e6), [0, 3], "priced out, every word stays whole");
+  // Where whole words already set well, the fold is left alone: 9 + 9 + 4 against 5|4 + 9 + 4
+  const fine = solveKnuthPlassLineBreaks([chunk(0, 5, true), chunk(5, 4), chunk(9, 9), chunk(18, 4), chunk(22, 3)], {
+    targetLines: 3, contentDimPx: 205, fontSizePx: 20, minLastCore: 1,
+  }).breaks;
+  assert.deepEqual(fine, [1, 2]);
 });
 
 test("audit: character-level text is not reported as split words; soft folds are legitimate at the word level", () => {
@@ -590,6 +690,124 @@ test(
       assert.deepEqual(r.optIn.problems, [], "same lines, same height, same text, openings within the allowance");
       assert.ok(r.optIn.softEndsAfter < r.optIn.softEndsBefore, `fewer lines end at a fold: ${JSON.stringify(r.optIn)}`);
       assert.equal(r.restored, true, "unwrapParagraphBalance puts soft folds back");
+    } finally {
+      await cdp.close();
+    }
+  }
+);
+
+test(
+  "Chromium: inner folds — a word is split at a seam only in a paragraph that opens past 0.3em; lines and height stay",
+  { skip: !hasChrome },
+  async () => {
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+    const css = readRel("../assets/editorial-web.css");
+    const hakUrl = pathToFileURL(path.join(repoRoot, "web", "core", "hakogumi-fit.mjs")).href;
+    const texts = {
+      // `「お問い合わせください」` does not fit on the first line and cannot fold: that line opens far past 0.3em
+      mixed:
+        "XBRは、問い合わせフォームの「お問い合わせください」を、その場で金額が出るQuote Simulatorに置き換えます。導入は最短2週間、初期費用は30万円から。SlackやGoogle Sheets、kintoneともつながり、月120件の見積もりを8割ほど自動化した例もあります。",
+      // Stays within 0.3em with every word whole, although it holds seams too (`折り／返し`)
+      prose:
+        "スマートフォンの画面で長い文章を読むとき、行の折り返しかたひとつで読みやすさは大きく変わります。この記事では、文章を組む作業を、誰が担当しても同じ品質で進められるよう、三つの基準に分けて説明します。基準は媒体ごとに決まっていて、書籍と記事と画面では、求められるものが少しずつ違います。",
+    };
+    const protect = ["Quote Simulator", "Google Sheets"];
+    const cdp = await launchChromeCdp({ prefix: "jp-ed-inner-", extraArgs: ["--allow-file-access-from-files"] });
+    const tmpHtml = path.join(cdp.tmpDir, "inner.html");
+    try {
+      let body = "";
+      for (const [key, text] of Object.entries(texts)) {
+        body += `<section data-ed-preset="editorial"><p class="ed-prose" id="web-${key}">${formatEditorialHtml(text, { protect })}</p></section>`;
+        body += `<section data-ed-preset="ui"><p class="ed-prose" id="ui-${key}">${formatEditorialHtml(text, { protect })}</p></section>`;
+      }
+      fs.writeFileSync(
+        tmpHtml,
+        `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><style>${css}
+          body { font-family: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "IPAGothic", sans-serif; font-size: 16px; line-height: 1.85; margin: 16px; }
+          p { margin: 0 0 16px; }</style></head><body>${body}</body></html>`,
+        "utf8"
+      );
+      const { targetInfos } = await cdp.call("Target.getTargets");
+      const { sessionId } = await cdp.call("Target.attachToTarget", {
+        targetId: targetInfos.find((t) => t.type === "page").targetId,
+        flatten: true,
+      });
+      await cdp.call("Page.enable", {}, sessionId);
+      await cdp.call("Runtime.enable", {}, sessionId);
+      await cdp.call("Emulation.setDeviceMetricsOverride", { width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await cdp.navigateAndWait(pathToFileURL(tmpHtml).href, sessionId);
+      const evalRes = await cdp.call(
+        "Runtime.evaluate",
+        {
+          expression: `(async () => {
+            const hak = await import(${JSON.stringify(hakUrl)});
+            await document.fonts.ready;
+            for (const p of document.querySelectorAll("p")) {
+              const cs = getComputedStyle(p);
+              const fs = parseFloat(cs.fontSize);
+              p.style.width = (20 * (fs + (parseFloat(cs.letterSpacing) || 0)) + 0.5).toFixed(2) + "px";
+            }
+            const snap = () => Object.fromEntries(Array.from(document.querySelectorAll("p"), (p) => {
+              const open = hak.measureLineOpenings(p);
+              const on = Array.from(p.querySelectorAll('wbr[data-ed-inner="on"]'), (w) => {
+                const r = document.createRange();
+                r.setStart(p, 0);
+                r.setEndBefore(w);
+                const at = r.toString().length;
+                return p.textContent.slice(at - 2, at) + "／" + p.textContent.slice(at, at + 2);
+              });
+              return [p.id, { max: open.maxOpeningEm, lines: open.lines.map((l) => l.text), on, height: p.getBoundingClientRect().height, text: p.textContent }];
+            }));
+            const natural = snap();
+            hak.fitProseParagraphs(document, { force: true, innerFolds: false });
+            const whole = snap();
+            hak.fitProseParagraphs(document, { force: true });
+            const fitted = snap();
+            hak.unwrapParagraphBalance(document);
+            const restored = document.querySelectorAll('wbr[data-ed-inner="on"]').length === 0;
+            return { natural, whole, fitted, restored, dormant: document.querySelectorAll("wbr[data-ed-inner]").length };
+          })()`,
+          awaitPromise: true,
+          returnByValue: true,
+        },
+        sessionId
+      );
+      assert.equal(evalRes.exceptionDetails, undefined, JSON.stringify(evalRes.exceptionDetails));
+      const r = evalRes.result.value;
+      assert.ok(r.dormant > 0, "the markup carries inner folds");
+      for (const id of Object.keys(r.natural)) {
+        assert.deepEqual(r.natural[id].on, [], "nothing is on before the fitter runs");
+        assert.deepEqual(r.whole[id].on, [], "innerFolds: false keeps every word whole");
+        assert.equal(r.fitted[id].text, r.natural[id].text, "text unchanged");
+        assert.ok(Math.abs(r.fitted[id].height - r.natural[id].height) < 0.5, `${id}: the paragraph keeps its height`);
+        assert.equal(r.fitted[id].lines.length, r.natural[id].lines.length, `${id}: the paragraph keeps its line count`);
+      }
+      // The paragraph that cannot stay within 0.3em with whole words: one seam is taken, and it closes the line
+      const mixed = r.fitted["web-mixed"];
+      assert.ok(r.whole["web-mixed"].max > 0.3, `whole words leave a line open: ${r.whole["web-mixed"].max}em`);
+      assert.deepEqual(mixed.on, ["問い／合わ"], mixed.lines.join("\n"));
+      assert.ok(mixed.lines[0].endsWith("「お問い") && mixed.lines[1].startsWith("合わせください」"), mixed.lines.join("\n"));
+      assert.ok(mixed.max <= 0.3 + 1e-6 && mixed.max < r.whole["web-mixed"].max - 0.1, `${r.whole["web-mixed"].max}em -> ${mixed.max}em\n${mixed.lines.join("\n")}`);
+      // Every other break of that paragraph is still a phrase boundary or a soft fold
+      const legal = new Set();
+      let acc = 0;
+      for (const w of segmentJapaneseWords(texts.mixed, { protect, softSplit: true, innerSplit: true, minTailChars: 0 })) {
+        acc += w.replace(/\s/g, "").length;
+        legal.add(acc);
+      }
+      acc = 0;
+      for (const line of mixed.lines.slice(0, -1)) {
+        acc += line.replace(/\s/g, "").length;
+        assert.ok(legal.has(acc), `break inside a word after "${line}"\n${mixed.lines.join("\n")}`);
+      }
+      // The paragraph that stays within the allowance keeps every word whole, seams or not
+      assert.ok(r.whole["web-prose"].max <= 0.3 + 1e-6);
+      assert.deepEqual(r.fitted["web-prose"].on, []);
+      assert.deepEqual(r.fitted["web-prose"].lines, r.whole["web-prose"].lines);
+      // Left-aligned UI text never takes one
+      assert.deepEqual(r.fitted["ui-mixed"].on, []);
+      assert.deepEqual(r.fitted["ui-prose"].on, []);
+      assert.equal(r.restored, true, "unwrapParagraphBalance puts inner folds back to dormant");
     } finally {
       await cdp.close();
     }

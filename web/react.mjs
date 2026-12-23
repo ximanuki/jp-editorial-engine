@@ -134,11 +134,11 @@ function extractPlainTextFromChildren(children) {
  * (`data-ed-keep`), the glue that holds a native break (`data-ed-glue`, `data-ed-split`) and the soft folds
  * (`<wbr data-ed-soft>`) between its parts.
  */
-function renderChunkNodes(chunk, soft, keyPrefix, renderText, protect) {
-  const plan = planChunkBoxes(chunk, soft, { protect });
+function renderChunkNodes(chunk, soft, keyPrefix, renderText, protect, innerFolds = []) {
+  const plan = planChunkBoxes(chunk, soft, { protect, inner: innerFolds });
   const parts = [];
   plan.parts.forEach((part, p) => {
-    if (p > 0) parts.push(createElement("wbr", { key: `${keyPrefix}-sf-${p}`, "data-ed-soft": "" }));
+    if (p > 0) parts.push(createElement("wbr", { key: `${keyPrefix}-sf-${p}`, [part.fold === "inner" ? "data-ed-inner" : "data-ed-soft"]: "" }));
     const inner = part.runs.map((run, r) => {
       const node = renderText(run.text, `${keyPrefix}-${p}-${r}`);
       return run.keep
@@ -191,7 +191,8 @@ export function renderEditorialNodes(rawText, options = {}) {
       continue;
     }
     const renderText = (t, key) => renderWaoTokens(t, key, direction, waoIsolate, tcy);
-    nodes.push(renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options.protect));
+    const useInner = useSoft && options.innerBreaks !== false;
+    nodes.push(renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options.protect, useInner ? chunks[i].inner : []));
   }
   return nodes;
 }
@@ -424,6 +425,7 @@ export function EditorialText({
   preset,
   breakLevel,
   softBreaks = true,
+  innerBreaks = true,
   tone,
   tracking,
   darkMode = false,
@@ -457,13 +459,14 @@ export function EditorialText({
         tcy,
         direction,
         softBreaks,
+        innerBreaks,
       })
     );
   }
   return createElement(
     as,
     props,
-    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks })
+    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks, innerBreaks })
   );
 }
 

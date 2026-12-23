@@ -241,6 +241,8 @@
    - char   (字単位 / 書籍の基準): justified text breaks between any two characters kinsoku allows; 字間 at most 四分.
    - word   (語単位 / Web本文, the default): words are kept; a line may also break at the soft folds
             (`<wbr data-ed-soft>`: before a particle after a content word, between number groups); about 0.3em.
+            Where a line still opens past that, the fitter may break inside a word at a meaning boundary
+            (`<wbr data-ed-inner>`, `問い／合わせ`), in that paragraph only.
    - phrase (文節単位 / UI・図解): breaks at phrase boundaries only; soft folds stay dormant. */
 [data-ed-break="char"] {
   --ed-word-break: normal;
@@ -795,5 +797,14 @@ wbr[data-ed-soft] {
 }
 wbr[data-ed-soft="off"] {
   display: none;
+}
+/* Inner fold: a meaning boundary inside a word (`問い／合わせ`). Always dormant by itself; the fitter turns one on
+   (`="on"`) only in a paragraph of the 語 level where a line opens past the allowance, choosing for the whole
+   paragraph with its line count unchanged. Without the fit script nothing changes. */
+wbr[data-ed-inner] {
+  display: none;
+}
+wbr[data-ed-inner="on"] {
+  display: inline;
 }
 } /* end @layer editorial */

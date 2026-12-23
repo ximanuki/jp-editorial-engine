@@ -99,7 +99,7 @@ import {
 import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress, findAdjacentPunctuationPairs } from "./core/kinsoku.mjs";
-import { findSoftBreakOffsets, planChunkBoxes } from "./core/break-levels.mjs";
+import { findSoftBreakOffsets, findInnerBreakOffsets, planChunkBoxes } from "./core/break-levels.mjs";
 
 export {
   BREAK_LEVELS,
@@ -107,6 +107,7 @@ export {
   DEFAULT_BREAK_LEVEL,
   resolveBreakLevel,
   findSoftBreakOffsets,
+  findInnerBreakOffsets,
   planChunkBoxes,
 } from "./core/break-levels.mjs";
 
@@ -219,6 +220,7 @@ function prependTok(next, cur) {
  * @param {number} [options.minTailChars=4] Minimum core chars on sentence-ending token (set 0 for fixed PDF micro-fitting, 4 for responsive Web)
  * @param {boolean} [options.softSplit=false] also split at the soft folds of the 語 (`word`) level: before a
  *        particle that follows a content word, and between number groups; see `core/break-levels.mjs`
+ * @param {boolean} [options.innerSplit=false] with `softSplit`, also split at the inner folds (`問い／合わせ`)
  * @returns {string[]}
  */
 export function segmentJapaneseWords(rawText, options = {}) {
@@ -227,7 +229,8 @@ export function segmentJapaneseWords(rawText, options = {}) {
   const out = [];
   for (const c of chunks) {
     let at = 0;
-    for (const off of c.soft) {
+    const folds = options.innerSplit ? [...c.soft, ...c.inner].sort((x, y) => x - y) : c.soft;
+    for (const off of folds) {
       out.push(c.text.slice(at, off));
       at = off;
     }
@@ -237,12 +240,13 @@ export function segmentJapaneseWords(rawText, options = {}) {
 }
 
 /**
- * Same segmentation as `segmentJapaneseWords`, with the soft folds of each chunk: `{ text, soft }`, where `soft`
- * lists the code-unit offsets inside `text` at which a line may also break at the 語 (`word`) level.
+ * Same segmentation as `segmentJapaneseWords`, with the folds of each chunk: `{ text, soft, inner }`. `soft` lists
+ * the code-unit offsets inside `text` at which a line may also break at the 語 (`word`) level; `inner` lists the
+ * inner folds, the meaning boundaries inside a word (`問い／合わせ`) that the fitter may use as a last resort.
  *
  * @param {string} rawText
  * @param {{ protect?: string[], minTailChars?: number }} [options]
- * @returns {Array<{ text: string, soft: number[] }>}
+ * @returns {Array<{ text: string, soft: number[], inner: number[] }>}
  */
 export function segmentJapaneseBreaks(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText).replace(
@@ -253,22 +257,26 @@ export function segmentJapaneseBreaks(rawText, options = {}) {
   const { protect = [], minTailChars = 4 } = options;
   const finish = (toks) =>
     toks.map((x, i) => {
-      if (/^\s+$/.test(x.s) || !x.b.length && x.s.length < 4) return { text: x.s, soft: [] };
+      if (/^\s+$/.test(x.s) || !x.b.length && x.s.length < 4) return { text: x.s, soft: [], inner: [] };
       const next = i + 1 < toks.length ? toks[i + 1].s : "";
       const isBlockTail = i === toks.length - 1 || next.includes("\n") || (i === toks.length - 2 && /^\s+$/.test(next));
-      let soft = findSoftBreakOffsets(x.s, x.b, { minTailChars: isBlockTail ? minTailChars : 0 });
+      const tail = { minTailChars: isBlockTail ? minTailChars : 0 };
+      let soft = findSoftBreakOffsets(x.s, x.b, tail);
+      let inner = findInnerBreakOffsets(x.s, x.b, soft, tail);
       // A protected term never splits; the particle after it may still start a line (`Quote Simulator／に`).
-      if (x.protected && soft.length) {
-        soft = soft.filter((off) => {
+      if (x.protected && soft.length + inner.length) {
+        const outsideTerms = (off) => {
           for (const term of terms) {
             for (let at = x.s.indexOf(term); at !== -1; at = x.s.indexOf(term, at + 1)) {
               if (off > at && off < at + term.length) return false;
             }
           }
           return true;
-        });
+        };
+        soft = soft.filter(outsideTerms);
+        inner = inner.filter(outsideTerms);
       }
-      return { text: x.s, soft };
+      return { text: x.s, soft, inner };
     });
 
   const terms = Array.from(new Set([...DEFAULT_PROTECTED, ...protect])).filter(Boolean);
@@ -565,22 +573,25 @@ const GLUE_MAX_GRAPHEMES = 24;
 
 /** A soft fold of the 語 (`word`) level: live only where the stylesheet says so (justified body text). */
 const SOFT_WBR = "<wbr data-ed-soft>";
+/** An inner fold (`問い／合わせ`): dormant until the fitter turns it on in a paragraph that opens past the allowance. */
+const INNER_WBR = "<wbr data-ed-inner>";
 
 /**
  * Render one chunk (or the part of it inside one text node) with its boxes: inseparable groups
  * (`data-ed-keep`), the glue that holds a native break under `keep-all` (`data-ed-glue`) and the soft folds between
  * its parts. `renderText` turns plain text into HTML (escaping, Wao isolation).
  */
-function renderChunkBoxes(plainPiece, soft, renderText, protect) {
-  const plan = planChunkBoxes(plainPiece, soft, { protect });
+function renderChunkBoxes(plainPiece, soft, renderText, protect, inner = []) {
+  const plan = planChunkBoxes(plainPiece, soft, { protect, inner });
   const html = plan.parts
     .map((part) => {
-      const inner = part.runs
+      const body = part.runs
         .map((run) => (run.keep ? `<span class="ed-nowrap" data-ed-keep>${renderText(run.text)}</span>` : renderText(run.text)))
         .join("");
-      return part.glue ? `<span class="ed-nowrap" data-ed-glue>${inner}</span>` : inner;
+      const fold = part.fold === "inner" ? INNER_WBR : part.fold === "soft" ? SOFT_WBR : "";
+      return fold + (part.glue ? `<span class="ed-nowrap" data-ed-glue>${body}</span>` : body);
     })
-    .join(SOFT_WBR);
+    .join("");
   if (!plan.outerGlue) return html;
   return `<span class="ed-nowrap" data-ed-glue${plan.split ? " data-ed-split" : ""}>${html}</span>`;
 }
@@ -856,12 +867,15 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
   const chunks = trimBody ? segmentJapaneseBreaks(trimBody, options) : [];
   const segs = chunks.map((c) => c.text);
   const useSoft = options.softBreaks !== false && joinerMode !== "wj";
+  const useInner = useSoft && options.innerBreaks !== false;
 
   const validBreaks = new Set();
   const softBreaks = new Set();
+  const innerBreaks = new Set();
   let acc = leadLen;
   for (let s = 0; s < segs.length; s++) {
     if (useSoft) for (const off of chunks[s].soft) softBreaks.add(acc + off);
+    if (useInner) for (const off of chunks[s].inner) innerBreaks.add(acc + off);
     acc += segs[s].length;
     if (s + 1 < segs.length && !/^\s+$/.test(segs[s]) && !/^\s+$/.test(segs[s + 1])) {
       validBreaks.add(acc);
@@ -903,9 +917,13 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
           buf.push(useWao ? isolateWaoTokensHtml(safeSeg, { direction: dir, tcy: useTcy }) : safeSeg);
         } else {
           const soft = [];
-          for (let k = 1; k < piece.length; k++) if (softBreaks.has(pieceOffset + k)) soft.push(k);
+          const inner = [];
+          for (let k = 1; k < piece.length; k++) {
+            if (softBreaks.has(pieceOffset + k)) soft.push(k);
+            else if (innerBreaks.has(pieceOffset + k)) inner.push(k);
+          }
           const renderText = (t) => (useWao ? isolateWaoTokensHtml(escapeHtml(t), { direction: dir, tcy: useTcy }) : escapeHtml(t));
-          buf.push(renderChunkBoxes(piece, soft, renderText, options.protect));
+          buf.push(renderChunkBoxes(piece, soft, renderText, options.protect, inner));
         }
       }
     }
@@ -981,11 +999,11 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
       // Two text items with nothing between them (an input `<wbr>` was dropped for idempotency):
       // re-emit the opportunity when the boundary is still a valid break.
       prevTextItem &&
-      (validBreaks.has(item.start) || softBreaks.has(item.start)) &&
+      (validBreaks.has(item.start) || softBreaks.has(item.start) || innerBreaks.has(item.start)) &&
       !/\s$/.test(prevTextItem.norm) &&
       !/^\s/.test(item.norm)
     ) {
-      out.push(validBreaks.has(item.start) ? "<wbr>" : SOFT_WBR);
+      out.push(validBreaks.has(item.start) ? "<wbr>" : softBreaks.has(item.start) ? SOFT_WBR : INNER_WBR);
     }
 
     out.push(rendered);

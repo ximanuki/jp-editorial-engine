@@ -201,6 +201,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
     typeof opts.safetyMarginPx === "number" ? opts.safetyMarginPx : Math.max(1.0, fontSizePx * 0.08);
   const maxCompressionEm = typeof opts.maxCompressionEm === "number" ? opts.maxCompressionEm : -0.02;
   const softBreakCost = typeof opts.softBreakCost === "number" ? opts.softBreakCost : 0.012;
+  const innerBreakCost = typeof opts.innerBreakCost === "number" ? opts.innerBreakCost : 0.4;
 
   if (N < 2 || M < N || contentDimPx <= 0 || fontSizePx <= 0) return null;
 
@@ -315,6 +316,9 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
           if (segments[j].insideProtectedAfter) cost += 0.002;
           // Ending a line at a soft fold starts the next one with a particle: only worth it for a real gain.
           if (segments[j].softAfter) cost += softBreakCost;
+          // Ending a line at an inner fold splits a word (`問い／合わせ`): a last resort, worth it only where it takes
+          // a line out of the range the river surcharges above punish.
+          if (segments[j].innerAfter) cost += innerBreakCost;
           if (cost < dp[line][j]) {
             dp[line][j] = cost;
             prevBreak[line][j] = i - 1;
@@ -364,6 +368,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
     let maxStretch = 0;
     let minExtra = 0;
     let protectedSplits = 0;
+    let innerSplits = 0;
     let sStart = 0;
     for (let l = 0; l < N; l++) {
       const sEnd = l < N - 1 ? breaks[l] : M - 1;
@@ -371,6 +376,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
       const info = lineInfo(sStart, sEnd, l === 0);
       if (l < N - 1) {
         if (segments[sEnd].insideProtectedAfter) protectedSplits++;
+        if (segments[sEnd].innerAfter) innerSplits++;
         if (!info.allCode && info.visLen >= 4) validExps.push(info.expEm);
         if (!info.allCode && info.visLen >= 2) {
           if (info.expEm > maxStretch) maxStretch = info.expEm;
@@ -407,7 +413,8 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
       overStretchCount * 0.5 +
       widowPen +
       meanPen +
-      protectedSplits * 0.002;
+      protectedSplits * 0.002 +
+      innerSplits * innerBreakCost;
 
     if (!bestResult || trueObj < bestResult.trueObj - 1e-9) {
       bestResult = {
@@ -561,6 +568,12 @@ export function unwrapParagraphBalance(el, opts = {}) {
     w.removeAttribute("data-ed-kp-wbr");
     w.style.removeProperty("display");
     if (!w.getAttribute("style")?.trim()) w.removeAttribute("style");
+    count++;
+  }
+  // Inner folds the composer turned on go back to dormant
+  const innerOn = Array.from(el.querySelectorAll('wbr[data-ed-inner="on"]'));
+  for (let i = 0; i < innerOn.length; i++) {
+    innerOn[i].setAttribute("data-ed-inner", "");
     count++;
   }
   if (!opts.keepCodeMitigation) {
@@ -893,11 +906,15 @@ function _isElementHidden(el) {
   return cs.display === "none" || cs.visibility === "hidden";
 }
 
-function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0) {
+function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0, extractOpts = {}) {
   if (el.querySelector(_KP_SKIP_BLOCK_DESC_SEL)) return null;
   // A soft fold (`<wbr data-ed-soft>`) is a boundary only while it is live: not dormant at this level, not taken back.
+  // An inner fold (`<wbr data-ed-inner>`) is one only once it is on, or while the composer is asked to consider them.
   const softLive = _softFoldsLive(el);
-  const isDeadSoft = (w) => w.hasAttribute("data-ed-soft") && (!softLive || w.getAttribute("data-ed-soft") === "off");
+  const offerInner = Boolean(extractOpts.innerFolds) && softLive;
+  const isDeadSoft = (w) =>
+    (w.hasAttribute("data-ed-soft") && (!softLive || w.getAttribute("data-ed-soft") === "off")) ||
+    (w.hasAttribute("data-ed-inner") && !offerInner && w.getAttribute("data-ed-inner") !== "on");
 
   const segs = [];
   const bounds = [];
@@ -959,6 +976,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
       if (type === "wbr" && meta.node) {
         pendingBound.wbrs.push(meta.node);
         if (meta.node.hasAttribute("data-ed-soft")) pendingBound.soft = true;
+        if (meta.node.hasAttribute("data-ed-inner")) pendingBound.inner = true;
       }
       if (type === "space") pendingBound.hasSpace = true;
       if (type === "punct") pendingBound.hasPunct = true;
@@ -1091,6 +1109,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     segs[b].spaceAfter = bounds[b].hasSpace;
     segs[b].insideProtectedAfter = bounds[b].insideProtected;
     segs[b].softAfter = Boolean(bounds[b].soft);
+    segs[b].innerAfter = Boolean(bounds[b].inner) && !bounds[b].soft && !bounds[b].hasSpace && !bounds[b].hasPunct;
   }
 
   // Measure every segment's exact unexpanded inline coordinate on ONE single-line pass (zero `<canvas>`)
@@ -1099,6 +1118,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
   const savedTextAlign = el.style.textAlign;
   const savedTextAlignLast = el.style.textAlignLast;
   const savedWhiteSpace = el.style.whiteSpace;
+  const savedSplitWs = el.style.getPropertyValue("--ed-split-ws");
 
   try {
     for (let i = 0; i < allWbrs.length; i++) {
@@ -1108,6 +1128,9 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     el.style.textAlign = "start";
     el.style.textAlignLast = "auto";
     el.style.whiteSpace = "nowrap";
+    // A glue box whose soft folds are live is `white-space: normal` inside: closed for this pass, or the text in it
+    // wraps and its segments measure as wide as the wrap (the composer then gave the whole paragraph up).
+    el.style.setProperty("--ed-split-ws", "nowrap");
 
     for (let s = 0; s < segs.length; s++) {
       const seg = segs[s];
@@ -1184,6 +1207,8 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     el.style.textAlign = savedTextAlign;
     el.style.textAlignLast = savedTextAlignLast;
     el.style.whiteSpace = savedWhiteSpace;
+    if (savedSplitWs) el.style.setProperty("--ed-split-ws", savedSplitWs);
+    else el.style.removeProperty("--ed-split-ws");
     for (let i = 0; i < allWbrs.length; i++) {
       if (savedWbrDisp[i]) {
         allWbrs[i].style.display = savedWbrDisp[i];
@@ -1219,12 +1244,20 @@ function _applyParagraphBalance(el, extracted, solution, contentDimPx) {
   const { segs, bounds } = extracted;
   const breakSet = new Set(solution.breaks);
 
-  // 1. Reversibly suppress all `<wbr>` nodes at non-break boundaries
+  // 1. Reversibly suppress all `<wbr>` nodes at non-break boundaries. An inner fold is dormant by itself: the ones
+  //    the plan breaks at are turned on, the others are left as they are.
   for (let b = 0; b < bounds.length; b++) {
-    if (breakSet.has(b)) continue;
     const wbrs = bounds[b].wbrs;
+    if (breakSet.has(b)) {
+      for (let k = 0; k < wbrs.length; k++) if (wbrs[k].hasAttribute("data-ed-inner")) wbrs[k].setAttribute("data-ed-inner", "on");
+      continue;
+    }
     for (let k = 0; k < wbrs.length; k++) {
       const w = wbrs[k];
+      if (w.hasAttribute("data-ed-inner")) {
+        if (w.getAttribute("data-ed-inner") === "on") w.setAttribute("data-ed-inner", "");
+        continue;
+      }
       w.setAttribute("data-ed-kp-wbr", "1");
       w.style.display = "none";
     }
@@ -1418,57 +1451,88 @@ export function shouldAcceptParagraphBalance(baseMetrics, afterMetrics, opts = {
   );
 }
 
-function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts = {}) {
-  if (!baseMetrics || baseMetrics.lineCount < 3 || baseMetrics.validLineCount < 2) return null;
+/**
+ * Does a line of this paragraph, as it is set now, open past the level's allowance (`--ed-stretch-max`, 0.3em)?
+ * Read from the natural lines (justification off), the way the comparison and `measureLineOpenings` read them.
+ * Only then are inner folds offered to the composer, and only at the 語 level.
+ */
+function _wantsInnerFolds(el, gSeg, range, isVertical, metrics, opts) {
+  if (opts.innerFolds === false || !metrics || metrics.lineCount < 2) return false;
+  if (!el.querySelector("wbr[data-ed-inner]") || !_softFoldsLive(el)) return false;
+  const allowance = _stretchAllowanceEm(el, opts);
+  if (!(metrics.maxStretch > allowance - 0.06)) return false;
+  const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+  const openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+  return openings.some((v) => v > allowance + 1e-3);
+}
+
+/**
+ * Stage 2. Without `innerPass` the composer keeps every word whole. With `innerPass: { mustBeat }` it is offered
+ * the inner folds as well and its plan stands only if it breaks at one and beats `mustBeat` (the metrics of the
+ * best whole-word setting) by a real margin.
+ */
+function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts = {}, innerPass = null) {
+  if (!baseMetrics) return null;
   // The composer plans with the engine's break opportunities (`<wbr>`, spaces, punctuation). At the char level
   // (`word-break: normal`) the browser breaks between any two characters and the lines are already solid.
   if (_breaksAtCharLevel(el)) return null;
-  const minSpread = typeof opts.minBalanceSpread === "number" ? opts.minBalanceSpread : 0.04;
-  if (baseMetrics.pitchSpread < minSpread && baseMetrics.maxStretch <= 0.16) return null;
-
   const contentDimPx = baseMetrics.contentDimPx;
   const fs = baseMetrics.fs;
   if (contentDimPx < 120 || fs <= 0) return null;
 
-  const extracted = _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx);
-  if (!extracted) return null;
-
+  const minSpread = typeof opts.minBalanceSpread === "number" ? opts.minBalanceSpread : 0.04;
+  // What the composer does by itself: three lines or more, and something to even out.
+  const balances =
+    baseMetrics.lineCount >= 3 && baseMetrics.validLineCount >= 2 && !(baseMetrics.pitchSpread < minSpread && baseMetrics.maxStretch <= 0.16);
   const cs = getComputedStyle(el);
   const textIndentPx = parseFloat(cs.textIndent) || 0;
   const minLastCore = typeof opts.minLastCore === "number" ? opts.minLastCore : 4;
 
-  const solution = solveKnuthPlassLineBreaks(extracted.segs, {
-    targetLines: baseMetrics.lineCount,
-    contentDimPx,
-    fontSizePx: fs,
-    textIndentPx,
-    minLastCore,
-    baselineMeanExp: baseMetrics.pitchMean,
-    baselineMinExp: baseMetrics.pitchMin,
-    baselineMaxExp: baseMetrics.pitchMax,
-  });
-  if (!solution) return null;
+  // One pass: plan, apply, verify; the DOM is left balanced on success and untouched otherwise.
+  const pass = (offerInner, mustBeat) => {
+    const extracted = _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx, { innerFolds: offerInner });
+    if (!extracted) return null;
+    const solution = solveKnuthPlassLineBreaks(extracted.segs, {
+      targetLines: baseMetrics.lineCount,
+      contentDimPx,
+      fontSizePx: fs,
+      textIndentPx,
+      minLastCore,
+      baselineMeanExp: baseMetrics.pitchMean,
+      baselineMinExp: baseMetrics.pitchMin,
+      baselineMaxExp: baseMetrics.pitchMax,
+      innerBreakCost: opts.innerBreakCost,
+    });
+    if (!solution) return null;
+    if (offerInner && !solution.breaks.some((b) => extracted.segs[b] && extracted.segs[b].innerAfter)) return null;
 
-  // Skip DOM touch if DP predicts negligible improvement over baseline
-  if (
-    solution.dispersion.spread >= baseMetrics.pitchSpread - 0.008 &&
-    solution.dispersion.stdDev >= baseMetrics.pitchStdDev - 0.003 &&
-    solution.maxStretch >= baseMetrics.maxStretch - 0.02
-  ) {
+    // Skip DOM touch if DP predicts negligible improvement over baseline
+    if (
+      solution.dispersion.spread >= baseMetrics.pitchSpread - 0.008 &&
+      solution.dispersion.stdDev >= baseMetrics.pitchStdDev - 0.003 &&
+      solution.maxStretch >= baseMetrics.maxStretch - 0.02
+    ) {
+      return null;
+    }
+
+    _applyParagraphBalance(el, extracted, solution, contentDimPx);
+
+    // Immediate post-apply verification guard: revert cleanly if line count grew, overflow occurred,
+    // a new widow or new stretched river line appeared, crowding worsened, or pitch dispersion did not genuinely improve.
+    const after = _measureParagraphHakogumi(el, gSeg, range, isVertical);
+    if (
+      shouldAcceptParagraphBalance(baseMetrics, after, { contentDimPx, fontSizePx: fs, minLastCore }) &&
+      // A word is split only for a real gain over the best setting that keeps every word whole
+      (!mustBeat || after.maxStretch < mustBeat.maxStretch - 0.03)
+    ) {
+      return after;
+    }
+    unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
     return null;
-  }
+  };
 
-  _applyParagraphBalance(el, extracted, solution, contentDimPx);
-
-  // Immediate post-apply verification guard: revert cleanly if line count grew, overflow occurred,
-  // a new widow or new stretched river line appeared, crowding worsened, or pitch dispersion did not genuinely improve.
-  const after = _measureParagraphHakogumi(el, gSeg, range, isVertical);
-  if (shouldAcceptParagraphBalance(baseMetrics, after, { contentDimPx, fontSizePx: fs, minLastCore })) {
-    return after;
-  }
-
-  unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
-  return null;
+  if (innerPass) return baseMetrics.lineCount >= 2 ? pass(true, innerPass.mustBeat || null) : null;
+  return balances ? pass(false, null) : null;
 }
 
 /**
@@ -2745,6 +2809,39 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
           changed = true;
         }
         bestDelta = bestComboDelta;
+      }
+
+      // Inner folds (`問い／合わせ`): a word is split only where the best setting that keeps every word whole, the one
+      // just chosen, still opens a line past the level's allowance. The composer then plans the whole paragraph
+      // again with those folds on offer, at the chosen offset and at none; line count and block size stay.
+      if (opts.innerFolds !== false && el.querySelector("wbr[data-ed-inner]")) {
+        const whole = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+        if (_wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, whole, opts)) {
+          const wasBalanced = el.querySelector('span[data-ed-kp-join="1"], wbr[data-ed-kp-wbr="1"]') !== null;
+          const setDelta = (d) => {
+            unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+            if (d === 0) el.style.removeProperty("--ed-fit-offset");
+            else el.style.setProperty("--ed-fit-offset", `${d}em`);
+            return _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+          };
+          let best = null;
+          for (const d of allowFitOffset && bestDelta !== 0 ? [bestDelta, 0] : [bestDelta]) {
+            const base = setDelta(d);
+            if (base.lineCount !== whole.lineCount) continue;
+            const after = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
+            if (!after) continue;
+            const score = scoreHakogumiCandidate(after, d, rawBaseMetrics || base);
+            if (!best || score < best.score - 0.015) best = { d, score };
+          }
+          const base = setDelta(best ? best.d : bestDelta);
+          if (best) {
+            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
+            bestDelta = best.d;
+            changed = true;
+          } else if (wasBalanced) {
+            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts);
+          }
+        }
       }
     }
 

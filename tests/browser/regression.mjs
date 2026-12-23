@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import {
   formatEditorialHtml,
   formatOpticalHeadingHtml,
+  segmentJapaneseBreaks,
 } from "../../web/editorial.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -101,11 +102,16 @@ const JUSTIFY_PROSE = [
   "私たちは知らないうちに視線の速さを測っています。読む人は文字の並びを意識せずに内容へ入っていけます。この見本では、縦に組んだときの収まりも確かめています。",
 ];
 const JUSTIFY_WORDS = ["ください", "置き換えます", "30万円", "2週間", "読みやすさ", "細かく", "置かず", "折り返さず", "測っています", "意識せずに", "入っていけます", "確かめています", "目につく"];
+// Where a listed word has an inner fold (`置き／換えます`): the only place it may break, and only while the fitter
+// has that fold on, which it does for a paragraph whose best whole-word setting opens a line past 0.3em.
+const JUSTIFY_SEAMS = Object.fromEntries(
+  JUSTIFY_WORDS.map((w) => [w, segmentJapaneseBreaks(w, { minTailChars: 0 }).length === 1 ? segmentJapaneseBreaks(w, { minTailChars: 0 })[0].inner : []])
+);
 PAGES["justify.html"] = page(
   "justify",
   JUSTIFY_PROSE.map((t, i) => `<section><p class="ed-prose" data-j="${i}" style="font-size:17px">${formatEditorialHtml(esc("　" + t), { protect: ["Quote Simulator", "Google Sheets"] })}</p></section>`).join("\n") +
     `<section style="height:24em"><p class="ed-prose ed-vertical" data-jv style="font-size:17px;height:20em">${formatEditorialHtml(esc("　" + JUSTIFY_PROSE[3]), { direction: "vertical" })}</p></section>` +
-    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 
 // 改行の3段: the same two texts under the three levels, set to 20 characters per line in the page
@@ -115,6 +121,9 @@ const LEVEL_TEXTS = {
   numbers:
     "説明会は12月4日の14:00から、本社3階の会議室で開きます。定員は先着80名です。当日は10:30〜18:00で受付を行い、参加費は¥12,800、懇親会は別に3,000円です。会場の室温は25℃前後に保ち、資料は2026年版を120部用意します。初期費用は30万円からです。",
 };
+// A paragraph that whole words cannot keep within 0.3em at 20 characters: `「お問い合わせください」` is too long to follow
+// the line before it. The fitter may split it at its seam there (`お問い／合わせ`), in web body text only.
+const LEVEL_SEAM_TEXT = JUSTIFY_PROSE[0];
 const LEVEL_GROUPS = ["¥12,800", "10:30", "18:00", "14:00", "25℃", "3,000", "30万円", "12月", "4日", "3階", "80名", "2026年", "120部"];
 const LEVEL_WORDS = ["スマートフォン", "折り返し", "読みやすさ", "大きく", "変わります", "進められる", "説明します", "決まっていて", "求められる", "会議室", "開きます", "懇親会", "用意します"];
 PAGES["levels.html"] = page(
@@ -126,6 +135,9 @@ PAGES["levels.html"] = page(
         .join("\n")
     )
     .join("\n") +
+    ["book", "editorial", "ui"]
+      .map((preset) => `<section data-ed-preset="${preset}"><p class="ed-prose" data-seam="${preset}">${formatEditorialHtml(esc(LEVEL_SEAM_TEXT), { protect: ["Quote Simulator", "Google Sheets"] })}</p></section>`)
+      .join("\n") +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 const VFIG_TEXT = "説明会は12月4日の14:00から開きます。当日は10:30〜18:00で受付を行い、参加費は¥12,800です。資料は2026年版を120部用意します。";
@@ -286,9 +298,10 @@ for (const name of BROWSERS) {
   await tab.goto(`${BASE}/justify.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
-  const jr = await tab.evaluate(({ words }) => {
+  const jr = await tab.evaluate(({ words, seams }) => {
     const issues = [];
     const wordIssues = [];
+    let seamBreaks = 0;
     let lines = 0;
     let worst = 0;
     let keptAki = 0;
@@ -338,19 +351,36 @@ for (const name of BROWSERS) {
           if (d > 1) issues.push(`${vertical ? "V" : "H"}@${ic}ic ${d.toFixed(1)}px …${L.text.slice(-6)}`);
         });
         const flat = ls.map((L) => L.text).join("|");
+        const foldOn = p.querySelector('wbr[data-ed-inner="on"]') !== null;
         for (const wd of words) {
           for (let k = 1; k < wd.length; k++) {
-            if (flat.includes(wd.slice(0, k) + "|" + wd.slice(k))) wordIssues.push(`${vertical ? "V" : "H"}@${ic}ic ${wd.slice(0, k)}／${wd.slice(k)}`);
+            if (!flat.includes(wd.slice(0, k) + "|" + wd.slice(k))) continue;
+            if (foldOn && seams[wd].includes(k)) seamBreaks++;
+            else wordIssues.push(`${vertical ? "V" : "H"}@${ic}ic ${wd.slice(0, k)}／${wd.slice(k)}`);
           }
         }
       }
+      // A fold inside a word is on only where whole words leave a line open past 0.3em, and only if it closes it
+      const folded = [...ps, pv].filter((p) => p.querySelector('wbr[data-ed-inner="on"]'));
+      if (folded.length) {
+        const fitted = folded.map((p) => window.__open(p));
+        window.__fit({ innerFolds: false });
+        folded.forEach((p, i) => {
+          const whole = window.__open(p);
+          const tag = `${p === pv ? "V" : "H"}@${ic}ic`;
+          if (p.querySelector('wbr[data-ed-inner="on"]')) wordIssues.push(`${tag} innerFolds: false left a fold on`);
+          if (!(whole.maxOpeningEm > 0.3 - 1e-3)) wordIssues.push(`${tag} a word was split although whole words open only ${whole.maxOpeningEm}em`);
+          if (!(fitted[i].maxOpeningEm < whole.maxOpeningEm)) wordIssues.push(`${tag} a word was split for no gain (${whole.maxOpeningEm}em -> ${fitted[i].maxOpeningEm}em)`);
+          if (fitted[i].lines.length !== whole.lines.length) wordIssues.push(`${tag} a split word changed the line count (${whole.lines.length} -> ${fitted[i].lines.length})`);
+        });
+      }
     }
-    return { issues, wordIssues, lines, worst, keptAki };
-  }, { words: JUSTIFY_WORDS });
+    return { issues, wordIssues, seamBreaks, lines, worst, keptAki };
+  }, { words: JUSTIFY_WORDS, seams: JUSTIFY_SEAMS });
   if (jr.issues.length) fail(name, "justify", `${jr.issues.length} of ${jr.lines} lines miss the edge, e.g. ${jr.issues.slice(0, 3).join("; ")}`);
   else pass("justify", `${jr.lines} lines, worst ${jr.worst.toFixed(2)}px; ${jr.keptAki} kept a 1/8em 和欧アキ at the line end`);
   if (jr.wordIssues.length) fail(name, "words", `${jr.wordIssues.length} breaks inside a word, e.g. ${jr.wordIssues.slice(0, 3).join("; ")}`);
-  else pass("words", "no break inside a word at 14–40ic");
+  else pass("words", `no break inside a word at 14–40ic${jr.seamBreaks ? `, except ${jr.seamBreaks} at a seam (置き／換えます) where whole words opened a line past 0.3em` : ""}`);
   await tab.screenshot({ path: path.join(OUT, `${name}-justify.png`), fullPage: true });
 
   // 10. levels: 改行の3段 at 20 characters per line
@@ -362,11 +392,64 @@ for (const name of BROWSERS) {
   const lv = await tab.evaluate(({ groups, wordList, bad }) => {
     const issues = [];
     const stats = {};
-    for (const p of document.querySelectorAll("[data-lv]")) {
+    for (const p of document.querySelectorAll("[data-lv], [data-seam]")) {
       const cs = getComputedStyle(p);
       p.style.width = (20 * (parseFloat(cs.fontSize) + (parseFloat(cs.letterSpacing) || 0)) + 0.5).toFixed(2) + "px";
     }
+    // Inner folds (a word split at its seam): first every word whole, then the default fit, to compare the two
+    const everyP = [...document.querySelectorAll("[data-lv], [data-seam]")];
+    const tagOf = (p) => p.dataset.lv || `${p.dataset.seam}-seam`;
+    const onFolds = (p) => [...p.querySelectorAll('wbr[data-ed-inner="on"]')].map((w) => {
+      const r = document.createRange();
+      r.setStart(p, 0);
+      r.setEndBefore(w);
+      const at = r.toString().length;
+      return p.textContent.slice(at - 3, at) + "／" + p.textContent.slice(at, at + 3);
+    });
+    const snap = (p) => ({ open: window.__open(p), lines: window.__lines(p).map((l) => l.text.trim()), on: onFolds(p), height: p.getBoundingClientRect().height });
+    if (!document.querySelector("wbr[data-ed-inner]")) issues.push("the markup carries no inner fold");
+    if (everyP.some((p) => onFolds(p).length)) issues.push("an inner fold is on before the fitter ran");
+    window.__fit({ innerFolds: false });
+    const whole = everyP.map(snap);
     window.__fit();
+    const seam = {};
+    everyP.forEach((p, i) => {
+      const id = tagOf(p);
+      const w = whole[i];
+      const f = snap(p);
+      if (w.on.length) issues.push(`${id}: innerFolds: false left a fold on`);
+      if (Math.abs(f.height - w.height) > 0.5) issues.push(`${id}: a split word changed the height`);
+      if (f.on.length) {
+        if (!id.startsWith("editorial")) issues.push(`${id}: a word was split outside web body text (${f.on.join(" ")})`);
+        if (!(w.open.maxOpeningEm > 0.3 - 1e-3)) issues.push(`${id}: a word was split although whole words open only ${w.open.maxOpeningEm}em`);
+        if (!(f.open.maxOpeningEm < w.open.maxOpeningEm)) issues.push(`${id}: a word was split for no gain (${w.open.maxOpeningEm}em -> ${f.open.maxOpeningEm}em)`);
+        if (f.lines.length !== w.lines.length) issues.push(`${id}: a split word changed the line count (${w.lines.length} -> ${f.lines.length})`);
+      } else if (f.lines.join("|") !== w.lines.join("|")) {
+        issues.push(`${id}: lines differ from the whole-word setting although no fold is on`);
+      }
+      if (p.dataset.seam) seam[p.dataset.seam] = { whole: Number(w.open.maxOpeningEm.toFixed(3)), fitted: Number(f.open.maxOpeningEm.toFixed(3)), on: f.on, lines: f.lines };
+    });
+    {
+      // The seam paragraph: groups and kinsoku hold at every level, and a book page stays within 四分
+      for (const [preset, r] of Object.entries(seam)) {
+        const flat = r.lines.join("|");
+        for (let i = 1; i < r.lines.length; i++) if (bad.includes(r.lines[i][0])) issues.push(`${preset}-seam: line starts with ${r.lines[i][0]}`);
+        for (const g of ["30万円", "2週間", "120件", "8割", "Quote", "Simulator", "Google", "Sheets", "Slack", "kintone", "XBR"]) if (!flat.includes(g)) issues.push(`${preset}-seam: ${g} split`);
+        if (preset !== "book") for (const wd of ["フォーム", "ください", "その場で", "金額", "導入", "最短", "費用", "見積もり", "自動化", "あります"]) {
+          for (let k = 1; k < wd.length; k++) if (flat.includes(wd.slice(0, k) + "|" + wd.slice(k))) issues.push(`${preset}-seam: ${wd.slice(0, k)}／${wd.slice(k)}`);
+        }
+        // The one seam this text has in reach is `お問い／合わせ`: never `問／い`, `合／わせ`, or inside the first `問い合わせ`
+        if (preset !== "book") for (const badSplit of ["お|問い", "お問|い", "合|わせ", "合わ|せ", "問|い合わせ", "問い|合わせフォーム", "置|き", "置き換|え"]) if (flat.includes(badSplit)) issues.push(`${preset}-seam: ${badSplit.replace("|", "／")}`);
+      }
+      // A dormant inner fold gives no break: a line ends at a seam only where the fitter turned that fold on
+      for (const preset of ["editorial", "ui"]) {
+        if (!seam[preset]) continue;
+        const atSeam = (seam[preset].lines.join("|").match(/問い\|合わせ|置き\|換え/g) || []).length;
+        if (atSeam !== seam[preset].on.length) issues.push(`${preset}-seam: ${atSeam} line(s) end at a seam, ${seam[preset].on.length} fold(s) on`);
+      }
+      if (seam.book && seam.book.fitted > 0.25 + 1e-6) issues.push(`book-seam: opens ${seam.book.fitted}em, more than 四分`);
+      if (seam.editorial && seam.editorial.on.some((t) => !["お問い／合わせ", "置き／換えま"].includes(t))) issues.push(`editorial-seam: unexpected fold ${seam.editorial.on.join(" ")}`);
+    }
     for (const p of document.querySelectorAll("[data-lv]")) {
       const id = p.dataset.lv;
       const level = id.split("-")[0];
@@ -400,10 +483,12 @@ for (const name of BROWSERS) {
         for (const pair of ["読みやすさ|は", "会議室|で", "参加費|は", "懇親会|は", "説明会|は", "基準|は"]) if (flat.includes(pair)) issues.push(`${id}: dormant fold broke ${pair}`);
       }
     }
-    return { issues, stats };
+    return { issues, stats, seam };
   }, { groups: LEVEL_GROUPS, wordList: LEVEL_WORDS, bad: LINE_START_BAD });
+  const es = lv.seam.editorial || { whole: NaN, fitted: NaN, on: [] };
+  const seamNote = es.on.length ? `${es.whole}em with whole words, ${es.fitted}em split at ${es.on.join(" ")}` : `${es.fitted}em, no word split`;
   if (lv.issues.length) fail(name, "levels", `${lv.issues.length} issue(s), e.g. ${lv.issues.slice(0, 4).join("; ")}`);
-  else pass("levels", `20ic; widest opening book ${Math.max(lv.stats["book-prose"], lv.stats["book-numbers"])}em, web ${Math.max(lv.stats["editorial-prose"], lv.stats["editorial-numbers"])}em`);
+  else pass("levels", `20ic; widest opening book ${Math.max(lv.stats["book-prose"], lv.stats["book-numbers"])}em, web ${Math.max(lv.stats["editorial-prose"], lv.stats["editorial-numbers"])}em; a paragraph whole words cannot fit: ${seamNote}`);
   await tab.screenshot({ path: path.join(OUT, `${name}-levels.png`), fullPage: true });
 
   // 11. vertical figures

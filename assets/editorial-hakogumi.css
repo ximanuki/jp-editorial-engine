@@ -311,6 +311,10 @@ pre code {
 wbr[data-ed-soft] {
     display: none;
 }
+/* Inner folds (`<wbr data-ed-inner>`, `問い／合わせ`) are for the web fitter only. */
+wbr[data-ed-inner] {
+    display: none;
+}
 
 .ed-optical {
     letter-spacing: 0em;

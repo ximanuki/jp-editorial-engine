@@ -54,6 +54,8 @@ export type EditorialTextProps<T extends ElementType = "p"> = BaseEditorialProps
   breakLevel?: BreakLevelName;
   /** Emit the soft folds of the `word` level (`<wbr data-ed-soft>`, default `true`). */
   softBreaks?: boolean;
+  /** Emit the inner folds (`<wbr data-ed-inner>`, dormant until the fitter turns one on; default `true`). */
+  innerBreaks?: boolean;
 };
 
 export declare function EditorialText<T extends ElementType = "p">(

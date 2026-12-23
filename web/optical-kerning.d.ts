@@ -446,11 +446,15 @@ export interface KnuthPlassSegment {
   insideProtectedAfter?: boolean;
   /** The boundary after this segment is a soft fold of the `word` level, not a phrase boundary. */
   softAfter?: boolean;
+  /** The boundary after this segment is an inner fold: a break there splits a word at its seam. */
+  innerAfter?: boolean;
 }
 
 export interface KnuthPlassOptions {
   /** Cost added to a break at a soft fold (`softAfter`), so phrase boundaries win when both fit (default `0.012`). */
   softBreakCost?: number;
+  /** Cost added to a break at an inner fold (`innerAfter`): taken to close a wide-open line, not for a small gain (default `0.4`). */
+  innerBreakCost?: number;
   targetLines: number;
   contentDimPx: number;
   fontSizePx?: number;
@@ -515,8 +519,21 @@ export interface HakogumiFitOptions {
    * folds stay live by CSS alone. Turn it on where paragraphs are fitted before they are shown.
    */
   preferPhraseBreaks?: boolean;
-  /** Allowance for Stage 0 in `em` per gap. Default: the paragraph's `--ed-stretch-max` (`0.3em` at the `word` level). */
+  /**
+   * Allowance in `em` per gap, for Stage 0 and for the inner folds. Default: the paragraph's `--ed-stretch-max`
+   * (`0.3em` at the `word` level).
+   */
   maxStretchEm?: number;
+  /**
+   * Inner folds (改行の段 `word`, part of Stage 2): where the best setting with whole words still opens a line past the
+   * allowance, let the paragraph composer split a word at its seam (`<wbr data-ed-inner>`, e.g. `お問い／合わせ`). The
+   * composer chooses for the whole paragraph with the line count unchanged, the plan must narrow the widest opening,
+   * and paragraphs within the allowance keep every word whole. Runs wherever Stage 2 may run (not on React-owned
+   * elements unless `data-ed-static-dom`). Default `true`; `false` keeps every word whole.
+   */
+  innerFolds?: boolean;
+  /** Cost of one inner fold for the composer (default `0.4`). */
+  innerBreakCost?: number;
 }
 
 export interface LineFillLine {

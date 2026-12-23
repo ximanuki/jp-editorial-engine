@@ -159,8 +159,18 @@ export interface EditorialOptions extends OpticalKerningOptions {
    * markup only.
    */
   softBreaks?: boolean;
+  /**
+   * Emit the inner folds (`<wbr data-ed-inner>`): the seam inside a compound word (`問い／合わせ`, `置き／換えます`),
+   * with at least two characters on each side, never inside okurigana, katakana or Latin. They give no break by CSS
+   * at any level. Only `fitProseParagraphs` turns one on (`data-ed-inner="on"`), in a `word`-level paragraph whose
+   * best setting with whole words still opens a line past `--ed-stretch-max`. Default `true` (needs `softBreaks`);
+   * `false` leaves them out of the markup.
+   */
+  innerBreaks?: boolean;
   /** `segmentJapaneseWords` only: also split the returned chunks at the soft folds (default `false`). */
   softSplit?: boolean;
+  /** `segmentJapaneseWords` only, with `softSplit`: also split at the inner folds (default `false`). */
+  innerSplit?: boolean;
 }
 
 export type KinsokuRule =
@@ -190,11 +200,11 @@ export declare const WORD_JOINER: string;
 
 export declare function protectInternalBreaks(token: string): string;
 export declare function segmentJapaneseWords(text: string, options?: EditorialOptions): string[];
-/** Same chunks as `segmentJapaneseWords`, each with the offsets of its soft folds (`word` level). */
+/** Same chunks as `segmentJapaneseWords`, each with the offsets of its soft folds (`word` level) and inner folds. */
 export declare function segmentJapaneseBreaks(
   text: string,
   options?: EditorialOptions
-): Array<{ text: string; soft: number[] }>;
+): Array<{ text: string; soft: number[]; inner: number[] }>;
 /** Level names in order of strictness: `char` (書籍), `word` (Web本文), `phrase` (UI・図解). */
 export declare const BREAK_LEVEL_NAMES: readonly BreakLevelName[];
 /**
@@ -206,15 +216,30 @@ export declare function findSoftBreakOffsets(
   bounds?: number[],
   options?: { minTailChars?: number }
 ): number[];
-/** How one chunk is boxed: inseparable groups (`keep`), native-break glue (`glue`) and the soft folds between parts. */
+/**
+ * Where inside one phrase chunk a word may be split as a last resort: a kanji that follows a kanji stem and its
+ * okurigana opens a new part of a compound (`問い／合わせ`, `引っ／越し`). Never inside okurigana, an inflection, a
+ * hiragana word, katakana or Latin; never before a kanji that only closes the word (`組み方`, `買い物`); two
+ * characters at least on each side. `soft` are the chunk's soft folds, which are never repeated.
+ */
+export declare function findInnerBreakOffsets(
+  chunk: string,
+  bounds?: number[],
+  soft?: number[],
+  options?: { minTailChars?: number }
+): number[];
+/**
+ * How one chunk is boxed: inseparable groups (`keep`), native-break glue (`glue`) and the folds between parts.
+ * Each part after the first says which fold precedes it (`"soft"` or `"inner"`).
+ */
 export declare function planChunkBoxes(
   text: string,
   soft?: number[],
-  options?: { protect?: string[]; keep?: boolean }
+  options?: { protect?: string[]; keep?: boolean; inner?: number[] }
 ): {
   outerGlue: boolean;
   split: boolean;
-  parts: Array<{ glue: boolean; runs: Array<{ text: string; keep: boolean }> }>;
+  parts: Array<{ glue: boolean; fold: null | "soft" | "inner"; runs: Array<{ text: string; keep: boolean }> }>;
 };
 /**
  * `[start, end)` ranges that must never break at any level and that the browser would break at character level

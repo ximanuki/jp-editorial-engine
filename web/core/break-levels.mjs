@@ -12,7 +12,9 @@
  *   word   (語単位 / Web本文: editorial, lp, luxury, and text with no preset)
  *          Words are kept. Beyond the phrase (文節) boundaries a line may also break before a particle that follows
  *          a content word and between number groups (`10:30〜／18:00`, `2026年／12月`): the soft folds. A line may
- *          open by about 0.3em; the fitter takes a soft fold back wherever the phrase fits within that.
+ *          open by about 0.3em. Only in a paragraph where a line still opens past that (a long phrase that
+ *          cannot fold, `「お問い合わせください」`), the fitter may also break inside a word at a meaning boundary: the
+ *          inner folds (`問い／合わせ`), chosen for the whole paragraph with its line count unchanged.
  *   phrase (文節単位 / UI・図解: ui, slide, poster)
  *          Left-aligned; breaks only at phrase boundaries, soft folds stay dormant.
  *
@@ -132,6 +134,65 @@ export function findSoftBreakOffsets(chunk, bounds = [], opts = {}) {
   return res;
 }
 
+const HIRAGANA_ONE_RE = /^[\u3041-\u3096]$/;
+const KANJI_ONE_RE = new RegExp(`^[${KANJI}]$`, "u");
+/** A kanji stem with its okurigana, directly before an inner fold: `問い`, `置き`, `引っ`, `折り`. */
+const INNER_LEFT_RE = new RegExp(`[${KANJI}][\\u3041-\\u3096]{1,3}$`, "u");
+const KANJI_WORD_RE = new RegExp(`^[${KANJI}][${KANJI}\\u3041-\\u3096]+$`, "u");
+const HIRAGANA_ONLY_RE = /^[\u3041-\u3096]+$/;
+/** After a single kanji these mean the kanji was a suffix or a noun of its own (`組み方／です`, `買い物／だ`). */
+const COPULA_TOKENS = new Set(["です", "でし", "でしょ", "だ", "だっ", "だろ", "な", "なら", "じゃ", "か", "ね", "よ"]);
+
+/**
+ * Where inside one phrase chunk may a line break as a last resort, inside a word at a meaning boundary?
+ * The inner folds of the `word` level: dormant in the markup, turned on by the fitter only in a paragraph where a
+ * line opens past the level's allowance.
+ *
+ * An inner fold sits where a kanji follows a kanji stem and its okurigana: the seam of a compound (`問い／合わせ`,
+ * `置き／換えます`, `折り／返さず`, `引っ／越し`). Both sides keep at least two characters. Never inside okurigana
+ * (`合／わせ`), never inside a run of katakana or of Latin letters, never before a kanji that only closes the word
+ * before it (`組み方`, `買い物`), and never where a soft fold already is.
+ *
+ * @param {string} chunk one token of `segmentJapaneseWords`
+ * @param {number[]} bounds code-unit offsets of the dictionary's own word boundaries inside `chunk`
+ * @param {number[]} [soft] the chunk's soft fold offsets (`findSoftBreakOffsets`)
+ * @param {{ minTailChars?: number }} [opts] as for `findSoftBreakOffsets`
+ * @returns {number[]} sorted code-unit offsets
+ */
+export function findInnerBreakOffsets(chunk, bounds = [], soft = [], opts = {}) {
+  const s = String(chunk || "");
+  if (s.length < 4 || /^\s+$/.test(s)) return [];
+  const edges = [0, ...Array.from(new Set(bounds.filter((o) => o > 0 && o < s.length))).sort((a, b) => a - b), s.length];
+  const softSet = new Set(soft);
+  const out = [];
+  for (let off = 2; off <= s.length - 2; off++) {
+    if (!HIRAGANA_ONE_RE.test(s[off - 1]) || !KANJI_ONE_RE.test(s[off])) continue;
+    if (softSet.has(off)) continue;
+    const left = s.slice(0, off);
+    if (!INNER_LEFT_RE.test(left)) continue;
+    // The word that starts at the fold: the rest of the dictionary word the fold is in, or the word after it.
+    const e = edges.findIndex((x) => x > off);
+    const head = s.slice(off, edges[e]).replace(INVISIBLE_RE, "");
+    if (head.length >= 2) {
+      // `合わせ`, `換え`, `扱い`: a kanji with its own okurigana, or a second kanji
+      if (!KANJI_WORD_RE.test(head)) continue;
+    } else {
+      // The dictionary cut a verb into letters (`返|さ|ず`, `使|え|ます`): its inflection tail has to follow. A
+      // particle or the copula there means the kanji only closes the word before it.
+      const tail = e + 1 < edges.length ? s.slice(edges[e], edges[e + 1]).replace(INVISIBLE_RE, "") : "";
+      if (!HIRAGANA_ONLY_RE.test(tail) || PARTICLE_TOKENS.has(tail) || COPULA_TOKENS.has(tail)) continue;
+    }
+    if (!isBreakAllowed(left, s.slice(off))) continue;
+    out.push(off);
+  }
+  const minTail = Number.isFinite(opts.minTailChars) ? opts.minTailChars : 0;
+  if (minTail > 0) {
+    const strip = /[\s。、．，・：；！？!?）」』】〕〉》］｝)\]"”’.,:;\u2060\u200b]+$/;
+    return out.filter((off) => Array.from(s.slice(off).replace(strip, "")).length >= minTail);
+  }
+  return out;
+}
+
 /** Tokens longer than this are left breakable (an over-long nowrap box would overflow narrow columns). */
 export const GLUE_MAX_GRAPHEMES = 24;
 
@@ -170,7 +231,10 @@ function countGraphemes(s) {
  * - `runs` of a part marked `keep` go in `span.ed-nowrap[data-ed-keep]`: never broken at any level.
  * - A part with `glue` goes in `span.ed-nowrap[data-ed-glue]`: it holds a break the browser would still find under
  *   `word-break: keep-all` (after `」`, `％`, `〜` …); released at the `char` level.
- * - Between parts sits a soft fold, `<wbr data-ed-soft>`.
+ * - Between parts sits a fold: a soft fold, `<wbr data-ed-soft>`, or (where `fold` of the part after it says
+ *   `"inner"`) an inner fold, `<wbr data-ed-inner>`. No nowrap box spans an inner fold except the switched outer
+ *   one, so a fold the fitter turns on can always break; under `keep-all` the browser finds no break there by
+ *   itself, so nothing has to hold it while it is dormant.
  * - `outerGlue` wraps the whole chunk in `span.ed-nowrap[data-ed-glue]`, with `data-ed-split` when it holds soft
  *   folds: a fold that falls exactly where the browser would break anyway (`」／を`, `〜／18:00`) needs the box
  *   while the fold is dormant and must lose it while the fold is live (WebKit never breaks inside a nowrap box,
@@ -178,8 +242,8 @@ function countGraphemes(s) {
  *
  * @param {string} text plain text of the chunk part
  * @param {number[]} [soft] soft fold offsets inside `text`
- * @param {{ protect?: string[], keep?: boolean }} [opts]
- * @returns {{ outerGlue: boolean, split: boolean, parts: Array<{ glue: boolean, runs: Array<{ text: string, keep: boolean }> }> }}
+ * @param {{ protect?: string[], keep?: boolean, inner?: number[] }} [opts] `inner`: inner fold offsets inside `text`
+ * @returns {{ outerGlue: boolean, split: boolean, parts: Array<{ glue: boolean, fold: "soft" | "inner" | null, runs: Array<{ text: string, keep: boolean }> }> }}
  */
 export function planChunkBoxes(text, soft = [], opts = {}) {
   const s = String(text || "");
@@ -189,8 +253,13 @@ export function planChunkBoxes(text, soft = [], opts = {}) {
   const keeps = opts.keep === false ? [] : keepRangesFor(s, opts.protect);
   // A soft fold never falls inside an inseparable group.
   const folds = softOffs.filter((o) => !keeps.some(([a, b]) => o > a && o < b));
+  // Nor does an inner fold; and it is never where a soft fold is or where the browser would break anyway.
+  const inner = Array.from(new Set(Array.isArray(opts.inner) ? opts.inner : []))
+    .filter((o) => o > 0 && o < s.length && !folds.includes(o) && !native.includes(o) && !keeps.some(([a, b]) => o > a && o < b))
+    .sort((a, b) => a - b);
+  const anyFold = folds.length + inner.length > 0;
 
-  const cuts = [0, ...folds, s.length];
+  const cuts = [0, ...folds, ...inner, s.length].sort((a, b) => a - b);
   const parts = [];
   for (let p = 0; p + 1 < cuts.length; p++) {
     const a = cuts[p];
@@ -206,10 +275,10 @@ export function planChunkBoxes(text, soft = [], opts = {}) {
       at = ke;
     }
     if (at < b) runs.push({ text: s.slice(at, b), keep: false });
-    const inner = native.some((o) => o > a && o < b);
-    parts.push({ glue: !tooLong && folds.length > 0 && inner, runs });
+    const nativeInside = native.some((o) => o > a && o < b);
+    parts.push({ glue: !tooLong && anyFold && nativeInside, fold: p === 0 ? null : inner.includes(a) ? "inner" : "soft", runs });
   }
   const nativeAtFold = folds.some((o) => native.includes(o));
-  const outerGlue = !tooLong && (folds.length === 0 ? native.length > 0 : nativeAtFold);
+  const outerGlue = !tooLong && (anyFold ? nativeAtFold : native.length > 0);
   return { outerGlue, split: outerGlue && folds.length > 0, parts };
 }

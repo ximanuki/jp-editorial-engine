@@ -110,7 +110,8 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
   // 2. Mid-word split check (for body prose blocks) using whitespace-preserving rawText.
   //    The line-break level decides what counts as a split (改行の3段): at the char level (`word-break: normal`,
   //    書籍の基準) a line may break between any two characters kinsoku allows, so only check 2b applies; at the word
-  //    level the soft folds (before a particle, between number groups) are legitimate breaks too.
+  //    level the soft folds (before a particle, between number groups) are legitimate breaks too, and so are the
+  //    inner folds in a paragraph where the fitter turned one on.
   if (!isHeading && blk.wordBreak !== "normal") {
     const fullVis = lines.map((l) => l.vis).join("");
     const sourceText =
@@ -121,6 +122,8 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
       protect,
       minTailChars: 0,
       softSplit: Boolean(blk.softBreaks),
+      // Where the fitter turned an inner fold on (a line opened past the allowance), `問い／合わせ` is a legitimate break
+      innerSplit: Boolean(blk.softBreaks && blk.innerFolds),
     })
       .map((t) => cleanVisible(t))
       .filter(Boolean);
@@ -417,6 +420,7 @@ const DOM_EXTRACT_SCRIPT = `
         // Line-break level as rendered: word-break normal = 字単位; soft folds live = 語単位
         wordBreak: cs.wordBreak,
         softBreaks: cs.getPropertyValue("--ed-soft-wbr").trim() === "inline",
+        innerFolds: el.querySelector('wbr[data-ed-inner="on"]') !== null,
         uprightFigures: cs.getPropertyValue("--ed-vfig-up").trim() === "1",
         fontSize: fsEst,
         letterSpacingPx: lsPx,

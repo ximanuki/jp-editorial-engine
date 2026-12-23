@@ -23,11 +23,11 @@ function softWbrHast() {
  * keeps a token whole instead of a U+2060 joiner (`data-ed-glue`, `data-ed-split`) and the soft folds of the 語
  * level (`<wbr data-ed-soft>`) between the parts of a chunk.
  */
-function chunkToHastNodes(plainPiece, soft, renderText, protect) {
-  const plan = planChunkBoxes(plainPiece, soft, { protect });
+function chunkToHastNodes(plainPiece, soft, renderText, protect, innerFolds = []) {
+  const plan = planChunkBoxes(plainPiece, soft, { protect, inner: innerFolds });
   const out = [];
   plan.parts.forEach((part, p) => {
-    if (p > 0) out.push(softWbrHast());
+    if (p > 0) out.push(part.fold === "inner" ? { type: "element", tagName: "wbr", properties: { dataEdInner: "" }, children: [] } : softWbrHast());
     const inner = [];
     for (const run of part.runs) {
       const nodes = renderText(run.text);
@@ -161,7 +161,7 @@ function getEdgeTextMeta(node, map, edge) {
   return null;
 }
 
-function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement, joiner, softBreaks: softOpt }) {
+function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement, joiner, softBreaks: softOpt, innerBreaks: innerOpt }) {
   const joinerMode = joiner === "wj" ? "wj" : "span";
   const useSoft = softOpt !== false && joinerMode !== "wj";
   const acc = { flat: "", map: new WeakMap() };
@@ -182,15 +182,17 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
   const chunks = trimBody
     ? hasJp
       ? segmentJapaneseBreaks(trimBody, { protect, minTailChars })
-      : [{ text: trimBody, soft: [] }]
+      : [{ text: trimBody, soft: [], inner: [] }]
     : [];
   const segs = chunks.map((c) => c.text);
 
   const validBreaks = new Set();
   const softBreaks = new Set();
+  const innerBreaks = new Set();
   let off = leadLen;
   for (let s = 0; s < segs.length; s++) {
     if (useSoft) for (const o of chunks[s].soft) softBreaks.add(off + o);
+    if (useSoft && innerOpt !== false) for (const o of chunks[s].inner) innerBreaks.add(off + o);
     off += segs[s].length;
     if (s + 1 < segs.length && !/^\s+$/.test(segs[s]) && !/^\s+$/.test(segs[s + 1])) {
       validBreaks.add(off);
@@ -237,9 +239,13 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
         } else {
           if (lead) out.push({ type: "text", value: lead });
           const soft = [];
-          for (let k = 1; k < piece.length; k++) if (softBreaks.has(pieceOffset + k)) soft.push(k);
+          const innerFolds = [];
+          for (let k = 1; k < piece.length; k++) {
+            if (softBreaks.has(pieceOffset + k)) soft.push(k);
+            else if (innerBreaks.has(pieceOffset + k)) innerFolds.push(k);
+          }
           const renderText = (t) => segmentToHastNodes(t, { direction, waoIsolate, tcy });
-          out.push(...chunkToHastNodes(piece, soft, renderText, protect));
+          out.push(...chunkToHastNodes(piece, soft, renderText, protect, innerFolds));
         }
       }
     }
@@ -490,6 +496,7 @@ export default function rehypeEditorial(options = {}) {
     preset,
     breakLevel,
     softBreaks = true,
+    innerBreaks = true,
     tone,
     tracking,
     strength,
@@ -610,6 +617,7 @@ export default function rehypeEditorial(options = {}) {
               precededByElement: runPrecededByEl,
               joiner: options.joiner,
               softBreaks: isHeading ? false : softBreaks,
+              innerBreaks,
             })
           );
           runBuf = [];
