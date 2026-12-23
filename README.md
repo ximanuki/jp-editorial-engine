@@ -211,6 +211,31 @@ const { preset } = recommendMediumPreset("京都の老舗旅館のティザーLP
 console.log(formatPresetCss(preset.id));
 ```
 
+### 4. 媒体ごとの改行の3段 ＆ 縦組みの数字
+
+日本語組版のルール（JLREQ）は、書籍では厳密に、Web や UI では部分的に適用されます。本エンジンは **改行の厳しさを媒体プリセットに結びつけた3段** で持ち、マークアップは3段とも同じです（段は CSS が `data-ed-preset` から選ぶので、プリセットを替えても再レンダリング不要）。
+
+| 改行の段 (`data-ed-break`) | プリセット | 本文の折り方 | 字間の開きの上限 |
+| :--- | :--- | :--- | :--- |
+| `char` 字単位（書籍の基準） | `book` `magazine` `docs` | 両端揃え。禁則と分離禁止の組のほかは字単位で折る（ベタ組み） | 四分（`0.25em`） |
+| `word` 語単位（Web本文・既定） | `editorial` `lp` `luxury`、プリセットなし | 両端揃え。語は割らない。文節の切れ目に加えて **助詞の前** と **数字の組の間**（`10:30〜／18:00`、`2026年／12月`）でだけ折る | 約 `0.3em` |
+| `phrase` 文節単位（UI・図解） | `ui` `slide` `poster` | 左揃え。文節の切れ目でだけ折る | —（字間は開けない） |
+
+- **どの段でも割らないもの**: 禁則（行頭・行末禁則、分離禁止）と、数字とその区切り・通貨記号・単位・助数詞の組（`¥12,800`、`25℃`、`10:30`、`30万円`、`二〇二六`）。ブラウザーが字単位で割ってしまう組だけ `<span class="ed-nowrap" data-ed-keep>` で囲みます。
+- **折り目**: 語単位の段で足される折り目は `<wbr data-ed-soft>` です。両端揃えの本文でだけ有効になり（左揃えや UI では `display: none` で無効）、CSS だけで働くので JavaScript もレイアウトシフトもありません。文節がそのまま収まる行では折り目を取り消したい場合は `fitProseParagraphs(root, { preferPhraseBreaks: true })` を使えます（属性の切り替えだけで段落の高さは変わりませんが、語が行をまたいで動くため、表示後に実行するとブラウザーはレイアウトシフトとして数えます。既定では無効です）。
+- **段を個別に指定**: 祖先か段落に `data-ed-break="char | word | phrase"`（React は `<EditorialText breakLevel="char">`、rehype は `rehypeEditorial({ breakLevel: "char" })`）。語を守りたい段落は `.ed-prose-left`（左揃え）にすると、書籍の段の中でも語単位になります。
+- **限界**: 語単位の段は語を割らないため、1行20字前後で長い欧文や括弧つきの句が続くと `0.3em` を超える行が残ります。字間を四分以内に収めたい本文は `char` の段を使ってください。PDF パイプライン（`build_pdf.py`）は従来どおり文節単位です。
+
+**縦組みの数字**（`vertical-rl`）は次の形にそろえます。元の文字は変えないので、コピーや読み上げでは `2026` `10:30` のまま読まれます。
+
+| 数字 | 組み方 |
+| :--- | :--- |
+| 1〜2桁（`12月`、`4日`） | 縦中横（従来どおり） |
+| 記号でつながる数字（`10:30`、`¥12,800`、`3.5`、`2026/12/23`） | 1組でまとめて横倒し |
+| 3桁以上（`2026年`、`120部`） | `book` `magazine` `docs` は全角で一字ずつ立てる。ほかのプリセットは横倒し（`data-ed-vfig="upright | sideways"` で上書き可） |
+
+全角で立てる数字は CSS の `text-orientation: upright` と `font-variant-east-asian: full-width`（フォントの全角数字 `fwid`）で描くため、`fwid` を持たないフォントでは半角字形のまま立ちます。
+
 ---
 
 <a id="performance--usage-guide"></a>
@@ -330,6 +355,7 @@ jp-editorial-engine/
 │   │   ├── optical-model.mjs        # Pure-math ASCII-only 2D pairwise contour gap model (zero DOM / zero tables)
 │   │   ├── hakogumi-fit.mjs         # Stage 1 pitch-dispersion fitter + Stage 2 zero-<br> Knuth-Plass composer (0 canvas)
 │   │   ├── presets.mjs              # 9 agent-ready medium presets, `recommendMediumPreset()`, `formatPresetCss()`
+│   │   ├── break-levels.mjs         # Line-break levels by medium (char / word / phrase), soft folds, chunk boxes
 │   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner, `strength` & `tone`/`tracking` resolvers
 │   ├── presets.d.ts                 # TypeScript declarations for `jp-editorial-engine/presets`
 │   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + compound/suffix/UAX#14 merger + 3-tier formatters + ruby guard

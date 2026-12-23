@@ -200,6 +200,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
   const safetyMarginPx =
     typeof opts.safetyMarginPx === "number" ? opts.safetyMarginPx : Math.max(1.0, fontSizePx * 0.08);
   const maxCompressionEm = typeof opts.maxCompressionEm === "number" ? opts.maxCompressionEm : -0.02;
+  const softBreakCost = typeof opts.softBreakCost === "number" ? opts.softBreakCost : 0.012;
 
   if (N < 2 || M < N || contentDimPx <= 0 || fontSizePx <= 0) return null;
 
@@ -312,6 +313,8 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
             if (info.visLen < 4 && effExp > 0.2) cost += 50;
           }
           if (segments[j].insideProtectedAfter) cost += 0.002;
+          // Ending a line at a soft fold starts the next one with a particle: only worth it for a real gain.
+          if (segments[j].softAfter) cost += softBreakCost;
           if (cost < dp[line][j]) {
             dp[line][j] = cost;
             prevBreak[line][j] = i - 1;
@@ -533,6 +536,7 @@ export function unwrapLastLineSpans(el) {
  * Unwrap all Stage 2 Knuth-Plass `<span data-ed-kp-join="1">` glue spans, restore suppressed
  * `<wbr data-ed-kp-wbr="1">` nodes, and (unless `keepCodeMitigation` is set) remove oversized
  * `<code>` soft-break `<wbr data-ed-kp-codewbr="1">` hints and CSS `data-ed-kp-codewrap="1"` fallbacks.
+ * Soft folds taken back by Stage 0 (`<wbr data-ed-soft="off">`) are put back too unless `keepSoftFolds` is set.
  */
 export function unwrapParagraphBalance(el, opts = {}) {
   if (!el || !el.querySelectorAll) return 0;
@@ -588,6 +592,8 @@ export function unwrapParagraphBalance(el, opts = {}) {
   for (const p of touchedParents) {
     if (typeof p.normalize === "function") p.normalize();
   }
+  // Soft folds the fitter took back (Stage 0) are runtime state too; the fitter's own mid-run calls keep them.
+  if (!opts.keepSoftFolds) count += unwrapSoftFolds(el);
   return count;
 }
 
@@ -752,16 +758,52 @@ function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
   let minNonFinalFillRatio = 1;
   const lineExpansions = [];
 
+  // Where the browser does not widen the gaps between ideographs (WebKit outside macOS/iOS), the lines read here are
+  // not justified yet: Stage 4 fills them afterwards. Each line's expansion is then what that fill will add (its
+  // shortfall spread over the gaps after its Japanese characters), so Stages 1 and 2 judge the same lines the reader
+  // will see, as they do where the browser justifies.
+  const fillsLater = _ideographJustifyCache === false;
+
   for (let i = 0; i < visLines.length; i++) {
     if (visLines[i].spanPx > maxLineSpanPx) maxLineSpanPx = visLines[i].spanPx;
     if (i < visLines.length - 1 && contentDimPx > 0) {
-      const fr = visLines[i].spanPx / contentDimPx;
+      const fr = fillsLater && !visLines[i].allCode ? Math.max(1, visLines[i].spanPx / contentDimPx) : visLines[i].spanPx / contentDimPx;
       if (fr < minNonFinalFillRatio) minNonFinalFillRatio = fr;
     }
   }
 
+  // The rendered lines cannot be read for this: WebKit puts a line's whole slack into its word spaces, so a line
+  // holding one (`金額が出るQuote Simulatorに`) looks full although the fill will open its Japanese gaps wide. The
+  // natural geometry (justification off) says how far each line really has to open.
+  let naturalOpenings = null;
+  if (fillsLater && contentDimPx > 0) {
+    const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+    if (geo.lines.length === visLines.length) naturalOpenings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+  }
+
   for (let i = 0; i < visLines.length - 1; i++) {
     const ln = visLines[i];
+    if (fillsLater) {
+      if (!ln.allCode && ln.vis.length >= 2 && contentDimPx > 0) {
+        let extraEm;
+        if (naturalOpenings) {
+          extraEm = naturalOpenings[i];
+        } else {
+          // The fill widens only the gaps after Japanese characters
+          let units = 0;
+          let lastIsUnit = false;
+          for (const ch of ln.vis) {
+            lastIsUnit = _FILL_UNIT_RE.test(ch);
+            if (lastIsUnit) units++;
+          }
+          extraEm = (contentDimPx - ln.spanPx) / Math.max(1, units - (lastIsUnit ? 1 : 0)) / fs;
+        }
+        if (ln.vis.length >= 4) lineExpansions.push(extraEm);
+        if (extraEm > maxStretch) maxStretch = extraEm;
+        if (extraEm < minExtra) minExtra = extraEm;
+      }
+      continue;
+    }
     const isFullJustified = !ln.allCode && (contentDimPx <= 0 || ln.spanPx >= contentDimPx * 0.85);
     if (isFullJustified && ln.vis.length >= 4) {
       // Find the last visible character coordinate on this line so we exclude it (no trailing justify expansion)
@@ -853,6 +895,9 @@ function _isElementHidden(el) {
 
 function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0) {
   if (el.querySelector(_KP_SKIP_BLOCK_DESC_SEL)) return null;
+  // A soft fold (`<wbr data-ed-soft>`) is a boundary only while it is live: not dormant at this level, not taken back.
+  const softLive = _softFoldsLive(el);
+  const isDeadSoft = (w) => w.hasAttribute("data-ed-soft") && (!softLive || w.getAttribute("data-ed-soft") === "off");
 
   const segs = [];
   const bounds = [];
@@ -868,6 +913,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
             hasSpace: false,
             hasPunct: false,
             insideProtected: false,
+            soft: false,
           }
         );
       }
@@ -898,6 +944,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         hasSpace: false,
         hasPunct: false,
         insideProtected: Boolean(meta.insideProtected),
+        soft: false,
       };
     } else if (!pendingBound && segs.length > 0) {
       pendingBound = {
@@ -905,10 +952,14 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         hasSpace: false,
         hasPunct: false,
         insideProtected: Boolean(meta.insideProtected),
+        soft: false,
       };
     }
     if (pendingBound) {
-      if (type === "wbr" && meta.node) pendingBound.wbrs.push(meta.node);
+      if (type === "wbr" && meta.node) {
+        pendingBound.wbrs.push(meta.node);
+        if (meta.node.hasAttribute("data-ed-soft")) pendingBound.soft = true;
+      }
       if (type === "space") pendingBound.hasSpace = true;
       if (type === "punct") pendingBound.hasPunct = true;
       if (meta.insideProtected) pendingBound.insideProtected = true;
@@ -935,7 +986,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === 1) {
         if (child.tagName === "WBR") {
-          if (!inCode) closeSegWithBoundary("wbr", { node: child, insideProtected: inProtected });
+          if (!inCode && !isDeadSoft(child)) closeSegWithBoundary("wbr", { node: child, insideProtected: inProtected });
           continue;
         }
         if (_isElementHidden(child)) continue;
@@ -944,9 +995,12 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         const childInCode = inCode || child.tagName === "CODE";
         const isProtectedInline = child.matches(_KP_PROTECTED_INLINE_SEL);
         const childText = child.textContent || "";
+        // A glue box whose soft folds are live can break at them, so it is walked like plain text.
+        const isOpenSplit =
+          softLive && child.hasAttribute("data-ed-split") && child.getAttribute("data-ed-split") !== "off";
         const isOpaque =
-          child.matches(_KP_OPAQUE_SEL) ||
-          (isProtectedInline && !/[ \t\r\n]/.test(childText));
+          !isOpenSplit &&
+          (child.matches(_KP_OPAQUE_SEL) || (isProtectedInline && !/[ \t\r\n]/.test(childText)));
 
         if (isOpaque) {
           const vis = childText.replace(/[\s\u200b\u2060]+/g, "");
@@ -971,7 +1025,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
 
         if (child !== el) {
           // Track inline wrapper presence on segments that contain it
-          walk(child, childInCode, inProtected || isProtectedInline);
+          walk(child, childInCode, isOpenSplit ? inProtected : inProtected || isProtectedInline);
         }
       } else if (child.nodeType === 3) {
         const str = child.nodeValue || "";
@@ -1036,6 +1090,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
   for (let b = 0; b < bounds.length; b++) {
     segs[b].spaceAfter = bounds[b].hasSpace;
     segs[b].insideProtectedAfter = bounds[b].insideProtected;
+    segs[b].softAfter = Boolean(bounds[b].soft);
   }
 
   // Measure every segment's exact unexpanded inline coordinate on ONE single-line pass (zero `<canvas>`)
@@ -1365,6 +1420,9 @@ export function shouldAcceptParagraphBalance(baseMetrics, afterMetrics, opts = {
 
 function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts = {}) {
   if (!baseMetrics || baseMetrics.lineCount < 3 || baseMetrics.validLineCount < 2) return null;
+  // The composer plans with the engine's break opportunities (`<wbr>`, spaces, punctuation). At the char level
+  // (`word-break: normal`) the browser breaks between any two characters and the lines are already solid.
+  if (_breaksAtCharLevel(el)) return null;
   const minSpread = typeof opts.minBalanceSpread === "number" ? opts.minBalanceSpread : 0.04;
   if (baseMetrics.pitchSpread < minSpread && baseMetrics.maxStretch <= 0.16) return null;
 
@@ -1409,7 +1467,7 @@ function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts 
     return after;
   }
 
-  unwrapParagraphBalance(el, { keepCodeMitigation: true });
+  unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
   return null;
 }
 
@@ -1504,7 +1562,7 @@ function _mitigateOversizedCodeRivers(el, gSeg, range, isVertical, baseMetrics, 
   let currentMetrics = insertedWbrs > 0 ? _measureParagraphHakogumi(el, gSeg, range, isVertical) : baseMetrics;
   // Revert delimiter `<wbr>` hints if they did not reduce the pre-code river
   if (insertedWbrs > 0 && currentMetrics.maxStretch >= baseMetrics.maxStretch - 0.05) {
-    unwrapParagraphBalance(el);
+    unwrapParagraphBalance(el, { keepSoftFolds: true });
     insertedWbrs = 0;
     currentMetrics = baseMetrics;
   }
@@ -2187,6 +2245,177 @@ function _untrimAutospace(el) {
   return marks.length;
 }
 
+/* -------------------------------------------------------------------------------------------------------------
+ * Stage 0 (opt-in, `preferPhraseBreaks: true`): soft folds of the 語 (`word`) level.
+ *
+ * At that level the markup carries `<wbr data-ed-soft>` before a particle that follows a content word and between
+ * number groups. They are live in justified body text by CSS alone, so no line is left wide open because a long
+ * phrase did not fit, with no script and no layout shift. A line that starts with a particle is still the weaker
+ * break, so this stage can take a fold back (`data-ed-soft="off"`) wherever the phrase can stay whole within the
+ * level's allowance (`--ed-stretch-max`, 0.3em) and the paragraph keeps its line count. Only attributes change and
+ * nothing below the paragraph moves, but words do move from one line to the next inside it, which the Layout
+ * Instability API counts (a word that hops to the start of the next line travels a whole line width). That is why
+ * the stage is off by default: use it where the paragraph is fitted before it is shown.
+ * ----------------------------------------------------------------------------------------------------------- */
+
+function _softFoldsLive(el) {
+  if (!el || typeof getComputedStyle !== "function") return false;
+  const v = getComputedStyle(el).getPropertyValue("--ed-soft-wbr").trim();
+  return v !== "" && v !== "none";
+}
+
+function _breaksAtCharLevel(el) {
+  const wb = getComputedStyle(el).wordBreak;
+  return Boolean(wb) && wb !== "keep-all";
+}
+
+function _stretchAllowanceEm(el, opts = {}) {
+  if (Number.isFinite(opts.maxStretchEm)) return opts.maxStretchEm;
+  const v = parseFloat(getComputedStyle(el).getPropertyValue("--ed-stretch-max"));
+  return Number.isFinite(v) && v > 0 ? v : 0.3;
+}
+
+function _setSoftFold(w, off) {
+  w.setAttribute("data-ed-soft", off ? "off" : "");
+  const box = w.parentElement && w.parentElement.hasAttribute("data-ed-split") ? w.parentElement : null;
+  if (box) {
+    let allOff = true;
+    for (let c = box.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.tagName === "WBR" && c.hasAttribute("data-ed-soft") && c.getAttribute("data-ed-soft") !== "off") allOff = false;
+    }
+    box.setAttribute("data-ed-split", allOff ? "off" : "");
+  }
+}
+
+/** Put every soft fold the fitter took back into its natural state again. Returns how many were restored. */
+export function unwrapSoftFolds(el) {
+  if (!el || !el.querySelectorAll) return 0;
+  const offs = Array.from(el.querySelectorAll('wbr[data-ed-soft="off"]'));
+  for (const w of offs) w.setAttribute("data-ed-soft", "");
+  for (const box of el.querySelectorAll('[data-ed-split="off"]')) box.setAttribute("data-ed-split", "");
+  return offs.length;
+}
+
+/** Line geometry with justification switched off, so each line shows its natural end. */
+function _naturalLineGeometry(el, gSeg, range, isVertical) {
+  const prev = el.style.getPropertyValue("text-align");
+  const prio = el.style.getPropertyPriority("text-align");
+  el.style.setProperty("text-align", "start", "important");
+  try {
+    return _lineFillGeometry(el, gSeg, range, isVertical);
+  } finally {
+    if (prev) el.style.setProperty("text-align", prev, prio);
+    else el.style.removeProperty("text-align");
+    if (!el.getAttribute("style")?.trim()) el.removeAttribute("style");
+  }
+}
+
+/**
+ * Pure helper: how far each non-final line has to open to reach the edge, in em per gap (a gap = the space after a
+ * Japanese character, or a word space). The last line is `0`.
+ * @param {{ endPx: number, units: number, endsWithUnit: boolean, spaces?: unknown[] }[]} lines
+ * @param {number} edgePx
+ * @param {number} fontSizePx
+ * @returns {number[]}
+ */
+export function computeLineOpenings(lines, edgePx, fontSizePx) {
+  const fs = fontSizePx > 0 ? fontSizePx : 16;
+  return lines.map((L, i) => {
+    if (i === lines.length - 1) return 0;
+    const slack = edgePx - L.endPx;
+    if (!(slack > 0)) return 0;
+    const gaps = L.units - (L.endsWithUnit ? 1 : 0) + (Array.isArray(L.spaces) ? L.spaces.length : 0);
+    return slack / Math.max(1, gaps) / fs;
+  });
+}
+
+/** The live soft fold a line starts at (the fold directly before its first character), or `null`. */
+function _softFoldBefore(item, el) {
+  if (!item || item.start !== 0) return null;
+  let cur = item.node;
+  while (cur && cur !== el) {
+    let p = cur.previousSibling;
+    while (p && p.nodeType === 3 && !(p.nodeValue || "").replace(/[\u2060\u200b\ufeff]+/g, "")) p = p.previousSibling;
+    if (p) {
+      if (p.nodeType === 1 && p.tagName === "WBR" && p.hasAttribute("data-ed-soft") && p.getAttribute("data-ed-soft") !== "off") return p;
+      return null;
+    }
+    cur = cur.parentNode;
+  }
+  return null;
+}
+
+function _preferPhraseBreaks(el, gSeg, range, isVertical, allowanceEm) {
+  if (!el.querySelector("wbr[data-ed-soft]")) return 0;
+  let geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+  if (geo.lines.length < 2) return 0;
+  let openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+  let taken = 0;
+  let guard = 0;
+  for (let i = 1; i < geo.lines.length && guard < 400; guard++) {
+    const first = geo.lines[i].items[0];
+    const fold = _softFoldBefore(first, el);
+    if (!fold) {
+      i++;
+      continue;
+    }
+    _setSoftFold(fold, true);
+    const next = _naturalLineGeometry(el, gSeg, range, isVertical);
+    const nextOpen = computeLineOpenings(next.lines, next.edge, next.fontSizePx);
+    const nowFirst = next.lines[i] && next.lines[i].items[0];
+    const moved = Boolean(nowFirst) && !(nowFirst.node === first.node && nowFirst.start === first.start);
+    const fits = next.lines.every((L) => L.endPx <= next.edge + 0.5);
+    const within = nextOpen.every((v, k) => v <= allowanceEm + 1e-3 || v <= (openings[k] || 0) + 1e-3);
+    if (moved && fits && within && next.lines.length === geo.lines.length) {
+      geo = next;
+      openings = nextOpen;
+      taken++;
+      // The line may now start at an earlier fold of the same phrase (`10:30〜／18:00／で`): look again.
+    } else {
+      _setSoftFold(fold, false);
+      i++;
+    }
+  }
+  return taken;
+}
+
+/**
+ * How far each line of a justified paragraph opens, as the reader sees it: `{ text, openingEm }` per line, measured
+ * on a hidden copy with justification and the engine's line fill removed (so it reads the same in every browser).
+ * For audits and tests; `maxOpeningEm` is the widest non-final line.
+ *
+ * @param {Element} el
+ * @returns {{ lines: Array<{ text: string, openingEm: number }>, maxOpeningEm: number, fontSizePx: number } | null}
+ */
+export function measureLineOpenings(el) {
+  if (!el || typeof document === "undefined" || !el.parentNode) return null;
+  const cs = getComputedStyle(el);
+  const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
+  const rect = el.getBoundingClientRect();
+  const copy = el.cloneNode(true);
+  copy.removeAttribute("id");
+  copy.setAttribute("aria-hidden", "true");
+  copy.style.setProperty("box-sizing", "border-box", "important");
+  copy.style.setProperty("width", `${rect.width}px`, "important");
+  copy.style.setProperty("height", isVertical ? `${rect.height}px` : "auto", "important");
+  copy.style.setProperty("position", "absolute", "important");
+  copy.style.setProperty("visibility", "hidden", "important");
+  copy.style.setProperty("margin", "0", "important");
+  copy.style.setProperty("pointer-events", "none", "important");
+  el.parentNode.insertBefore(copy, el.nextSibling);
+  try {
+    unwrapLineFill(copy);
+    unwrapLastLineSpans(copy);
+    const range = document.createRange();
+    const geo = _naturalLineGeometry(copy, _GRAPHEME_SEG, range, isVertical);
+    const openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+    const lines = geo.lines.map((L, i) => ({ text: _lineText(L), openingEm: Number(openings[i].toFixed(4)) }));
+    return { lines, maxOpeningEm: lines.reduce((m, l) => Math.max(m, l.openingEm), 0), fontSizePx: geo.fontSizePx };
+  } finally {
+    copy.remove();
+  }
+}
+
 let _ideographJustifyCache = null;
 /**
  * Does this browser widen the gaps between ideographs under `text-align: justify` with `word-break: keep-all`?
@@ -2252,6 +2481,8 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
   const forceRefit = Boolean(opts.force);
 
   const range = document.createRange();
+  // Probe once whether the browser justifies between ideographs: the measurements below depend on it.
+  _browserJustifiesIdeographs();
   // Every paragraph used to pick its own tracking from -0.038em..+0.042em, so neighbouring paragraphs could
   // differ by 0.08em and the page showed patches of tight and loose texture. The default cap keeps the
   // per-paragraph change below what the eye reads as a different texture; Stage 2 (line-break balancing)
@@ -2276,13 +2507,13 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     if (dim < 120) continue;
 
     const baseTrack = `${cs.getPropertyValue("--ed-tracking")}|${cs.getPropertyValue("--ed-prose-tracking")}|${cs.getPropertyValue("--ed-tone-offset")}|${cs.getPropertyValue("--ed-irradiation-offset")}`;
-    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}|${String(opts.lineFill)}`;
+    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${cs.wordBreak}|${cs.getPropertyValue("--ed-soft-wbr").trim()}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}|${String(opts.lineFill)}`;
     if (!forceRefit && el._edFitDim === dim && el._edFitKey === fitKey) continue;
 
     // Layout-shift guard: the block size the reader currently sees is the reference.
     // Spans left by an earlier fit at another width (resize) belong to that width's lines, so the reference is the
     // natural setting at this width: that is what the reader saw before any refinement (SSR / first paint).
-    const hadRuntime = unwrapLineFill(el) + unwrapLastLineSpans(el) + unwrapParagraphBalance(el) > 0;
+    const hadRuntime = unwrapLineFill(el) + unwrapLastLineSpans(el) + unwrapParagraphBalance(el) + unwrapSoftFolds(el) > 0;
     const shownRect = hadRuntime ? el.getBoundingClientRect() : rect;
     const shownBlockPx = isVertical ? shownRect.width : shownRect.height;
 
@@ -2291,6 +2522,11 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     let changed = false;
     let rawBaseMetrics = null;
     let postStage1Metrics = null;
+
+    // Stage 0 (opt-in): keep the phrase whole wherever a soft fold is not needed (attributes only, safe on React trees).
+    if (opts.preferPhraseBreaks === true && _softFoldsLive(el) && !_breaksAtCharLevel(el)) {
+      if (_preferPhraseBreaks(el, _GRAPHEME_SEG, range, isVertical, _stretchAllowanceEm(el, opts)) > 0) changed = true;
+    }
 
     if (allowFitOffset) {
       el.style.removeProperty("--ed-fit-offset");
@@ -2395,7 +2631,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
 
         for (let ai = 0; ai < altDeltas.length; ai++) {
           const ad = altDeltas[ai];
-          unwrapParagraphBalance(el, { keepCodeMitigation: true });
+          unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
           if (ad === 0) el.style.removeProperty("--ed-fit-offset");
           else el.style.setProperty("--ed-fit-offset", `${ad}em`);
           const altBase = ad === 0 ? rawBaseMetrics : _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
@@ -2413,7 +2649,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         }
 
         // Restore winning (delta, Stage 2) combination cleanly
-        unwrapParagraphBalance(el, { keepCodeMitigation: true });
+        unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
         if (bestComboDelta === 0) el.style.removeProperty("--ed-fit-offset");
         else el.style.setProperty("--ed-fit-offset", `${bestComboDelta}em`);
         if (bestComboBalanced) {
@@ -2450,7 +2686,8 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         // defect, not a refinement (prekern_html.mjs bakes them in, so static pages do not shift at all).
         unwrapLineFill(el);
         unwrapLastLineSpans(el);
-        unwrapParagraphBalance(el, { keepCodeMitigation: true });
+        unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+        unwrapSoftFolds(el);
         el.style.removeProperty("--ed-fit-offset");
         changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
       }
@@ -2540,6 +2777,7 @@ export function observeProseHakogumi(root = typeof document !== "undefined" ? do
           "aria-hidden",
           "data-theme",
           "data-ed-preset",
+          "data-ed-break",
           "data-ed-tone",
         ],
       });

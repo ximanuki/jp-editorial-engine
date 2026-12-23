@@ -64,8 +64,14 @@ test("kinsoku: audit finds violations in rendered lines independently of the seg
 test("text integrity: no U+2060 in body output; tokens the browser could still split get a nowrap box", () => {
   const html = formatEditorialHtml("詳細は「ここ」は68％でした。受付は10:30〜18:00です。", { autospace: false, punctTrim: false });
   assert.ok(!html.includes("\u2060"), html);
-  assert.ok(html.includes('<span class="ed-nowrap" data-ed-glue>「ここ」は</span>'), html);
+  // `「ここ」は`: the browser would break after 」 anyway, and the 語 level may fold there, so the box is a split box
+  // (nowrap while the fold is dormant, open while it is live).
+  assert.ok(html.includes('<span class="ed-nowrap" data-ed-glue data-ed-split>「ここ」<wbr data-ed-soft>は</span>'), html);
   assert.ok(html.includes('<span class="ed-nowrap" data-ed-glue>68％でした。</span>'), html);
+  // Without soft folds the markup is the phrase-level one: one plain glue box per token.
+  const phrase = formatEditorialHtml("詳細は「ここ」は68％でした。", { autospace: false, punctTrim: false, softBreaks: false });
+  assert.ok(phrase.includes('<span class="ed-nowrap" data-ed-glue>「ここ」は</span>'), phrase);
+  assert.ok(!phrase.includes("data-ed-soft"), phrase);
   assert.ok(!formatEditorialLeadHtml("詳細は「ここ」を見て、68％でした。").includes("\u2060"));
   assert.deepEqual(findNativeBreaksToSuppress("「ここ」は"), [4]);
   assert.deepEqual(findNativeBreaksToSuppress("気温は"), []);
@@ -116,13 +122,20 @@ test("punctuation-spacing fallback marks adjacent punctuation for browsers witho
 test("和欧間のアキ: marks only the sides of Latin words and figures that touch kana or kanji", () => {
   const html = formatEditorialHtml("<p>価格は12,800円で、Claude Codeを使い、「AI」は2026年にAランク。</p>");
   // `は<wbr>12,800`: the space goes after は (line-end side), so a line that breaks there starts flush
-  assert.ok(html.includes('<span class="ed-as-e" data-ed-as>は</span><wbr><span class="ed-num ed-as-e" data-ed-as>12,800</span>円'), html);
+  assert.ok(
+    html.includes('<span class="ed-as-e" data-ed-as>は</span><wbr><span class="ed-nowrap" data-ed-keep><span class="ed-num ed-as-e" data-ed-as>12,800</span>円</span>'),
+    html
+  );
   assert.ok(html.includes('<span class="ed-latin ed-as-e">Claude Code</span>'), "no start space after 、: " + html);
   assert.ok(html.includes('「<span class="ed-caps">AI</span>」'), "no space next to brackets: " + html);
   assert.ok(html.includes('<span class="ed-as-e" data-ed-as>に</span><wbr><span class="ed-num ed-as-e" data-ed-as>A</span>ランク'), "single capitals are covered too: " + html);
   assert.ok(html.includes('<span class="ed-num ed-as-s ed-as-e" data-ed-as>7</span>') === false);
   const noWbr = formatEditorialHtml("<p>第7章</p>");
-  assert.ok(noWbr.includes('第<span class="ed-num ed-as-s ed-as-e" data-ed-as>7</span>章'), "start side on the token when no <wbr> separates it: " + noWbr);
+  // `7章` is an inseparable group (figure + counter): boxed so it also holds where lines break at character level.
+  assert.ok(
+    noWbr.includes('第<span class="ed-nowrap" data-ed-keep><span class="ed-num ed-as-s ed-as-e" data-ed-as>7</span>章</span>'),
+    "start side on the token when no <wbr> separates it: " + noWbr
+  );
   assert.equal(html.replace(/<[^>]+>/g, ""), "価格は12,800円で、Claude Codeを使い、「AI」は2026年にAランク。");
   assert.equal(formatEditorialHtml(html), html, "idempotent");
   assert.ok(!formatEditorialHtml("<p>縦の12月</p>", { direction: "vertical" }).includes("ed-as-"));

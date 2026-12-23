@@ -11,6 +11,7 @@ import React, { Fragment, createElement } from "react";
 import {
   toEditorialSegments,
   segmentJapaneseWords,
+  segmentJapaneseBreaks,
   formatEditorialHtml,
   formatEditorialLeadHtml,
   formatOpticalHeadingHtml,
@@ -24,6 +25,7 @@ import {
 } from "./optical-kerning.mjs";
 import {
   tokenizeWaoSegment,
+  waoTokenClass,
   computeOpticalWbrIndices,
   resolveSpacingTone,
   resolveTrackingEm,
@@ -31,6 +33,7 @@ import {
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
+import { planChunkBoxes, BREAK_LEVELS } from "./core/break-levels.mjs";
 
 const GLUE_MAX_GRAPHEMES = 24;
 
@@ -76,10 +79,14 @@ function editorialWords(text, options) {
   return options.joiner === "wj" ? toEditorialSegments(text, options) : segmentJapaneseWords(text, options);
 }
 
-function buildHostSpacingProps({ preset, tone, tracking, style }) {
+function buildHostSpacingProps({ preset, tone, tracking, style, breakLevel }) {
   const dataAttrs = {};
   const presetDef = getMediumPreset(preset);
   if (presetDef) dataAttrs["data-ed-preset"] = presetDef.id;
+  // 改行の段: a preset already picks its level in the stylesheet; `breakLevel` overrides it for this element.
+  if (typeof breakLevel === "string" && Object.prototype.hasOwnProperty.call(BREAK_LEVELS, breakLevel.trim().toLowerCase())) {
+    dataAttrs["data-ed-break"] = breakLevel.trim().toLowerCase();
+  }
   const extraStyle = {};
   if (typeof tone === "string" && tone.trim()) {
     dataAttrs["data-ed-tone"] = tone.trim();
@@ -100,7 +107,7 @@ function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = 
   if (tokens.length === 1 && tokens[0].type === "text") return seg;
   return tokens.map((tok, idx) => {
     if (tok.type === "tcy") return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, tok.value);
-    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, tok.value);
+    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: waoTokenClass(tok) }, tok.value);
     if (tok.type === "caps") return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, tok.value);
     return tok.value;
   });
@@ -123,21 +130,68 @@ function extractPlainTextFromChildren(children) {
 }
 
 /**
+ * One chunk with its boxes, the element twin of `renderChunkBoxes` in `editorial.mjs`: inseparable groups
+ * (`data-ed-keep`), the glue that holds a native break (`data-ed-glue`, `data-ed-split`) and the soft folds
+ * (`<wbr data-ed-soft>`) between its parts.
+ */
+function renderChunkNodes(chunk, soft, keyPrefix, renderText, protect) {
+  const plan = planChunkBoxes(chunk, soft, { protect });
+  const parts = [];
+  plan.parts.forEach((part, p) => {
+    if (p > 0) parts.push(createElement("wbr", { key: `${keyPrefix}-sf-${p}`, "data-ed-soft": "" }));
+    const inner = part.runs.map((run, r) => {
+      const node = renderText(run.text, `${keyPrefix}-${p}-${r}`);
+      return run.keep
+        ? createElement("span", { key: `${keyPrefix}-kp-${p}-${r}`, className: "ed-nowrap", "data-ed-keep": "" }, node)
+        : createElement(Fragment, { key: `${keyPrefix}-tx-${p}-${r}` }, node);
+    });
+    parts.push(
+      part.glue
+        ? createElement("span", { key: `${keyPrefix}-gl-${p}`, className: "ed-nowrap", "data-ed-glue": "" }, inner)
+        : createElement(Fragment, { key: `${keyPrefix}-pt-${p}` }, inner)
+    );
+  });
+  if (!plan.outerGlue) return createElement(Fragment, { key: keyPrefix }, parts);
+  const props = { key: keyPrefix, className: "ed-nowrap", "data-ed-glue": "" };
+  if (plan.split) props["data-ed-split"] = "";
+  return createElement("span", props, parts);
+}
+
+/**
  * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans.
+ * The soft folds of the 語 level (`<wbr data-ed-soft />`) are part of the markup; the stylesheet decides whether
+ * they are live (`softBreaks: false` leaves them out).
  */
 export function renderEditorialNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", waoIsolate = true, tcy = true } = options;
-  const segs = editorialWords(text, options);
+  if (options.joiner === "wj") {
+    const segs = editorialWords(text, options);
+    const wjNodes = [];
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
+        wjNodes.push(createElement("wbr", { key: `wbr-${i}` }));
+      }
+      wjNodes.push(renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy));
+    }
+    return wjNodes;
+  }
+  const chunks = segmentJapaneseBreaks(text, options);
+  const useSoft = options.softBreaks !== false;
   const nodes = [];
-  for (let i = 0; i < segs.length; i++) {
-    const seg = segs[i];
-    if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
+  for (let i = 0; i < chunks.length; i++) {
+    const seg = chunks[i].text;
+    if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(chunks[i - 1].text)) {
       nodes.push(createElement("wbr", { key: `wbr-${i}` }));
     }
-    const rendered = renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy);
-    nodes.push(/^\s+$/.test(seg) ? rendered : glueReactNode(seg, rendered, `nw-${i}`, options.joiner));
+    if (/^\s+$/.test(seg)) {
+      nodes.push(seg);
+      continue;
+    }
+    const renderText = (t, key) => renderWaoTokens(t, key, direction, waoIsolate, tcy);
+    nodes.push(renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options.protect));
   }
   return nodes;
 }
@@ -197,7 +251,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
       return createElement("span", { key: `otcy-${idx}`, className: "ed-tcy", "data-ed-u": "", style: st }, r.text);
     }
     if (r.type === "latin") {
-      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : "ed-latin";
+      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : r.figure === "long" ? "ed-latin ed-vnum" : "ed-latin";
       const st = r.trackingEm ? { "--ed-wao-right": `${r.trackingEm}em` } : undefined;
       return createElement("span", { key: `olat-${idx}`, className: cls, "data-ed-u": "", style: st }, r.text);
     }
@@ -357,6 +411,8 @@ function transformChildren(children, mode, options) {
 
 /**
  * Tier 3 Body Prose (`<p>`, `<li>`, `<td>`, `<div>`, `<blockquote>`).
+ * `breakLevel` ("char" | "word" | "phrase") overrides the line-break level the preset picks (改行の3段); it only
+ * sets `data-ed-break`, the markup is the same at every level.
  */
 export function EditorialText({
   as = "p",
@@ -366,6 +422,8 @@ export function EditorialText({
   tcy = true,
   vertical = false,
   preset,
+  breakLevel,
+  softBreaks = true,
   tone,
   tracking,
   darkMode = false,
@@ -376,7 +434,7 @@ export function EditorialText({
   ...rest
 }) {
   const direction = vertical ? "vertical" : "horizontal";
-  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style });
+  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style, breakLevel });
   const effMinTail = minTailChars !== undefined ? minTailChars : presetDef ? presetDef.minTailChars : 4;
   const classes = [
     "ed-prose",
@@ -398,13 +456,14 @@ export function EditorialText({
         waoIsolate,
         tcy,
         direction,
+        softBreaks,
       })
     );
   }
   return createElement(
     as,
     props,
-    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode })
+    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks })
   );
 }
 

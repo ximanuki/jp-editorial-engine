@@ -47,11 +47,17 @@ import {
   unwrapParagraphBalance,
   unwrapLineFill,
   planLineFill,
+  unwrapSoftFolds,
+  computeLineOpenings,
+  measureLineOpenings,
   fitProseParagraphs,
   observeProseHakogumi,
 } from "./core/hakogumi-fit.mjs";
 import {
   VERTICAL_TCY_RE,
+  NUMBER_GROUP_SOURCE,
+  NUMBER_GROUP_RE,
+  VERTICAL_LONG_NUMBER_RE,
   OPTICAL_STRENGTH_PRESETS,
   SPACING_TONE_PRESETS,
   resolveOpticalStrength,
@@ -90,6 +96,9 @@ export {
   unwrapParagraphBalance,
   unwrapLineFill,
   planLineFill,
+  unwrapSoftFolds,
+  computeLineOpenings,
+  measureLineOpenings,
   fitProseParagraphs,
   observeProseHakogumi,
 };
@@ -135,6 +144,8 @@ const MID_PUNCT_SET = new Set("・：；！？!?".split(""));
 
 export function classifyChar(unit) {
   if (!unit) return "other";
+  // A currency-prefixed figure (`¥12,800`, `$9.99`): one sideways run in vertical text, like any other figure group.
+  if (unit.length > 1 && /^[¥$€£][0-9]/.test(unit) && NUMBER_GROUP_RE.test(unit)) return "latin_run";
   if (unit.length > 1 && /^[A-Za-z0-9.+#\-_\u2060'\u00a0,&/: ]+$/.test(unit) && /[A-Za-z0-9]/.test(unit)) {
     const clean = unit.replace(/[\u2060\u00a0 ]/g, "");
     if (!/[a-z]/.test(clean) && (clean.match(/[A-Z]/g) || []).length >= 2) {
@@ -170,6 +181,13 @@ export function classifyChar(unit) {
  *   - Standalone 2-5 letter ALL CAPS embedded between CJK characters (`AI時代のUI`) become `latin_caps_cjk`.
  *   - Japanese characters split into Unicode grapheme clusters (`葛\u{E0100}`, `が`, `っ`).
  */
+const HORIZONTAL_PHRASE_RE =
+  /([A-Za-z][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\.[0-9]+)*%?)/g;
+const VERTICAL_PHRASE_RE = new RegExp(
+  `([!?！？]{2}|${NUMBER_GROUP_SOURCE}|[A-Za-z][A-Za-z0-9.+#\\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\\.[0-9]+)*%?)`,
+  "g"
+);
+
 export function tokenizeOpticalUnits(rawText, { fontFamily = "", direction = "horizontal" } = {}) {
   const norm = normalizeJapaneseKana(rawText).replace(
     /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
@@ -178,17 +196,18 @@ export function tokenizeOpticalUnits(rawText, { fontFamily = "", direction = "ho
   if (!norm) return [];
   if (isCursiveFontFamily(fontFamily)) return [norm];
 
-  // Match contiguous Western words, multi-word Western phrases, and (in vertical mode) double !?/!! tcy pairs
-  const phraseRe =
-    direction === "vertical"
-      ? /([!?！？]{2}|[A-Za-z][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\.[0-9]+)*%?)/g
-      : /([A-Za-z][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\.[0-9]+)*%?)/g;
+  // Match contiguous Western words, multi-word Western phrases, and (in vertical mode) double !?/!! tcy pairs and
+  // figures joined by symbols (`10:30`, `¥12,800`), which lie sideways as one unit
+  const phraseRe = direction === "vertical" ? VERTICAL_PHRASE_RE : HORIZONTAL_PHRASE_RE;
   const parts = norm.split(phraseRe);
   const units = [];
 
   for (const part of parts) {
     if (!part) continue;
-    if (/^[A-Za-z0-9]/.test(part) || (direction === "vertical" && /^[!?！？]{2}$/.test(part))) {
+    if (
+      /^[A-Za-z0-9]/.test(part) ||
+      (direction === "vertical" && (/^[!?！？]{2}$/.test(part) || NUMBER_GROUP_RE.test(part)))
+    ) {
       units.push(part);
     } else {
       for (const g of splitGraphemes(part)) {
@@ -1398,12 +1417,15 @@ export function groupOpticalRuns(kernedNodes, wbrIndices = new Set(), { directio
       continue;
     }
     if (n.kind === "latin_run" || n.kind === "latin_upper" || n.kind === "latin_lower" || n.kind === "digit") {
-      runs.push({
+      const run = {
         type: "latin",
         text: n.char,
         pureLatin: !hasAnyCjk,
         trackingEm: n.trackingEm || 0,
-      });
+      };
+      // A plain number of three or more digits in vertical text (`2026年`): class `ed-vnum`, see `wao-tokens.mjs`
+      if (direction === "vertical" && VERTICAL_LONG_NUMBER_RE.test(clean)) run.figure = "long";
+      runs.push(run);
       continue;
     }
     runs.push({

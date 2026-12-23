@@ -17,6 +17,23 @@ export type MediumPresetName =
   | "docs"
   | "slide";
 
+/** Line-break level (改行の3段): `char` 字単位 (書籍の基準), `word` 語単位 (Web本文), `phrase` 文節単位 (UI・図解). */
+export type BreakLevelName = "char" | "word" | "phrase";
+export interface BreakLevel {
+  readonly id: BreakLevelName;
+  readonly labelJa: string;
+  /** Body text is justified at this level. */
+  readonly justify: boolean;
+  /** Largest even opening between Japanese characters the level accepts, in `em` (`null`: not justified). */
+  readonly maxStretchEm: number | null;
+  /** Soft folds (`<wbr data-ed-soft>`) are live at this level. */
+  readonly softBreaks: boolean;
+  /** CSS `word-break` of body text at this level. */
+  readonly wordBreak: "normal" | "keep-all";
+}
+/** How a number of three or more digits stands in vertical text. */
+export type VerticalFigures = "upright" | "sideways";
+
 export interface MediumPreset {
   readonly id: MediumPresetName;
   readonly label: string;
@@ -38,6 +55,10 @@ export interface MediumPreset {
   readonly prose: Readonly<{
     trackingEm: number;
     lineHeight: number;
+    /** Line-break level of body text: book, magazine, docs `char`; editorial, lp, luxury `word`; ui, slide, poster `phrase`. */
+    breakLevel: BreakLevelName;
+    /** A number of three or more digits in vertical text: `upright` (全角で一字ずつ) for the book standard, else `sideways`. */
+    verticalFigures: VerticalFigures;
     justify: boolean;
     /** @deprecated `ch` is half an ideograph wide; use `measureIc`. */
     measureCh: readonly [number, number];
@@ -72,6 +93,10 @@ export interface ResolvedMediumPreset {
   tcy: boolean;
   hanging: boolean;
   justify: boolean;
+  breakLevel: BreakLevelName;
+  /** Allowance of the level in `em` per gap (`null` at the `phrase` level). */
+  maxStretchEm: number | null;
+  verticalFigures: VerticalFigures;
   direction: WritingDirection;
 }
 
@@ -99,6 +124,8 @@ export declare function resolveMediumPreset(
     tcy?: boolean;
     hanging?: boolean;
     justify?: boolean;
+    breakLevel?: BreakLevelName;
+    verticalFigures?: VerticalFigures;
     direction?: WritingDirection;
   }
 ): ResolvedMediumPreset;
@@ -112,8 +139,15 @@ export declare function formatPresetCss(
         tracking?: number | string;
         leadTracking?: number | string;
         proseTracking?: number | string;
+        breakLevel?: BreakLevelName;
       }
 ): string;
+export declare const BREAK_LEVELS: Readonly<Record<BreakLevelName, BreakLevel>>;
+export declare const DEFAULT_BREAK_LEVEL: BreakLevelName;
+/** Resolve a level name (case-insensitive); unknown values give `fallback` (default `"word"`). */
+export declare function resolveBreakLevel(value?: unknown, fallback?: BreakLevelName): BreakLevelName;
+/** The custom-property declarations a level sets (the ones `editorial-web.css` carries per preset), one per line. */
+export declare function formatBreakLevelCss(level?: BreakLevelName | string | null): string[];
 export declare function resolveOpticalStrength(value: unknown, fallback?: number): number;
 export declare function resolveSpacingTone(value: unknown, fallback?: number): number;
 export declare function resolveTrackingEm(value: unknown, fallback?: number): number;

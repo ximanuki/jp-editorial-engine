@@ -8,6 +8,22 @@ export const WAO_TOKEN_RE =
 
 export const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
+/**
+ * A figure joined by symbols: `10:30`, `12,800`, `3.5`, `2026/12/23`, `03-1234-5678`, with a currency sign in
+ * front (`¥12,800`, `$9`) and a percent sign behind (`12.5%`). In vertical text the whole group lies sideways as
+ * one run (横倒し); setting its parts one by one would stand `10` and `30` upright around a colon lying on its side.
+ */
+export const NUMBER_GROUP_SOURCE = "[¥$€£][0-9]+(?:[.,:/\\-][0-9]+)*[%％]?|[0-9]+(?:[.,:/\\-][0-9]+)+[%％]?";
+export const NUMBER_GROUP_RE = new RegExp(`^(?:${NUMBER_GROUP_SOURCE})$`);
+/** A plain number of three or more digits (`2026`, `120`): sideways, or upright one digit per character (書籍の基準). */
+export const VERTICAL_LONG_NUMBER_RE = /^[0-9]{3,}$/;
+
+/** `WAO_TOKEN_RE` for vertical text: a symbol-joined figure is matched whole, before its digits. */
+export const WAO_TOKEN_VERTICAL_RE = new RegExp(
+  `([!?！？]{2}|${NUMBER_GROUP_SOURCE}|[%％]|[A-Za-z][A-Za-z0-9.+#\\-_\u2060']*(?:[\\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\\-_\u2060']*)*|[0-9]+(?:\\.[0-9]+)?)`,
+  "g"
+);
+
 export const OPTICAL_STRENGTH_PRESETS = Object.freeze({
   none: 0,
   subtle: 0.35,
@@ -91,19 +107,29 @@ export function formatEmValue(value) {
 
 /**
  * Split one segmented chunk into typed Wao / TCY / plain text tokens without touching HTML entities.
+ *
+ * Figures in vertical text:
+ *   - one or two digits alone (`12月`, `4日`): 縦中横 (`tcy`);
+ *   - a figure joined by symbols (`10:30`, `¥12,800`): one sideways `latin` run, `figure: "group"`;
+ *   - a plain number of three or more digits (`2026年`): a `latin` run with `figure: "long"` (class `ed-vnum`),
+ *     which the stylesheet lays sideways or stands upright, one full-width digit per character, by preset.
+ * The text itself is never changed, so copying and screen readers get the source figures.
+ *
  * @param {string} segment
  * @param {{ direction?: "horizontal" | "vertical", tcy?: boolean }} [options]
- * @returns {Array<{ type: "text" | "tcy" | "latin" | "caps", value: string }>}
+ * @returns {Array<{ type: "text" | "tcy" | "latin" | "caps", value: string, figure?: "group" | "long" }>}
  */
 export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = true } = {}) {
   if (!segment) return [];
-  const parts = segment.split(WAO_TOKEN_RE);
+  const parts = segment.split(direction === "vertical" ? WAO_TOKEN_VERTICAL_RE : WAO_TOKEN_RE);
   if (parts.length === 1) return [{ type: "text", value: segment }];
   const tokens = [];
   for (const p of parts) {
     if (!p) continue;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
+    if (direction === "vertical" && NUMBER_GROUP_RE.test(clean)) {
+      tokens.push({ type: "latin", value: p, figure: "group" });
+    } else if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
       tokens.push({ type: "tcy", value: p });
     } else if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
       tokens.push({ type: "text", value: p });
@@ -111,6 +137,8 @@ export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = tr
       tokens.push({ type: "latin", value: p });
     } else if ((clean.match(/[A-Z]/g) || []).length >= 2) {
       tokens.push({ type: "caps", value: p });
+    } else if (direction === "vertical" && VERTICAL_LONG_NUMBER_RE.test(clean)) {
+      tokens.push({ type: "latin", value: p, figure: "long" });
     } else if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
       tokens.push({ type: "latin", value: p });
     } else {
@@ -118,6 +146,15 @@ export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = tr
     }
   }
   return tokens;
+}
+
+/** Class of a Wao token's span: `ed-latin`, `ed-latin ed-vnum` (a long vertical number), `ed-caps` or `ed-tcy`. */
+export function waoTokenClass(tok) {
+  if (!tok) return "";
+  if (tok.type === "tcy") return "ed-tcy";
+  if (tok.type === "caps") return "ed-caps";
+  if (tok.type === "latin") return tok.figure === "long" ? "ed-latin ed-vnum" : "ed-latin";
+  return "";
 }
 
 /**

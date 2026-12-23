@@ -306,6 +306,12 @@ pre code {
     white-space: nowrap;
 }
 
+/* Soft folds of the web engine's 語 level (`<wbr data-ed-soft>`) stay dormant in print: the PDF pipeline keeps its
+   phrase-level breaks and its own audit (MID_WORD / STRETCH). */
+wbr[data-ed-soft] {
+    display: none;
+}
+
 .ed-optical {
     letter-spacing: 0em;
     text-autospace: no-autospace;

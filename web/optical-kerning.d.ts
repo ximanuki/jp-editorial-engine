@@ -365,7 +365,7 @@ export interface GlyphKerningNode {
 export type OpticalRun =
   | { type: "wbr" }
   | { type: "tcy"; text: string; trackingEm?: number }
-  | { type: "latin"; text: string; pureLatin?: boolean; trackingEm?: number }
+  | { type: "latin"; text: string; pureLatin?: boolean; trackingEm?: number; /** a plain number of 3+ digits in vertical text (`ed-vnum`) */ figure?: "long" }
   | { type: "caps_phrase"; text: string; pureLatin?: boolean; trackingEm?: number }
   | { type: "caps"; text: string; fallbackCaps?: Array<{ char: string; trackingEm: number }> | null; trackingEm?: number }
   | { type: "char"; char: string; kind: string; trackingEm: number };
@@ -444,9 +444,13 @@ export interface KnuthPlassSegment {
   allCode?: boolean;
   spaceAfter?: boolean;
   insideProtectedAfter?: boolean;
+  /** The boundary after this segment is a soft fold of the `word` level, not a phrase boundary. */
+  softAfter?: boolean;
 }
 
 export interface KnuthPlassOptions {
+  /** Cost added to a break at a soft fold (`softAfter`), so phrase boundaries win when both fit (default `0.012`). */
+  softBreakCost?: number;
   targetLines: number;
   contentDimPx: number;
   fontSizePx?: number;
@@ -503,6 +507,16 @@ export interface HakogumiFitOptions {
   lineFill?: boolean | "force";
   /** Largest extra spacing per gap the line fill may add, in `em` (default: `1`, about what native justify allows). */
   lineFillMaxEm?: number;
+  /**
+   * Stage 0 (改行の段 `word`, opt-in): where a paragraph's soft folds (`<wbr data-ed-soft>`) are live, take a fold back
+   * when the phrase fits on one line with every line still within the allowance and the line count unchanged. Only
+   * attributes change (`data-ed-soft="off"`), so it is safe on React-owned elements and the paragraph keeps its
+   * height, but words move from one line to the next, which browsers report as layout shift. Default `false`: the
+   * folds stay live by CSS alone. Turn it on where paragraphs are fitted before they are shown.
+   */
+  preferPhraseBreaks?: boolean;
+  /** Allowance for Stage 0 in `em` per gap. Default: the paragraph's `--ed-stretch-max` (`0.3em` at the `word` level). */
+  maxStretchEm?: number;
 }
 
 export interface LineFillLine {
@@ -521,6 +535,24 @@ export declare function planLineFill(
 ): number[];
 /** Remove the Stage 4 line-fill spans (`span[data-ed-line-fill]`) and restore plain text nodes. */
 export declare function unwrapLineFill(el: ParentNode | null): number;
+/** Put every soft fold Stage 0 took back (`<wbr data-ed-soft="off">`) into its natural state. Returns the count. */
+export declare function unwrapSoftFolds(el: ParentNode | null): number;
+/**
+ * Pure helper: how far each non-final line has to open to reach the edge, in `em` per gap (a gap is the space after
+ * a Japanese character, or a word space). The last line is `0`.
+ */
+export declare function computeLineOpenings(
+  lines: Array<LineFillLine & { spaces?: unknown[] }>,
+  edgePx: number,
+  fontSizePx: number
+): number[];
+/**
+ * How far each line of a justified paragraph opens, as the reader sees it, measured on a hidden copy with
+ * justification and the engine's line fill removed (so it reads the same in every browser). For audits and tests.
+ */
+export declare function measureLineOpenings(
+  el: Element
+): { lines: Array<{ text: string; openingEm: number }>; maxOpeningEm: number; fontSizePx: number } | null;
 
 export declare function computePitchDispersion(lineExpansions: number[]): PitchDispersionStats;
 export declare function scoreHakogumiCandidate(
@@ -562,7 +594,7 @@ export declare function isReactManagedElement(el: unknown): boolean;
 export declare function unwrapLastLineSpans(el: ParentNode | null): number;
 export declare function unwrapParagraphBalance(
   el: ParentNode | null,
-  options?: { keepCodeMitigation?: boolean }
+  options?: { keepCodeMitigation?: boolean; keepSoftFolds?: boolean }
 ): number;
 
 /**

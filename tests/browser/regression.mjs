@@ -22,6 +22,11 @@
  *                  Stage 4 line fill does it there, and is a no-op where the browser justifies)
  *   9. words     — across the same widths no line breaks inside a word or its okurigana (お問い合わせくだ／さい,
  *                  置き／換えます, 30万／円 …)
+ *  10. levels    — 改行の3段 at 20 characters per line: the book standard (`char`) stays within 四分 (0.25em) with
+ *                  kinsoku and inseparable groups intact; web body text (`word`) keeps words and stays within about
+ *                  0.3em on ordinary and number-heavy prose; UI text (`phrase`) is left-aligned with soft folds dormant
+ *  11. vfigures  — vertical text: `10:30` and `¥12,800` lie sideways as one group, one- and two-digit numbers stay
+ *                  縦中横, `2026` stands upright one digit per character in the book preset and lies sideways elsewhere
  *                  Headings never change line count; paragraph balancing may still move text inside a paragraph
  *                  (≈0.002 per paragraph), which pre-computing with scripts/prekern_html.mjs avoids entirely.
  */
@@ -49,7 +54,8 @@ const KINSOKU_CASES = [
   { id: "dash", text: "彼は言った——「待って……」。そして長い沈黙が続いた。", pairs: ["——", "……"] },
   { id: "temp", text: "今日の最高気温は25℃で、湿度は68％でした。", pairs: ["25℃", "68％"] },
   { id: "yen", text: "新しいモデルの価格は¥12,800からで、送料は$9.99です。", pairs: ["¥1", "2,8", "$9", "9.9"] },
-  { id: "tilde", text: "受付は毎日10:30〜18:00で、発売は3月1日〜です。", pairs: ["0〜", "〜1", "日〜"] },
+  // `10:30〜／18:00`: between number groups a line may break at the word level (after the dash, never before it)
+  { id: "tilde", text: "受付は毎日10:30〜18:00で、発売は3月1日〜です。", pairs: ["0〜", "日〜"] },
   { id: "kana", text: "ちょっとしたキャッシュレス決済のアップデートで、ユーザー体験はぐっと良くなった。", pairs: ["ャッ", "ッシ", "ュレ", "ップ", "ーザ", "ザー"] },
   { id: "close", text: "詳細は（注１）を参照し、「ここ」は飛ばしてください。", pairs: [] },
 ];
@@ -100,6 +106,34 @@ PAGES["justify.html"] = page(
   JUSTIFY_PROSE.map((t, i) => `<section><p class="ed-prose" data-j="${i}" style="font-size:17px">${formatEditorialHtml(esc("　" + t), { protect: ["Quote Simulator", "Google Sheets"] })}</p></section>`).join("\n") +
     `<section style="height:24em"><p class="ed-prose ed-vertical" data-jv style="font-size:17px;height:20em">${formatEditorialHtml(esc("　" + JUSTIFY_PROSE[3]), { direction: "vertical" })}</p></section>` +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`
+);
+
+// 改行の3段: the same two texts under the three levels, set to 20 characters per line in the page
+const LEVEL_TEXTS = {
+  prose:
+    "スマートフォンの画面で長い文章を読むとき、行の折り返しかたひとつで読みやすさは大きく変わります。この記事では、文章を組む作業を、誰が担当しても同じ品質で進められるよう、三つの基準に分けて説明します。基準は媒体ごとに決まっていて、書籍と記事と画面では、求められるものが少しずつ違います。",
+  numbers:
+    "説明会は12月4日の14:00から、本社3階の会議室で開きます。定員は先着80名です。当日は10:30〜18:00で受付を行い、参加費は¥12,800、懇親会は別に3,000円です。会場の室温は25℃前後に保ち、資料は2026年版を120部用意します。初期費用は30万円からです。",
+};
+const LEVEL_GROUPS = ["¥12,800", "10:30", "18:00", "14:00", "25℃", "3,000", "30万円", "12月", "4日", "3階", "80名", "2026年", "120部"];
+const LEVEL_WORDS = ["スマートフォン", "折り返し", "読みやすさ", "大きく", "変わります", "進められる", "説明します", "決まっていて", "求められる", "会議室", "開きます", "懇親会", "用意します"];
+PAGES["levels.html"] = page(
+  "levels",
+  ["book", "editorial", "ui"]
+    .map((preset) =>
+      Object.entries(LEVEL_TEXTS)
+        .map(([key, text]) => `<section data-ed-preset="${preset}"><p class="ed-prose" data-lv="${preset}-${key}">${formatEditorialHtml(esc(text))}</p></section>`)
+        .join("\n")
+    )
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
+);
+const VFIG_TEXT = "説明会は12月4日の14:00から開きます。当日は10:30〜18:00で受付を行い、参加費は¥12,800です。資料は2026年版を120部用意します。";
+PAGES["vfigures.html"] = page(
+  "vfigures",
+  ["book", "editorial"]
+    .map((preset) => `<section data-ed-preset="${preset}" style="height:22em"><p class="ed-prose ed-vertical" data-vf="${preset}" style="height:20em">${formatEditorialHtml(esc(VFIG_TEXT), { direction: "vertical" })}</p></section>`)
+    .join("\n")
 );
 
 const server = http.createServer((req, res) => {
@@ -184,7 +218,7 @@ for (const name of BROWSERS) {
             const prev = lines[i - 1], head = lines[i][0], tail = prev[prev.length - 1];
             if (bad.includes(head)) issues.push(`${c.id}@${ic}ic: line starts with ${head} (…${prev.slice(-4)} / ${lines[i].slice(0, 4)})`);
             if ("—…‥".includes(head) && head === tail) issues.push(`${c.id}@${ic}ic: split ${tail}${head}`);
-            if (/[0-9]/.test(head) && /[0-9¥$,.:〜]/.test(tail)) issues.push(`${c.id}@${ic}ic: number split ${tail}|${head}`);
+            if (/[0-9]/.test(head) && /[0-9¥$,.:]/.test(tail)) issues.push(`${c.id}@${ic}ic: number split ${tail}|${head}`);
           }
           const flat = lines.join("|");
           for (const pair of c.pairs) {
@@ -318,6 +352,99 @@ for (const name of BROWSERS) {
   if (jr.wordIssues.length) fail(name, "words", `${jr.wordIssues.length} breaks inside a word, e.g. ${jr.wordIssues.slice(0, 3).join("; ")}`);
   else pass("words", "no break inside a word at 14–40ic");
   await tab.screenshot({ path: path.join(OUT, `${name}-justify.png`), fullPage: true });
+
+  // 10. levels: 改行の3段 at 20 characters per line
+  await tab.setViewportSize({ width: 1000, height: 1400 });
+  await tab.goto(`${BASE}/levels.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  await tab.addScriptTag({ content: PROBE });
+  const lv = await tab.evaluate(({ groups, wordList, bad }) => {
+    const issues = [];
+    const stats = {};
+    for (const p of document.querySelectorAll("[data-lv]")) {
+      const cs = getComputedStyle(p);
+      p.style.width = (20 * (parseFloat(cs.fontSize) + (parseFloat(cs.letterSpacing) || 0)) + 0.5).toFixed(2) + "px";
+    }
+    window.__fit();
+    for (const p of document.querySelectorAll("[data-lv]")) {
+      const id = p.dataset.lv;
+      const level = id.split("-")[0];
+      const cs = getComputedStyle(p);
+      const lines = window.__lines(p).map((l) => l.text.trim());
+      const flat = lines.join("|");
+      const joined = lines.join("");
+      const open = window.__open(p);
+      stats[id] = open ? Number(open.maxOpeningEm.toFixed(3)) : null;
+      for (let i = 1; i < lines.length; i++) if (bad.includes(lines[i][0])) issues.push(`${id}: line starts with ${lines[i][0]} (…${lines[i - 1].slice(-4)} / ${lines[i].slice(0, 4)})`);
+      for (const g of groups) {
+        if (joined.includes(g) && !flat.includes(g)) issues.push(`${id}: group ${g} split`);
+      }
+      if (level === "book") {
+        if (cs.wordBreak !== "normal") issues.push(`${id}: word-break is ${cs.wordBreak}, expected normal`);
+        if (!open || open.maxOpeningEm > 0.25 + 1e-6) issues.push(`${id}: opens ${open && open.maxOpeningEm}em, more than 四分`);
+      } else {
+        if (cs.wordBreak !== "keep-all") issues.push(`${id}: word-break is ${cs.wordBreak}, expected keep-all`);
+        for (const wd of wordList) {
+          for (let k = 1; k < wd.length; k++) if (flat.includes(wd.slice(0, k) + "|" + wd.slice(k))) issues.push(`${id}: ${wd.slice(0, k)}／${wd.slice(k)}`);
+        }
+      }
+      if (level === "editorial") {
+        if (!open || open.maxOpeningEm > 0.3 + 1e-6) issues.push(`${id}: opens ${open && open.maxOpeningEm}em, more than 0.3em`);
+        if (cs.getPropertyValue("--ed-soft-wbr").trim() !== "inline") issues.push(`${id}: soft folds are not live`);
+      }
+      if (level === "ui") {
+        const align = cs.textAlign;
+        if (align === "justify") issues.push(`${id}: UI text is justified`);
+        // Dormant folds give no break: a particle never starts a line after a content word
+        for (const pair of ["読みやすさ|は", "会議室|で", "参加費|は", "懇親会|は", "説明会|は", "基準|は"]) if (flat.includes(pair)) issues.push(`${id}: dormant fold broke ${pair}`);
+      }
+    }
+    return { issues, stats };
+  }, { groups: LEVEL_GROUPS, wordList: LEVEL_WORDS, bad: LINE_START_BAD });
+  if (lv.issues.length) fail(name, "levels", `${lv.issues.length} issue(s), e.g. ${lv.issues.slice(0, 4).join("; ")}`);
+  else pass("levels", `20ic; widest opening book ${Math.max(lv.stats["book-prose"], lv.stats["book-numbers"])}em, web ${Math.max(lv.stats["editorial-prose"], lv.stats["editorial-numbers"])}em`);
+  await tab.screenshot({ path: path.join(OUT, `${name}-levels.png`), fullPage: true });
+
+  // 11. vertical figures
+  await tab.goto(`${BASE}/vfigures.html`);
+  await tab.evaluate(() => document.fonts.ready);
+  const vf = await tab.evaluate(() => {
+    const issues = [];
+    for (const p of document.querySelectorAll("[data-vf]")) {
+      const preset = p.dataset.vf;
+      const fs = parseFloat(getComputedStyle(p).fontSize);
+      if (p.textContent.replace(/\s/g, "").indexOf("10:30〜18:00") < 0 || !p.textContent.includes("2026年")) issues.push(`${preset}: source figures changed`);
+      const spans = [...p.querySelectorAll(".ed-latin, .ed-tcy")];
+      const find = (t) => spans.find((el) => el.textContent === t);
+      for (const g of ["10:30", "18:00", "14:00", "¥12,800"]) {
+        const el = find(g);
+        if (!el || el.classList.contains("ed-tcy")) { issues.push(`${preset}: ${g} is not one sideways group`); continue; }
+        const r = el.getBoundingClientRect();
+        // One run lying along the line: longer than it is wide, and on a single line
+        if (!(r.height > r.width && r.width < fs * 1.6)) issues.push(`${preset}: ${g} box ${r.width.toFixed(0)}×${r.height.toFixed(0)}px is not a sideways run`);
+      }
+      for (const t of ["12", "4"]) {
+        const el = find(t);
+        if (!el || !el.classList.contains("ed-tcy")) issues.push(`${preset}: ${t} is not 縦中横`);
+      }
+      const year = find("2026");
+      if (!year || !year.classList.contains("ed-vnum")) { issues.push(`${preset}: 2026 is not marked as a long number`); continue; }
+      const yr = year.getBoundingClientRect();
+      const orient = getComputedStyle(year).textOrientation;
+      if (preset === "book") {
+        if (orient !== "upright") issues.push(`book: 2026 text-orientation is ${orient}`);
+        if (yr.height < fs * 3.6) issues.push(`book: 2026 is ${(yr.height / fs).toFixed(2)}em tall, expected one em per digit`);
+      } else {
+        if (orient === "upright") issues.push(`${preset}: 2026 stands upright outside the book standard`);
+        if (yr.height > fs * 3.2) issues.push(`${preset}: 2026 is ${(yr.height / fs).toFixed(2)}em tall, expected a sideways run`);
+      }
+    }
+    return issues;
+  });
+  if (vf.length) fail(name, "vfigures", `${vf.length} issue(s), e.g. ${vf.slice(0, 4).join("; ")}`);
+  else pass("vfigures", "groups sideways, 1–2 digits 縦中横, 2026 upright in book only");
+  await tab.screenshot({ path: path.join(OUT, `${name}-vfigures.png`), fullPage: true });
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

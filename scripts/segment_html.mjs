@@ -8,6 +8,7 @@
  *   node scripts/segment_html.mjs < in.html > out.html
  *   node scripts/segment_html.mjs in.html -o out.html --protect 固有名詞 --no-wao
  *   node scripts/segment_html.mjs --mode headings < in.html   # h1–h3 plain-text headings -> optical heading markup
+ *   node scripts/segment_html.mjs --soft-breaks < in.html     # also emit the `word`-level soft folds (<wbr data-ed-soft>)
  */
 import fs from "node:fs";
 import { formatEditorialHtml, formatOpticalHeadingHtml } from "../web/editorial.mjs";
@@ -17,7 +18,9 @@ let input = "-";
 let output = "-";
 let mode = "body";
 const protect = [];
-const opts = {};
+// Print stays at the phrase level (改行の3段): the PDF build fits lines itself, so the soft folds of the `word` level
+// are left out unless asked for with --soft-breaks.
+const opts = { softBreaks: false };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "-o" || a === "--output") output = argv[++i];
@@ -28,6 +31,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--min-tail") opts.minTailChars = parseInt(argv[++i], 10);
   else if (a === "--mode") mode = argv[++i];
   else if (a === "--sr-only") opts.a11yLayer = "sr-only";
+  else if (a === "--soft-breaks") opts.softBreaks = true;
   else input = a;
 }
 const src = input === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(input, "utf8");

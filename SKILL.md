@@ -56,6 +56,21 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
 - **Static build/PDF CLI**: `node scripts/prekern_html.mjs dist/**/*.html --preset luxury --tracking 0.14em` (embeds the zero-dependency Hakogumi runtime IIFE by default; pass `--no-embed-hakogumi` for strict 0 KB client JS) / `python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --audit`.
 - **Justified-preset discipline (NO `text-align: left` mobile workarounds)**: Only `ui`, `poster`, and `slide` use left-aligned prose. For justified presets (`lp`, `editorial`, `book`, `magazine`, `luxury`, `docs`), **NEVER** silence narrow/mobile `STRETCH` by overriding `.ed-prose` to `text-align: left` / `.ed-prose-left`; instead keep `justify` and wire `observeProseHakogumi` (or `prekern_html.mjs` default embed), keep `minTailChars` at the block-tail default (`4`), and let long inline `<code>` tokens wrap cleanly where appropriate.
 
+### 1.2 Line-Break Levels by Medium (改行の3段) & Vertical Figures
+
+How strictly a line may break follows the medium, the way JLREQ itself is applied strictly to books and only in part to the web and UI. The preset picks the level in CSS; the markup is the same at every level, so nothing is re-rendered when the preset changes.
+
+| Level (`data-ed-break`) | Presets | Body text breaks | Largest even opening |
+|---|---|---|---|
+| `char` (字単位, book standard) | `book`, `magazine`, `docs` | justified; between any two characters kinsoku and the inseparable groups allow | 四分 (`0.25em`) |
+| `word` (語単位, web body text, default) | `editorial`, `lp`, `luxury`, no preset | justified; words are kept; besides phrase boundaries only **before a particle** and **between number groups** (`<wbr data-ed-soft>`) | about `0.3em` |
+| `phrase` (文節単位, UI) | `ui`, `slide`, `poster` | left-aligned; phrase boundaries only | — |
+
+- **Never broken at any level**: kinsoku, and a figure with its separators, currency sign, unit or counter (`¥12,800`, `25℃`, `10:30`, `30万円`). Groups a browser would split at character level are boxed in `span.ed-nowrap[data-ed-keep]`.
+- **Override**: `data-ed-break="char|word|phrase"` on an ancestor or the paragraph (`<EditorialText breakLevel>`, `rehypeEditorial({ breakLevel })`). `.ed-prose-left` keeps words inside a `char` section.
+- **Do not** silence a loose line at the `word` level by hand-inserting `<wbr>` inside words; choose the `char` level for text that must stay within 四分. At about 20 characters per line the `word` level can still leave a line above `0.3em` next to a long Latin or bracketed phrase.
+- **Vertical figures**: one or two digits are 縦中横; a figure joined by symbols (`10:30`, `¥12,800`) lies sideways as one group; a number of three or more digits (`2026年`) stands upright, one full-width digit per character, in `book` / `magazine` / `docs` and lies sideways elsewhere (`data-ed-vfig="upright|sideways"`). The source digits are never changed, so copying and screen readers get `2026`.
+
 ---
 
 ## 2. Research-Backed Optical Spacing & Wao Architecture (v3.0)

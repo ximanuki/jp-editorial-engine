@@ -20,6 +20,8 @@ import type {
   MediumPreset,
   ResolvedMediumPreset,
   MediumPresetRecommendation,
+  BreakLevelName,
+  BreakLevel,
 } from "./presets.js";
 
 export type {
@@ -43,6 +45,8 @@ export type {
   MediumPreset,
   ResolvedMediumPreset,
   MediumPresetRecommendation,
+  BreakLevelName,
+  BreakLevel,
 };
 
 export {
@@ -66,6 +70,9 @@ export {
   unwrapParagraphBalance,
   unwrapLineFill,
   planLineFill,
+  unwrapSoftFolds,
+  computeLineOpenings,
+  measureLineOpenings,
   fitProseParagraphs,
   observeProseHakogumi,
   isCursiveFontFamily,
@@ -113,6 +120,10 @@ export {
   resolveMediumPreset,
   recommendMediumPreset,
   formatPresetCss,
+  formatBreakLevelCss,
+  BREAK_LEVELS,
+  DEFAULT_BREAK_LEVEL,
+  resolveBreakLevel,
 } from "./presets.js";
 
 export interface EditorialOptions extends OpticalKerningOptions {
@@ -141,6 +152,15 @@ export interface EditorialOptions extends OpticalKerningOptions {
   a11yLayer?: "single" | "sr-only";
   /** Punctuation-spacing fallback for browsers without `text-spacing-trim` (default: `true`). */
   punctTrim?: boolean;
+  /**
+   * Emit the soft folds of the `word` line-break level (`<wbr data-ed-soft>`: before a particle that follows a
+   * content word, and between number groups). They are dormant unless the stylesheet makes them live (justified body
+   * text at the `word` level), so the same markup serves every level. Default `true`; `false` gives phrase-level
+   * markup only.
+   */
+  softBreaks?: boolean;
+  /** `segmentJapaneseWords` only: also split the returned chunks at the soft folds (default `false`). */
+  softSplit?: boolean;
 }
 
 export type KinsokuRule =
@@ -170,6 +190,37 @@ export declare const WORD_JOINER: string;
 
 export declare function protectInternalBreaks(token: string): string;
 export declare function segmentJapaneseWords(text: string, options?: EditorialOptions): string[];
+/** Same chunks as `segmentJapaneseWords`, each with the offsets of its soft folds (`word` level). */
+export declare function segmentJapaneseBreaks(
+  text: string,
+  options?: EditorialOptions
+): Array<{ text: string; soft: number[] }>;
+/** Level names in order of strictness: `char` (書籍), `word` (Web本文), `phrase` (UI・図解). */
+export declare const BREAK_LEVEL_NAMES: readonly BreakLevelName[];
+/**
+ * Where inside one phrase chunk a line may also break at the `word` level: before a particle that follows a
+ * content word, and between number groups. `bounds` are the dictionary's word boundaries inside the chunk.
+ */
+export declare function findSoftBreakOffsets(
+  chunk: string,
+  bounds?: number[],
+  options?: { minTailChars?: number }
+): number[];
+/** How one chunk is boxed: inseparable groups (`keep`), native-break glue (`glue`) and the soft folds between parts. */
+export declare function planChunkBoxes(
+  text: string,
+  soft?: number[],
+  options?: { protect?: string[]; keep?: boolean }
+): {
+  outerGlue: boolean;
+  split: boolean;
+  parts: Array<{ glue: boolean; runs: Array<{ text: string; keep: boolean }> }>;
+};
+/**
+ * `[start, end)` ranges that must never break at any level and that the browser would break at character level
+ * (`30万円`, `二〇二六`, `5㎜`, a protected term). `¥12,800` or `25℃` need no box: browsers keep them natively.
+ */
+export declare function findKeepRanges(text: string, options?: { protect?: string[] }): Array<[number, number]>;
 export declare function toEditorialSegments(text: string, options?: EditorialOptions): string[];
 export declare function isolateWaoTokensHtml(
   htmlSafeSegment: string,

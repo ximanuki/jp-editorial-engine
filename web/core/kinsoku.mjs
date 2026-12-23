@@ -130,6 +130,94 @@ export function isBreakAllowed(before, after) {
 }
 
 /**
+ * Rules that hold at every line-break level (分離禁止): a figure with its separators, sign, unit or counter, and
+ * kanji numerals. `number-range` (`10:30〜18:00`) is not one of them: JLREQ lets a line break after the dash, so
+ * the range is kept together only where words are kept together (see `break-levels.mjs`).
+ */
+const MUST_KEEP_RULES = new Set(["number", "prefix-unit", "postfix-unit", "number-counter", "kanji-number"]);
+/** Line-start-prohibited characters that browsers still break before under `word-break: normal; line-break: strict`
+ *  (measured in Chromium 158 and WebKitGTK 2.52: fullwidth tilde and the enclosed CJK unit squares). */
+const NON_NATIVE_LINE_START_RE = /^[\uff5e\u3300-\u33ff]$/u;
+const ASCII_NUMERIC_RE = /^[\x21-\x7e]$/;
+
+/**
+ * Is the forbidden boundary between `a` and `b` already enforced by the browser when it breaks at character level
+ * (`word-break: normal; line-break: strict`)? UAX #14 keeps ASCII figures, their separators and currency signs
+ * together; it does not know counters (`30万円`, `3匹`), kanji numerals, fullwidth digits or unit squares.
+ */
+function isNativelyKept(rule, a, b) {
+  if (rule === "line-start") return !NON_NATIVE_LINE_START_RE.test(b);
+  if (rule === "line-end" || rule === "inseparable") return true;
+  if (rule === "number") return ASCII_NUMERIC_RE.test(a) && ASCII_NUMERIC_RE.test(b);
+  if (rule === "prefix-unit") return (ASCII_NUMERIC_RE.test(a) || /^\p{Sc}$/u.test(a)) && ASCII_NUMERIC_RE.test(b);
+  if (rule === "postfix-unit") return ASCII_NUMERIC_RE.test(a) && /^\p{Sc}$/u.test(b);
+  return false;
+}
+
+/**
+ * Inseparable groups the engine has to hold itself when the browser breaks at character level (書籍の基準):
+ * maximal runs of characters joined by a boundary that is forbidden at every level, where at least one of those
+ * boundaries is not enforced natively. Returns `[start, end)` code-unit ranges, in order, never overlapping.
+ * `protect` adds terms the caller wants kept whole (product names).
+ *
+ * @param {string} text
+ * @param {{ protect?: string[] }} [opts]
+ * @returns {Array<[number, number]>}
+ */
+export function findKeepRanges(text, opts = {}) {
+  const s = String(text || "");
+  const ranges = [];
+  const chars = Array.from(s);
+  const offs = [];
+  let off = 0;
+  for (const ch of chars) {
+    offs.push(off);
+    off += ch.length;
+  }
+  offs.push(off);
+  let runStart = -1;
+  let needsBox = false;
+  const close = (endIdx) => {
+    if (runStart >= 0 && needsBox) ranges.push([offs[runStart], offs[endIdx]]);
+    runStart = -1;
+    needsBox = false;
+  };
+  for (let i = 0; i + 1 < chars.length; i++) {
+    const a = chars[i];
+    const b = chars[i + 1];
+    let joined = false;
+    if (!/\s/.test(a) && !/\s/.test(b)) {
+      const r = checkBreak(s.slice(0, offs[i + 1]).slice(-4), s.slice(offs[i + 1], offs[i + 1] + 4));
+      if (!r.allowed && (MUST_KEEP_RULES.has(r.rule) || r.rule === "line-start" || r.rule === "line-end" || r.rule === "inseparable")) {
+        joined = true;
+        if (runStart < 0) runStart = i;
+        if (!isNativelyKept(r.rule, a, b)) needsBox = true;
+      }
+    }
+    if (!joined) close(i + 1);
+  }
+  close(chars.length);
+
+  const terms = Array.isArray(opts.protect) ? opts.protect.filter((t) => typeof t === "string" && t.length > 1) : [];
+  for (const term of terms) {
+    let at = s.indexOf(term);
+    while (at >= 0) {
+      ranges.push([at, at + term.length]);
+      at = s.indexOf(term, at + term.length);
+    }
+  }
+  if (ranges.length < 2) return ranges;
+  ranges.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+  const merged = [ranges[0].slice()];
+  for (let i = 1; i < ranges.length; i++) {
+    const last = merged[merged.length - 1];
+    if (ranges[i][0] < last[1]) last[1] = Math.max(last[1], ranges[i][1]);
+    else merged.push(ranges[i].slice());
+  }
+  return merged;
+}
+
+/**
  * Merge adjacent tokens whose boundary JLREQ forbids as a line break. Whitespace tokens are kept
  * as-is (a space is always a legitimate opportunity). Idempotent.
  *

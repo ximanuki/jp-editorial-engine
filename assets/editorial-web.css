@@ -77,6 +77,13 @@
   --ed-measure-min: 28ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-split: nowrap;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="lp"] {
   --ed-heading-tracking: -0.01em;
@@ -88,6 +95,14 @@
   --ed-measure-min: 30ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.4;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="editorial"] {
   --ed-heading-tracking: 0.01em;
@@ -99,6 +114,14 @@
   --ed-measure-min: 32ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="book"] {
   --ed-heading-tracking: 0.035em;
@@ -110,6 +133,14 @@
   --ed-measure-min: 32ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-up: 1;
 }
 [data-ed-preset="magazine"] {
   --ed-heading-tracking: 0.045em;
@@ -121,6 +152,14 @@
   --ed-measure-min: 22ic;
   --ed-measure-max: 34ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-up: 1;
 }
 [data-ed-preset="luxury"] {
   --ed-heading-tracking: 0.14em;
@@ -132,6 +171,14 @@
   --ed-measure-min: 24ic;
   --ed-measure-max: 36ic;
   --ed-caps-tracking-ratio: 0.55;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="poster"] {
   --ed-heading-tracking: 0.18em;
@@ -143,6 +190,13 @@
   --ed-measure-min: 20ic;
   --ed-measure-max: 32ic;
   --ed-caps-tracking-ratio: 0.6;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-split: nowrap;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="docs"] {
   --ed-heading-tracking: 0.005em;
@@ -154,6 +208,14 @@
   --ed-measure-min: 36ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-up: 1;
 }
 [data-ed-preset="slide"] {
   --ed-heading-tracking: 0.02em;
@@ -165,6 +227,55 @@
   --ed-measure-min: 18ic;
   --ed-measure-max: 30ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-split: nowrap;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
+}
+
+/* Line-break level (改行の3段, `web/core/break-levels.mjs`). A preset picks its level above; `data-ed-break` on any
+   ancestor (or on the paragraph) overrides it. One markup serves all three:
+   - char   (字単位 / 書籍の基準): justified text breaks between any two characters kinsoku allows; 字間 at most 四分.
+   - word   (語単位 / Web本文, the default): words are kept; a line may also break at the soft folds
+            (`<wbr data-ed-soft>`: before a particle after a content word, between number groups); about 0.3em.
+   - phrase (文節単位 / UI・図解): breaks at phrase boundaries only; soft folds stay dormant. */
+[data-ed-break="char"] {
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+}
+[data-ed-break="word"] {
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+}
+[data-ed-break="phrase"] {
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-split: nowrap;
+}
+
+/* Vertical figures (縦組みの数字). A plain number of three or more digits (`2026年`, class `ed-vnum`) lies sideways
+   by default; the book standard (book, magazine, docs) stands it upright, one full-width digit per character.
+   `data-ed-vfig` on any ancestor overrides the preset. One- and two-digit numbers are always 縦中横 and a figure
+   joined by symbols (`10:30`, `¥12,800`) always lies sideways as one group. */
+[data-ed-vfig="upright"] {
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-up: 1;
+}
+[data-ed-vfig="sideways"] {
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-up: 0;
 }
 
 [data-ed-preset] .ed-heading,
@@ -205,7 +316,12 @@
 .ed-container td,
 .ed-container dd,
 .ed-container blockquote {
-  word-break: keep-all;
+  /* The level decides how lines break: `normal` at the char level, `keep-all` otherwise. */
+  word-break: var(--ed-word-break, keep-all);
+  --ed-glue-ws: var(--ed-break-glue, nowrap);
+  /* Soft folds are for justified text; they stay dormant until the paragraph is justified (below). */
+  --ed-soft-wbr: none;
+  --ed-split-ws: nowrap;
   overflow-wrap: break-word;
   line-break: strict;
   font-kerning: normal;
@@ -234,6 +350,8 @@
     text-align: justify;
     text-justify: inter-ideograph;
     text-wrap: wrap;
+    --ed-soft-wbr: var(--ed-break-soft, inline);
+    --ed-split-ws: var(--ed-break-split, normal);
   }
 }
 
@@ -475,6 +593,8 @@ u .ed-latin,
   text-justify: inter-ideograph;
   text-wrap: wrap;
   text-autospace: no-autospace;
+  --ed-soft-wbr: var(--ed-break-soft, inline);
+  --ed-split-ws: var(--ed-break-split, normal);
 }
 
 /* Keep sideways Latin runs centered on the CJK vertical central axis */
@@ -494,6 +614,29 @@ u .ed-latin,
 .ed-vertical p .ed-caps,
 .ed-vertical li .ed-caps {
   margin-inline: 0.12em;
+}
+
+/* A long number in vertical text: sideways like any Latin run, or upright one full-width digit per character
+   (`--ed-vfig-up: 1`). The text stays the source digits; only the glyphs change (`font-variant-east-asian:
+   full-width` picks the font's full-width figures), so copying and screen readers still get `2026`.
+   Upright digits take the size and the tracking of the Japanese text around them, with no cushion. */
+.ed-vertical .ed-latin.ed-vnum {
+  text-orientation: var(--ed-vfig-orientation, mixed);
+  font-variant-east-asian: var(--ed-vfig-width, normal);
+  font-size: calc(1em * (1 + (var(--ed-latin-scale, 1) - 1) * (1 - var(--ed-vfig-up, 0))));
+}
+.ed-vertical.ed-prose .ed-latin.ed-vnum,
+.ed-vertical p .ed-latin.ed-vnum,
+.ed-vertical li .ed-latin.ed-vnum {
+  margin-inline: calc(0.12em * (1 - var(--ed-vfig-up, 0)));
+  letter-spacing: calc(
+    var(--ed-latin-tracking, 0em) * (1 - var(--ed-vfig-up, 0)) +
+      (var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-prose-irradiation-offset, 0em) + var(--ed-fit-offset, 0em)) *
+      var(--ed-vfig-up, 0)
+  ) !important;
+}
+.ed-vertical .ed-optical .ed-latin.ed-vnum {
+  letter-spacing: calc(var(--ed-latin-tracking, 0em) * (1 - var(--ed-vfig-up, 0)) + var(--ed-opt-track, 0em) * var(--ed-vfig-up, 0)) !important;
 }
 
 .ed-tcy {
@@ -524,14 +667,23 @@ u .ed-latin,
 }
 
 /* 6. Utilities */
+/* A left-aligned paragraph keeps its words whatever the level around it (語を守る段落は左揃え). */
 .ed-prose-left {
   text-align: left !important;
+  word-break: keep-all;
+  --ed-glue-ws: nowrap;
+  --ed-soft-wbr: none;
+  --ed-split-ws: nowrap;
 }
 
 .ed-prose-justify {
   text-align: justify !important;
   text-justify: inter-ideograph;
   text-wrap: wrap !important;
+  word-break: var(--ed-word-break, keep-all);
+  --ed-glue-ws: var(--ed-break-glue, nowrap);
+  --ed-soft-wbr: var(--ed-break-soft, inline);
+  --ed-split-ws: var(--ed-break-split, normal);
 }
 
 /* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em`
@@ -618,5 +770,30 @@ em[data-ed-em="none"] {
 .ed-nowrap,
 .nowrap {
   white-space: nowrap;
+}
+
+/* Boxes the engine draws around a chunk (`core/break-levels.mjs`):
+   - `[data-ed-keep]`  an inseparable group (`30万円`, `二〇二六`, a protected term): nowrap at every level.
+   - `[data-ed-glue]`  holds a break the browser would still find inside a word chunk under `keep-all`
+                       (after `」`, `％`, `〜`): released where lines break at character level.
+   - `[data-ed-split]` a glue box with soft folds inside. WebKit never breaks inside a nowrap box, not even at a
+                       `<wbr>`, so the box opens while its folds are live and closes again when the fitter has
+                       taken them back (`="off"`). */
+.ed-nowrap[data-ed-glue] {
+  white-space: var(--ed-glue-ws, nowrap);
+}
+.ed-nowrap[data-ed-glue][data-ed-split] {
+  white-space: var(--ed-split-ws, nowrap);
+}
+.ed-nowrap[data-ed-glue][data-ed-split="off"] {
+  white-space: nowrap;
+}
+/* Soft fold of the 語 level. Dormant (`display: none` gives no break opportunity) unless the paragraph is justified
+   body text at that level; `="off"`: taken back by the fitter because the phrase fits within the allowance. */
+wbr[data-ed-soft] {
+  display: var(--ed-soft-wbr, none);
+}
+wbr[data-ed-soft="off"] {
+  display: none;
 }
 } /* end @layer editorial */
