@@ -872,7 +872,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
   if (!htmlStr) return "";
   const stashed = [];
   // Soft folds from an earlier pass go first, so the text on both sides is one run again (idempotency).
-  const staged = unwrapGlueSpans(String(htmlStr).replace(/<wbr\b[^>]*\bdata-ed-soft\b[^>]*>/gi, "")).replace(
+  const staged = unwrapGlueSpans(String(htmlStr).replace(/<wbr\b[^>]*\bdata-ed-(?:soft|inner)\b[^>]*>/gi, "")).replace(
     /<(svg|pre|code|style|script|textarea|rt|rp)\b[^>]*>[\s\S]*?<\/\1>/gi,
     (match) => {
       stashed.push(match);

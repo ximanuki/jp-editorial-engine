@@ -276,6 +276,20 @@ test("markup: one markup for all levels; soft folds are marked, text is untouche
   assert.equal((formatEditorialHtml(html).match(/data-ed-soft/g) || []).length, (html.match(/data-ed-soft/g) || []).length);
 });
 
+test("markup: a second pass gives the same HTML where a glued chunk holds an inner fold", () => {
+  for (const src of ["<p>「お問い合わせ」は無料です。</p>", "<p>「引っ越し」を手伝う。</p>"]) {
+    for (const opts of [{}, { direction: "vertical" }]) {
+      const once = formatEditorialHtml(src, opts);
+      assert.ok(once.includes("<wbr data-ed-inner>"), once);
+      assert.equal(formatEditorialHtml(once, opts), once);
+    }
+  }
+  // A fold the fitter turned on or off is derived again too, and leaves with the option that emits it
+  const saved = formatEditorialHtml("<p>「引っ越し」を手伝う。</p>").replace("data-ed-inner>", 'data-ed-inner="on">').replace("data-ed-soft>", 'data-ed-soft="off">');
+  assert.equal(formatEditorialHtml(saved), formatEditorialHtml("<p>「引っ越し」を手伝う。</p>"));
+  assert.ok(!formatEditorialHtml(saved, { innerBreaks: false }).includes("data-ed-inner"));
+});
+
 test("markup: rehype emits the same folds and boxes as the HTML formatter", () => {
   const kebab = (k) => k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
   const toHtml = (n) => {
