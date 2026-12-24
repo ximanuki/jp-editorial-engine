@@ -62,7 +62,7 @@ How strictly a line may break follows the medium, the way JLREQ itself is applie
 
 | Level (`data-ed-break`) | Presets | Body text breaks | Largest even opening |
 |---|---|---|---|
-| `char` (字単位, book standard) | `book`, `magazine`, `docs` | justified; between any two characters kinsoku and the inseparable groups allow | 四分 (`0.25em`) |
+| `char` (字単位, book standard) | `book`, `magazine`, `docs` | justified; between any two characters kinsoku and the inseparable groups allow; `fitProseParagraphs` brings a character down where the last line would hold only one (`す。`), if every line stays within 四分 | 四分 (`0.25em`) |
 | `word` (語単位, web body text, default) | `editorial`, `lp`, `luxury`, no preset | justified; words are kept; besides phrase boundaries only **before a particle** and **between number groups** (`<wbr data-ed-soft>`) | about `0.3em` |
 | `phrase` (文節単位, UI) | `ui`, `slide`, `poster` | left-aligned; phrase boundaries only | — |
 

@@ -690,6 +690,8 @@ export function unwrapParagraphBalance(el, opts = {}) {
     if (!w.getAttribute("style")?.trim()) w.removeAttribute("style");
     count++;
   }
+  const added = Array.from(el.querySelectorAll('wbr[data-ed-kp-addwbr="1"]'));
+  for (let i = 0; i < added.length; i++) added[i].remove();
   // Inner folds the composer turned on go back to dormant
   const innerOn = Array.from(el.querySelectorAll('wbr[data-ed-inner="on"]'));
   for (let i = 0; i < innerOn.length; i++) {
@@ -1831,6 +1833,148 @@ function _applyBreaksWithinAllowance(el, gSeg, range, isVertical, contentDimPx, 
 }
 
 /**
+ * Keep the text from `first` to `last` (geometry items) on one line with reversible `[data-ed-kp-join]` spans, the
+ * glue Stage 2 uses. Whole groups (Latin, 縦中横, ruby, inseparable figures) are taken in, never cut. Where the run
+ * starts or ends in the middle of an inline tag, the rest of that tag gets its breaks back inside the glue, and a
+ * `<wbr data-ed-kp-addwbr>` reopens the one right before the run (browsers disagree on a break between two boxes).
+ * @returns {() => void} takes the join back
+ */
+function _joinRun(el, first, last) {
+  const atom = (node) => {
+    let top = null;
+    for (let p = node.parentElement; p && p !== el; p = p.parentElement) if (p.matches(_KP_PROTECTED_INLINE_SEL)) top = p;
+    return top;
+  };
+  const empty = (n) => (n.nodeType === 1 ? n.tagName === "WBR" : !(n.nodeValue || "").replace(/[\s\u2060\u200b\ufeff]+/g, ""));
+  const spans = [];
+  const touched = new Set();
+  const wrap = (from, to, whiteSpace) => {
+    const span = document.createElement("span");
+    span.setAttribute("data-ed-kp-join", "1");
+    span.style.whiteSpace = whiteSpace;
+    from.parentNode.insertBefore(span, from);
+    for (let n = from; n; ) {
+      const next = n === to ? null : n.nextSibling;
+      span.appendChild(n);
+      n = next;
+    }
+    spans.push(span);
+    return span;
+  };
+  let a = atom(first.node) || first.node;
+  let b = atom(last.node) || last.node;
+  if (b.nodeType === 3 && last.end < b.nodeValue.length) {
+    b.splitText(last.end);
+    touched.add(b.parentNode);
+  }
+  if (a.nodeType === 3 && first.start > 0) {
+    const rest = a.splitText(first.start);
+    if (a === b) b = rest;
+    a = rest;
+    touched.add(a.parentNode);
+  }
+  let host = a.parentNode;
+  while (host !== el && !host.contains(b)) host = host.parentNode;
+  // Up to the child of the common parent; what a tag holds outside the run is set as before
+  let reopen = null;
+  const climb = (n, side) => {
+    for (let depth = 0; n.parentNode !== host; depth++) {
+      const parent = n.parentNode;
+      let rest = false;
+      for (let q = n[side]; q; q = q[side]) rest ||= !empty(q);
+      if (rest && side === "previousSibling") {
+        const free = wrap(parent.firstChild, n.previousSibling, "normal");
+        if (depth === 0) {
+          reopen = document.createElement("wbr");
+          reopen.setAttribute("data-ed-kp-addwbr", "1");
+          free.appendChild(reopen);
+        }
+      } else if (rest) wrap(n.nextSibling, parent.lastChild, "normal");
+      n = parent;
+    }
+    return n;
+  };
+  a = climb(a, "previousSibling");
+  b = climb(b, "nextSibling");
+  const join = wrap(a, b, "nowrap");
+  const folds = Array.from(join.querySelectorAll("wbr:not([data-ed-kp-wbr]):not([data-ed-inner]):not([data-ed-kp-addwbr])")).filter(
+    (w) => w.closest('[data-ed-kp-join="1"]').style.whiteSpace === "nowrap"
+  );
+  for (const w of folds) {
+    w.setAttribute("data-ed-kp-wbr", "1");
+    w.style.display = "none";
+  }
+  return () => {
+    for (const w of folds) {
+      w.removeAttribute("data-ed-kp-wbr");
+      w.style.removeProperty("display");
+      if (!w.getAttribute("style")?.trim()) w.removeAttribute("style");
+    }
+    if (reopen) reopen.remove();
+    for (const span of spans.reverse()) {
+      while (span.firstChild) span.parentNode.insertBefore(span.firstChild, span);
+      span.remove();
+    }
+    touched.forEach((n) => n.normalize());
+  };
+}
+
+/**
+ * 字単位の段 (`char`): no paragraph ends in a line of a single character (`す。`). A character is brought down from the
+ * line before, and where that line has no room left to open, every line in between passes one on, so a line further up
+ * gives it. The browser keeps choosing the break itself, so kinsoku and inseparable groups hold. The line count stays,
+ * no line opens past the level's allowance (四分), and a paragraph that cannot do it within that is left as it was.
+ */
+function _fillLastLineStub(el, gSeg, range, isVertical, opts) {
+  const measure = () => _naturalLineGeometry(el, gSeg, range, isVertical);
+  const coreOf = (L) => Array.from(_stripCorePunct(_lineText(L))).length;
+  const geo = measure();
+  const N = geo.lines.length;
+  if (N < 2 || coreOf(geo.lines[N - 1]) !== 1) return false;
+  const offset = Math.max(0, parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0);
+  const allowance = _stretchAllowanceEm(el, opts) - offset;
+  const before = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+  // The nearest line that stays a pixel inside the allowance (browsers round gaps to whole pixels) gives the character;
+  // failing that, the nearest one inside the allowance.
+  // depth: how many line starts move; take: how many characters the last line is given
+  const tries = [];
+  for (const limit of [allowance - 1 / geo.fontSizePx, allowance]) {
+    for (let depth = 1; depth < N; depth++) for (let take = 1; take <= 3; take++) tries.push({ limit, depth, take });
+  }
+  for (const { limit, depth, take } of tries) {
+    const undo = [];
+    let joined = true;
+    for (let k = 0; k < depth && joined; k++) {
+      // From the end of the paragraph upwards, measured again each time: a join splits text nodes
+      const now = k === 0 ? geo.lines : measure().lines;
+      const line = now[N - 1 - k];
+      const above = now[N - 2 - k];
+      const from = above && above.items[above.items.length - (k === 0 ? take : 1)];
+      // The closing punctuation after the last character never starts a line, so the run need not reach over it
+      // (`<strong>お願いします</strong>。`)
+      const to = line && (k === 0 ? line.items.find((it) => _stripCorePunct(it.node.nodeValue.slice(it.start, it.end))) : line.items[0]);
+      if (from && to) undo.push(_joinRun(el, from, to));
+      else joined = false;
+    }
+    if (joined) {
+      const after = measure();
+      const open = computeLineOpenings(after.lines, after.edge, after.fontSizePx);
+      if (
+        after.lines.length === N &&
+        coreOf(after.lines[N - 1]) > 1 &&
+        after.lines.every((L) => L.endPx <= after.edge + 0.5) &&
+        open.every((v, i) => v <= limit + 1e-3 || v <= before[i] + 1e-3)
+      ) {
+        return true;
+      }
+    }
+    while (undo.length) undo.pop()();
+    Object.assign(geo, measure());
+  }
+  return false;
+}
+
+/**
  * Mitigate severe pre-code justified rivers (`> 0.50em`) caused by oversized inline `<code>`
  * identifiers/paths/URLs:
  * 1. On non-React DOM, reversibly insert `<wbr data-ed-kp-codewbr="1">` immediately after natural
@@ -2326,6 +2470,10 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     if (!parent || parent.closest(".ed-sr-only, .sr-only, rt, rp")) continue;
     const skip = Boolean(parent.closest(_FILL_SKIP_SEL));
     const verbatim = Boolean(parent.closest(_FILL_VERBATIM_SEL));
+    // Two figures set 縦中横 stand side by side across the column: neither shows how wide the column is, so a column
+    // that starts with them would read as two
+    const tcy = parent.closest(".ed-tcy");
+    const box = tcy && isVertical ? tcy.getBoundingClientRect() : null;
     let off = 0;
     const graphemes = gSeg ? Array.from(gSeg.segment(text), (g) => g.segment) : Array.from(text);
     for (const g of graphemes) {
@@ -2347,9 +2495,9 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         node,
         start,
         end: off,
-        lo: isVertical ? r.left : r.top,
-        hi: isVertical ? r.right : r.bottom,
-        endPx: isVertical ? r.bottom : r.right,
+        lo: isVertical ? (box || r).left : r.top,
+        hi: isVertical ? (box || r).right : r.bottom,
+        endPx: isVertical ? (box || r).bottom : r.right,
         unit: !skip && _FILL_UNIT_RE.test(g),
       });
     }
@@ -3168,6 +3316,9 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
           }
         }
       }
+
+      // Character level: a last line of one character gets company
+      if (_breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
     }
 
     const canWrapLastLine =

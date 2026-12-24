@@ -36,6 +36,9 @@
  *  14. allowance — web body text (`word`) at 18–36 characters per line: where some choice of breaks with the same
  *                  number of lines keeps every line within 0.3em, the fitted paragraph has no line past 0.3em. The
  *                  page works that choice out itself from the plain setting, so no list of expected breaks is kept
+ *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
+ *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
+ *                  paragraph whose last line is longer is set as before
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -200,6 +203,26 @@ PAGES["allowance.html"] = page(
     // The served markup is kept before the module script runs
     `<script>window.__src = [...document.querySelectorAll("[data-al]")].map((p) => p.innerHTML);</script>` +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
+);
+
+const LAST_LINE_PROSE = [
+  ...ALLOWANCE_PROSE.slice(0, 4),
+  "山あいの集落では、春になると用水路の掃除に住民が総出で集まる。冬の間に積もった落ち葉をかき出し、石垣の崩れを直し、水門の具合を確かめる。昼には持ち寄ったおにぎりを広げて、田植えの日取りを相談するのが習わしだ。",
+  ...ALLOWANCE_PROSE.slice(6, 10),
+  LEVEL_TEXTS.prose,
+  LEVEL_TEXTS.numbers,
+  "図書館では、年末年始の休館にあわせて本の返却期限を延長します。休館中も入口横の返却ポストは使えますので、読み終えた本はそちらへお返しください。予約した本の受け取りは、開館日の窓口でお願いします。",
+].map(esc);
+// The end of a paragraph inside, across and right after a tag
+LAST_LINE_PROSE.push(
+  "閉館の時刻は季節によって変わります。お越しになる前に、館内の案内か図書館のページで<strong>必ずお確かめください</strong>。",
+  "貸し出しは一人十冊まで、期間は二週間です。続けて借りたいときは、窓口か電話で<strong>延長の手続き</strong>を。"
+);
+PAGES["last-line.html"] = page(
+  "last-line",
+  LAST_LINE_PROSE.map((t, i) => `<section data-ed-preset="book"><p class="ed-prose" data-ll="${i}" style="font-size:17px">${formatEditorialHtml(t)}</p></section>`).join("\n") +
+    `<section data-ed-preset="book" style="height:46em">${LAST_LINE_PROSE.map((t, i) => `<p class="ed-prose ed-vertical" data-ll="v${i}" style="font-size:17px">${formatEditorialHtml(t, { direction: "vertical" })}</p>`).join("\n")}</section>` +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__unwrap = (p) => { m.unwrapLastLineSpans(p); m.unwrapParagraphBalance(p); }; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 
 const server = http.createServer((req, res) => {
@@ -744,6 +767,52 @@ for (const name of BROWSERS) {
   else pass("allowance", `${al.reachable} of ${al.total} settings can stay within 0.3em, all do; widest ${al.worst.toFixed(3)}em`);
   if (al.moved.length) fail(name, "allowance", `${al.moved.length} paragraphs changed height, e.g. ${al.moved[0]}`);
   else pass("allowance: every paragraph keeps its height");
+
+  // 15. last line
+  await tab.goto(`${BASE}/last-line.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const ll = await tab.evaluate(({ bad, straddle }) => {
+    const core = (t) => t.replace(/[\s、。，．！？」』）〉》]/g, "").length;
+    const out = { issues: [], total: 0, plain: 0, kept: 0 };
+    const all = [...document.querySelectorAll("[data-ll]")];
+    const html = all.map((p) => p.innerHTML);
+    const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize));
+    for (let ic = 16; ic <= 40; ic++) {
+      all.forEach((p, i) => {
+        p.innerHTML = html[i];
+        p.style.removeProperty("--ed-fit-offset");
+        p.style[p.dataset.ll[0] === "v" ? "height" : "width"] = ic * cell[i] + "px";
+      });
+      const size = (p) => p.getBoundingClientRect()[p.dataset.ll[0] === "v" ? "width" : "height"];
+      const plain = all.map((p) => ({ size: size(p), open: window.__open(p) }));
+      window.__fit();
+      all.forEach((p, i) => {
+        const tag = `#${p.dataset.ll}@${ic}ic`;
+        const was = plain[i].open.lines.map((l) => l.text);
+        const open = window.__open(p);
+        const lines = open.lines.map((l) => l.text);
+        out.total++;
+        const stub = core(was[was.length - 1]) === 1;
+        if (stub) out.plain++;
+        if (core(lines[lines.length - 1]) === 1) {
+          // WebKit puts the reopened break of a tag that ends right before the last character elsewhere at a few
+          // widths; the engine then leaves the paragraph as it was served
+          if (straddle && /[^、。]<\/strong>を。$/.test(html[i]) && lines.join("|") === was.join("|")) out.kept++;
+          else out.issues.push(`${tag} ends in the line ${lines[lines.length - 1]}`);
+        }
+        if (Math.abs(size(p) - plain[i].size) > 0.5) out.issues.push(`${tag} changed its size`);
+        if (stub && open.maxOpeningEm > Math.max(0.25, plain[i].open.maxOpeningEm) + 1e-3) out.issues.push(`${tag} opens ${open.maxOpeningEm.toFixed(2)}em`);
+        for (const l of lines.slice(1)) if (bad.includes(l.trim()[0])) out.issues.push(`${tag} line starts with ${l.trim()[0]}`);
+        if (lines.join("").length !== was.join("").length) out.issues.push(`${tag} lost text`);
+        window.__unwrap(p);
+        if (p.innerHTML !== html[i]) out.issues.push(`${tag} does not go back to the markup it was served with`);
+      });
+    }
+    return out;
+  }, { bad: LINE_START_BAD, straddle: name === "webkit" });
+  if (ll.issues.length) fail(name, "last line", `${ll.issues.length} issue(s), e.g. ${ll.issues.slice(0, 6).join("; ")}`);
+  else pass("last line", `${ll.plain} of ${ll.total} settings would end in one character, ${ll.kept || "none"} still ${ll.kept > 1 ? "do" : "does"}`);
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {
