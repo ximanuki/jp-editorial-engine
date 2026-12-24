@@ -495,6 +495,38 @@ test("fitter: past the allowance, the widest line comes first and evenness secon
   assert.equal(solveBreaksWithinAllowance(null, { targetLines: 2, contentDimPx: 100 }), null);
 });
 
+test("fitter: tracking counts as opening, a tightening one lets a line take more, and words can be kept whole", () => {
+  // Chunks of whole characters at 10px on lines of 200px; `inner` lists the chunks that end inside a word
+  const segsOf = (widths, inner = []) => {
+    let at = 0;
+    return widths.map((w, i) => {
+      const seg = { startPx: at, endPx: at + w * 10, coreLen: w, units: w, seams: 0, spaces: 0, firstUnit: true, lastUnit: true, tracked: w, innerAfter: inner.includes(i) };
+      at += w * 10;
+      return seg;
+    });
+  };
+  const plan = (segs, extra) => solveBreaksWithinAllowance(segs, { targetLines: 2, contentDimPx: 200, fontSizePx: 10, minLastCore: 1, safetyMarginPx: 0, ...extra });
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+  // 16 characters leave 40px over 15 gaps, whether the justification opens them or the tracking does
+  near(plan(segsOf([10, 6, 5, 9])).maxOpenEm, 40 / 15 / 10);
+  near(plan(segsOf([10, 6, 5, 9]), { offsetPx: 0.4 }).maxOpenEm, 40 / 15 / 10);
+  // 20.5 characters fit only when each gives up 0.25px, and what they give up goes to the gaps
+  assert.deepEqual(plan(segsOf([10, 10.5, 9])).breaks, [0]);
+  const tight = plan(segsOf([10, 10.5, 9]), { offsetPx: -0.25 });
+  assert.deepEqual(tight.breaks, [1]);
+  near(tight.maxOpenEm, (200 - 205 + 0.25 * 20.5) / 19.5 / 10);
+  // A tracking that would push a line past the edge is not planned for
+  assert.deepEqual(plan(segsOf([10, 10, 9]), { offsetPx: 0.1 }).breaks, [0]);
+
+  // The fold inside the word closes the line; with whole words the line stays open
+  const split = segsOf([12, 8, 6, 4], [1]);
+  assert.deepEqual(plan(split).breaks, [1]);
+  assert.deepEqual(plan(split, { wholeWords: true }).breaks, [0]);
+  // …and nothing is planned where only that fold would do
+  assert.equal(plan(segsOf([12, 8, 15], [0, 1]), { wholeWords: true }), null);
+});
+
 test("audit: character-level text is not reported as split words; soft folds are legitimate at the word level", () => {
   const line = (text, top) => ({ text, top, left: 0, right: 320, width: 320 });
   const blk = (extra) => ({

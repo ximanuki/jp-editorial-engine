@@ -34,9 +34,11 @@
  *                  setting alone); a light background leaves it as it is
  *  13. verbatim  — the line fill never widens a space inside `<code>` or `<kbd>`, and when it gives up on a line it
  *                  leaves no element behind (10–40ic)
- *  14. allowance — web body text (`word`) at 18–36 characters per line: where some choice of breaks with the same
- *                  number of lines keeps every line within 0.3em, the fitted paragraph has no line past 0.3em. The
- *                  page works that choice out itself from the plain setting, so no list of expected breaks is kept
+ *  14. allowance — web body text (`word`; editorial, lp, luxury) at 18–36 characters per line: the widest line of a
+ *                  fitted paragraph is within 0.03em of the least that any choice of breaks with the same number of
+ *                  lines allows (folds inside words included), or within 0.3em where that is in reach, and never wider
+ *                  than the browser set it. The page works the least out itself from the plain setting, so no list of
+ *                  expected breaks is kept
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
  *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
  *                  paragraph whose last line is longer is set as before
@@ -255,7 +257,12 @@ const ALLOWANCE_PROSE = [
 ];
 PAGES["allowance.html"] = page(
   "allowance",
-  ALLOWANCE_PROSE.map((t, i) => `<section data-ed-preset="editorial"><p class="ed-prose" data-al="${i}">${formatEditorialHtml(esc(t))}</p></section>`).join("\n") +
+  [["editorial", 16], ["editorial", 17], ["lp", 16], ["luxury", 16]]
+    .map(([preset, px]) => {
+      const body = ALLOWANCE_PROSE.map((t, i) => `<p class="ed-prose" data-al="${preset} ${px}px #${i}" style="font-size:${px}px">${formatEditorialHtml(esc(t))}</p>`);
+      return `<section data-ed-preset="${preset}">${body.join("\n")}</section>`;
+    })
+    .join("\n") +
     // The served markup is kept before the module script runs
     `<script>window.__src = [...document.querySelectorAll("[data-al]")].map((p) => p.innerHTML);</script>` +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
@@ -747,104 +754,130 @@ for (const name of BROWSERS) {
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
   const al = await tab.evaluate(() => {
-    const JA = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60]/;
-    // The pieces between the breaks a line may use (every live fold but the ones inside a word, and word spaces),
-    // measured on the paragraph set as one long line
-    const pieces = (p) => {
-      p.style.whiteSpace = "nowrap";
-      p.style.textAlign = "start";
-      const out = [];
-      let cur = null;
+    const JA = /[\u2e80-\u2fdf\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60]/;
+    const PUNCT = /[\s、。，．！？」』）〉》]/;
+    const out = { issues: [], within: 0, total: 0, worst: 0, moved: [] };
+    const all = [...document.querySelectorAll("[data-al]")];
+    const range = document.createRange();
+    // Every character with its place, and the number of characters before each fold
+    const read = (p) => {
+      const chars = [];
+      const folds = new Set();
       const w = document.createTreeWalker(p, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-      const r = document.createRange();
       let n;
       while ((n = w.nextNode())) {
         if (n.nodeType === 1) {
-          if (n.tagName === "WBR" && !n.hasAttribute("data-ed-inner") && getComputedStyle(n).display !== "none") cur = null;
+          if (n.tagName === "WBR") folds.add(chars.length);
           continue;
         }
-        const whole = n.parentElement.closest(".ed-nowrap, code") !== null;
         for (let i = 0; i < n.nodeValue.length; i++) {
-          const ch = n.nodeValue[i];
-          if (/[\u2060\u200b]/.test(ch)) continue;
-          if (/\s/.test(ch)) {
-            if (whole && cur) cur.gaps++;
-            else {
-              if (cur) cur.space = true;
-              cur = null;
-            }
-            continue;
-          }
-          r.setStart(n, i);
-          r.setEnd(n, i + 1);
-          const b = r.getBoundingClientRect();
-          if (!cur) out.push((cur = { a: b.left, z: b.right, gaps: 0, chars: 0, ja: false, space: false }));
-          cur.z = b.right;
-          cur.ja = JA.test(ch);
-          if (cur.ja) cur.gaps++;
-          cur.chars++;
+          if (/[\u2060\u200b]/.test(n.nodeValue[i])) continue;
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          const b = range.getBoundingClientRect();
+          chars.push({ ch: n.nodeValue[i], a: b.left, z: b.right, y: (b.top + b.bottom) / 2 });
         }
       }
-      p.style.whiteSpace = "";
-      p.style.textAlign = "";
-      return out;
+      return { chars, folds };
     };
-    // The least a paragraph's widest line has to open, over every choice of `lines` lines
-    const reach = (ps, width, fs, lines) => {
-      let best = new Array(ps.length + 1).fill(Infinity);
-      let chars = 0;
-      for (let i = ps.length - 1; i >= 0; i--) {
-        chars += ps[i].chars;
-        if (chars >= 6 && ps[ps.length - 1].z - ps[i].a <= width - 1) best[i] = 0;
+    const starts = (p, fs) => {
+      const at = [0];
+      const { chars } = read(p);
+      let last = chars[0];
+      chars.forEach((c, i) => {
+        if (/\s/.test(c.ch)) return;
+        if (c.y - last.y > fs * 0.9) at.push(i);
+        last = c;
+      });
+      return at;
+    };
+    // How far the characters i..j-1 have to open to fill `width`: what they leave free, over the places that open
+    // (on both sides of a Japanese character and at a word space, not at the line edges)
+    const opening = (cs, i, j, width, fs) => {
+      while (j > i && /\s/.test(cs[j - 1].ch)) j--;
+      while (i < j && /\s/.test(cs[i].ch)) i++;
+      let gaps = 0;
+      let open = true;
+      for (let k = i; k < j; k++) {
+        const ja = JA.test(cs[k].ch);
+        if (ja) gaps += open ? 1 : 2;
+        else if (/\s/.test(cs[k].ch)) gaps++;
+        open = ja || /\s/.test(cs[k].ch);
       }
-      for (let n = 2; n <= lines; n++) {
-        const next = new Array(ps.length + 1).fill(Infinity);
-        for (let i = 0; i < ps.length; i++) {
-          let gaps = 0;
-          for (let j = i; j < ps.length - 1; j++) {
-            gaps += ps[j].gaps + (j > i && ps[j - 1].space ? 1 : 0);
-            const slack = width - (ps[j].z - ps[i].a);
-            if (slack < 1) break;
-            next[i] = Math.min(next[i], Math.max(slack / Math.max(1, gaps - (ps[j].ja ? 1 : 0)) / fs, best[j + 1]));
+      const free = width - (cs[j - 1].z - cs[i].a);
+      return { free, em: free / Math.max(1, gaps - (open ? 1 : 0)) / fs };
+    };
+    // The least a paragraph's widest line has to open, over every choice of `lines` lines at the folds that leaves four
+    // characters or more on the last one
+    const reach = ({ chars, folds }, width, fs, lines) => {
+      const n = chars.length;
+      const at = [...folds].filter((k) => k > 0 && k < n).sort((a, b) => a - b).concat(n);
+      const from = [0, ...at.slice(0, -1)];
+      let best = new Map();
+      for (const i of from) {
+        const core = chars.slice(i).filter((c) => !PUNCT.test(c.ch)).length;
+        if (core >= 4 && opening(chars, i, n, width, fs).free >= 0) best.set(i, 0);
+      }
+      for (let k = 2; k <= lines; k++) {
+        const next = new Map();
+        for (const i of from) {
+          let v = Infinity;
+          for (const j of at) {
+            if (j <= i || j === n) continue;
+            const o = opening(chars, i, j, width, fs);
+            if (o.free < 0) break;
+            if (best.has(j)) v = Math.min(v, Math.max(o.em, best.get(j)));
           }
+          if (v < Infinity) next.set(i, v);
         }
         best = next;
       }
-      return best[0];
+      return best.has(0) ? best.get(0) : Infinity;
     };
-    const out = { issues: [], reachable: 0, total: 0, worst: 0, moved: [] };
-    const all = [...document.querySelectorAll("[data-al]")];
-    const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize) + (parseFloat(getComputedStyle(p).letterSpacing) || 0));
-    for (const ic of [18, 20, 22, 24, 28, 32, 36]) {
-      all.forEach((p, i) => (p.style.width = (ic * cell[i] + 0.5).toFixed(2) + "px"));
+    const px = all.map((p) => parseFloat(getComputedStyle(p).fontSize));
+    const cell = all.map((p, i) => px[i] + (parseFloat(getComputedStyle(p).letterSpacing) || 0));
+    const served = all.map((p) => {
+      p.style.width = "max-content";
+      p.style.whiteSpace = "nowrap";
+      p.style.textAlign = "start";
+      const r = read(p);
+      p.style.whiteSpace = "";
+      p.style.textAlign = "";
+      return r;
+    });
+    for (const ic of [18, 19, 20, 21, 22, 23, 24, 28, 36]) {
+      all.forEach((p, i) => {
+        p.innerHTML = window.__src[i];
+        p.style.removeProperty("--ed-fit-offset");
+        p.style.width = (ic * cell[i] + 0.5).toFixed(2) + "px";
+      });
+      const plain = all.map((p, i) => ({ at: starts(p, px[i]), height: p.getBoundingClientRect().height }));
       window.__fit();
       all.forEach((p, i) => {
-        const fs = parseFloat(getComputedStyle(p).fontSize);
-        const open = window.__open(p);
-        const height = p.getBoundingClientRect().height;
-        const got = open.maxOpeningEm + Math.max(0, parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0);
-        // The same paragraph as it was served
-        const plain = p.cloneNode(false);
-        plain.removeAttribute("data-al");
-        plain.style.removeProperty("--ed-fit-offset");
-        plain.innerHTML = window.__src[i];
-        p.after(plain);
-        const plainHeight = plain.getBoundingClientRect().height;
-        const least = reach(pieces(plain), plain.clientWidth, fs, open.lines.length);
-        plain.remove();
-        if (Math.abs(plainHeight - height) > 0.5) out.moved.push(`#${i}@${ic}ic ${plainHeight} -> ${height}px`);
+        const { chars } = served[i];
+        const width = p.clientWidth;
+        const widest = (at) => Math.max(0, ...at.slice(0, -1).map((a, k) => opening(chars, a, at[k + 1], width, px[i]).em));
+        const at = starts(p, px[i]);
+        const got = widest(at);
+        const tag = `${p.dataset.al}@${ic}ic`;
+        if (Math.abs(plain[i].height - p.getBoundingClientRect().height) > 0.5) out.moved.push(tag);
         out.total++;
-        // 0.05em of room for what the plain setting cannot tell: a pixel of rounding, punctuation at the line edges
-        if (least > 0.25) return;
-        out.reachable++;
+        if (got <= 0.3) {
+          out.within++;
+          return;
+        }
+        const was = widest(plain[i].at);
+        const least = reach(served[i], width, px[i], at.length);
         out.worst = Math.max(out.worst, got);
-        if (got > 0.3 + 1e-3) out.issues.push(`#${i}@${ic}ic opens ${got.toFixed(2)}em, ${least.toFixed(2)}em is in reach`);
+        // 0.003em of room: the plain setting and the justified one round to pixels differently
+        if (got > (least <= 0.297 ? 0.303 : Math.max(0.3, least) + 0.03)) out.issues.push(`${tag} opens ${got.toFixed(3)}em, ${least.toFixed(3)}em is in reach`);
+        if (got > was + 0.005) out.issues.push(`${tag} opens ${got.toFixed(3)}em, ${was.toFixed(3)}em as served`);
       });
     }
     return out;
   });
-  if (al.issues.length) fail(name, "allowance", `${al.issues.length} of ${al.reachable} paragraphs past 0.3em, e.g. ${al.issues.slice(0, 6).join("; ")}`);
-  else pass("allowance", `${al.reachable} of ${al.total} settings can stay within 0.3em, all do; widest ${al.worst.toFixed(3)}em`);
+  if (al.issues.length) fail(name, "allowance", `${al.issues.length} issue(s) in ${al.total} settings, e.g. ${al.issues.slice(0, 6).join("; ")}`);
+  else pass("allowance", `${al.within} of ${al.total} settings within 0.3em, the others as close as their folds allow (widest ${al.worst.toFixed(3)}em)`);
   if (al.moved.length) fail(name, "allowance", `${al.moved.length} paragraphs changed height, e.g. ${al.moved[0]}`);
   else pass("allowance: every paragraph keeps its height");
 
