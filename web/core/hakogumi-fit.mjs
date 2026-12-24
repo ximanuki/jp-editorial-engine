@@ -2724,8 +2724,9 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         end: off,
         lo: isVertical ? (box || r).left : r.top,
         hi: isVertical ? (box || r).right : r.bottom,
-        // of the glyph, or of the box it ends in
+        // of the glyph, or of the box it ends in (`boxed`)
         endPx: isVertical ? (box || r).bottom : r.right,
+        boxed: r === whole && !box,
         unit: !skip && _FILL_UNIT_RE.test(g),
       });
     }
@@ -2749,10 +2750,19 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
   for (const L of lines) {
     // only spaces between two glyphs of the line count (a trailing space hangs at the break)
     L.spaces = (L.spaces || []).filter((sp) => sp.after < L.items.length);
-    L.endPx = Math.max(...L.items.map((x) => x.endPx));
     L.units = L.items.filter((x) => x.unit).length;
     const last = L.items[L.items.length - 1];
     L.endsWithUnit = Boolean(last && last.unit);
+    // The box of a word can reach past its last glyph (WebKit justifies after a 。 that ends the line): the line ends
+    // where that glyph does
+    if (last.boxed) {
+      range.setStart(last.node, last.start);
+      range.setEnd(last.node, last.end);
+      const r = range.getBoundingClientRect();
+      const end = isVertical ? r.bottom : r.right;
+      for (let i = L.items.length - 1; i >= 0 && L.items[i].node === last.node; i--) L.items[i].endPx = Math.min(L.items[i].endPx, end);
+    }
+    L.endPx = Math.max(...L.items.map((x) => x.endPx));
     // Where a 、 or 。 that ends past the edge begins (it may be hanging there)
     if (L.endPx > edge + 0.5 && /^[、。，．]$/.test(last.node.nodeValue.slice(last.start, last.end))) {
       range.setStart(last.node, last.start);
