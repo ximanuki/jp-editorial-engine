@@ -100,7 +100,7 @@ import {
 import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices, findNumberGroups } from "./core/wao-tokens.mjs";
 import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { findSoftBreakOffsets, findInnerBreakOffsets, planChunkBoxes } from "./core/break-levels.mjs";
+import { findSoftBreakOffsets, findInnerBreakOffsets, planChunkBoxes, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, planRunSpacing, cutWraps } from "./core/run-spacing.mjs";
 
 export {
@@ -593,6 +593,14 @@ const SOFT_WBR = "<wbr data-ed-soft>";
 /** An inner fold (`問い／合わせ`): dormant until the fitter turns it on in a paragraph that opens past the allowance. */
 const INNER_WBR = "<wbr data-ed-inner>";
 
+/** The empty box between a hanging `、` `。` and a `nowrap` box; see `HANGING_MARK_END_RE` in `core/break-levels.mjs`. */
+const HANG_GAP = "<span data-ed-gap></span>";
+const HANGING_BEFORE_BOX_RE = new RegExp(
+  `(${HANGING_MARK_END_RE.source.slice(0, -1)}(?:</[^>]+>)*<wbr>)(?=<span\\b[^>]*\\bclass=["'](?:[^"']*\\s)?(?:ed-)?nowrap[\\s"'])`,
+  "g"
+);
+const addHangGaps = (html) => html.replace(HANGING_BEFORE_BOX_RE, `$1${HANG_GAP}`);
+
 /**
  * Render one chunk (or the part of it inside one text node) with its boxes: inseparable groups
  * (`data-ed-keep`), the glue that holds a native break under `keep-all` (`data-ed-glue`) and the soft folds between
@@ -625,7 +633,7 @@ function glueNativeBreaks(plainPiece, html) {
 }
 
 const GLUE_OPEN_RE =
-  /^(?:<span\b[^>]*\bdata-ed-(?:glue|keep|pt|as)\b[^>]*>|<span class="(?:ed-latin(?: ed-vnum)?|ed-caps|ed-tcy)(?: ed-as-[se])*">)$/i;
+  /^(?:<span\b[^>]*\bdata-ed-(?:glue|keep|gap|pt|as)\b[^>]*>|<span class="(?:ed-latin(?: ed-vnum)?|ed-caps|ed-tcy)(?: ed-as-[se])*">)$/i;
 
 /**
  * Remove the engine's own inline boxes (glue, punctuation-trim and autospace markers, and the plain Wao spans it
@@ -633,7 +641,7 @@ const GLUE_OPEN_RE =
  * Spans carrying any other class or attribute are left alone and stay opaque.
  */
 function unwrapGlueSpans(html) {
-  if (!/data-ed-(?:glue|keep|pt|as)|class="ed-(?:latin|caps|tcy)/.test(html)) return html;
+  if (!/data-ed-(?:glue|keep|gap|pt|as)|class="ed-(?:latin|caps|tcy)/.test(html)) return html;
   const parts = html.split(/(<[^>]+>)/);
   const out = [];
   const stack = [];
@@ -881,7 +889,7 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
   }
 
   for (const t of pendingTags) out.push(t.raw);
-  return out.join("");
+  return addHangGaps(out.join(""));
 }
 
 /**
@@ -1189,5 +1197,5 @@ export function formatEditorialLeadHtml(text, options = {}) {
     }
     out.push(renderedWords[i]);
   }
-  return out.join("");
+  return addHangGaps(out.join(""));
 }

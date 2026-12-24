@@ -12,7 +12,7 @@
  */
 import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords, segmentJapaneseBreaks } from "./editorial.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { planChunkBoxes, BREAK_LEVELS } from "./core/break-levels.mjs";
+import { planChunkBoxes, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS as RUN_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
 function softWbrHast() {
@@ -48,6 +48,33 @@ function chunkToHastNodes(plainPiece, soft, renderText, { protect, direction } =
   const properties = { className: ["ed-nowrap"], dataEdGlue: "" };
   if (plan.split) properties.dataEdSplit = "";
   return [{ type: "element", tagName: "span", properties, children: out }];
+}
+
+const classListOf = (node) => [].concat(node.properties?.className ?? node.properties?.class ?? []).join(" ").split(/\s+/);
+
+function lastTextOf(node) {
+  if (!node) return "";
+  if (node.type === "text") return node.value || "";
+  const list = node.children || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = lastTextOf(list[i]);
+    if (s) return s;
+  }
+  return "";
+}
+
+/** The empty box a hanging `、` `。` needs between the `<wbr>` and a `nowrap` box (`HANGING_MARK_END_RE`). */
+function addHangGaps(list) {
+  const out = [];
+  list.forEach((node, i) => {
+    const wbr = list[i - 1];
+    const plainWbr = wbr?.tagName === "wbr" && !Object.keys(wbr.properties || {}).length;
+    if (plainWbr && node.tagName === "span" && classListOf(node).some((c) => c === "ed-nowrap" || c === "nowrap") && HANGING_MARK_END_RE.test(lastTextOf(list[i - 2]))) {
+      out.push({ type: "element", tagName: "span", properties: { dataEdGap: "" }, children: [] });
+    }
+    out.push(node);
+  });
+  return out;
 }
 
 /** A joiner across a tag boundary is only needed where the browser would break (after `」`, `％`, `〜` …). */
@@ -311,7 +338,7 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
         prevEdgeMeta = lastMeta;
       }
     }
-    return out;
+    return addHangGaps(out);
   };
 
   return rewriteList(runNodes);

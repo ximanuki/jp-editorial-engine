@@ -288,6 +288,24 @@ PAGES["last-line.html"] = page(
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__unwrap = (p) => { m.unwrapLastLineSpans(p); m.unwrapParagraphBalance(p); }; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 
+// Phrases ending in 、 or 。 with a figure, a bracket or an acronym right after the fold
+const HANGING_PROSE = [
+  "駅前の店は朝が早い。「焼きたて」の札が出ると、すぐに列ができる。10〜14時は席も埋まるので、早めに行くのがよい。USB-Cの差し込み口もある。",
+  "値上げは見送りになった。30％の割引は続く。（税込）の表示も変わらない。「お試し」の期間は、2週間のまま。二〇二六年の春に、あらためて決める。",
+  "荷物は軽い。3kgもない。12月の旅なら、これで足りる。「予備」は要らない。<strong>AIの案内に、任せてみる。</strong>0.5泊という、妙な数え方もある。",
+  "会は短く終わった。5人が残り、片づけをした。椅子を、20脚ほど運ぶ。机は、「倉庫」へ戻す。鍵は、1本だけ預かる。",
+  "新しい棚は前のものより6kg軽くなりました。2段目までなら1人で組み立てられます。板は、8枚あります。",
+];
+PAGES["hanging.html"] = page(
+  "hanging",
+  ["book", "luxury"]
+    .map((preset) =>
+      HANGING_PROSE.map((t, i) => `<section data-ed-preset="${preset}"><p class="ed-prose" data-hg="${preset} ${i}" style="font-size:17px">${formatEditorialHtml(t)}</p></section>`).join("\n") +
+      `<section data-ed-preset="${preset}" style="height:46em">${HANGING_PROSE.map((t, i) => `<p class="ed-prose ed-vertical" data-hg="${preset} v${i}" style="font-size:17px">${formatEditorialHtml(t, { direction: "vertical" })}</p>`).join("\n")}</section>`)
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
+);
+
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent((req.url || "/").split("?")[0]);
   if (PAGES[url.slice(1)]) {
@@ -333,6 +351,22 @@ window.__lines = (root) => {
     cur.text += c.ch;
   }
   return lines;
+};
+// The first character drawn twice, on two lines. WebKit does it when a \`normal\` span inside a \`nowrap\` one wraps, and
+// when a phrase that fits only with its 。 hanging is followed by a \`nowrap\` box
+window.__doubled = (root) => {
+  const range = document.createRange();
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = w.nextNode())) {
+    for (let i = 0; i < n.nodeValue.length; i++) {
+      if (/[\\s\\u2060\\u200b]/.test(n.nodeValue[i])) continue;
+      range.setStart(n, i);
+      range.setEnd(n, i + 1);
+      if ([...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1).length > 1) return n.nodeValue[i];
+    }
+  }
+  return "";
 };
 `;
 const LINE_START_BAD = "、。，．）」』】〕〉》］｝・：；！？ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〜℃％‰°′″";
@@ -883,27 +917,14 @@ for (const name of BROWSERS) {
 
   // 15. last line
   await tab.goto(`${BASE}/last-line.html`);
+  await tab.addScriptTag({ content: PROBE });
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
   const ll = await tab.evaluate(({ bad }) => {
     const core = (t) => t.replace(/[\s、。，．！？」』）〉》]/g, "").length;
     const out = { issues: [], total: 0, plain: 0 };
     const all = [...document.querySelectorAll("[data-ll]")];
-    // WebKit draws text twice, on two lines, when a `normal` span inside a `nowrap` one wraps
-    const range = document.createRange();
-    const doubled = (p) => {
-      const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-      let n;
-      while ((n = w.nextNode())) {
-        for (let i = 0; i < n.nodeValue.length; i++) {
-          if (/[\s\u2060\u200b]/.test(n.nodeValue[i])) continue;
-          range.setStart(n, i);
-          range.setEnd(n, i + 1);
-          if ([...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1).length > 1) return n.nodeValue[i];
-        }
-      }
-      return "";
-    };
+    const doubled = window.__doubled;
     const html = all.map((p) => p.innerHTML);
     const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize));
     for (let ic = 16; ic <= 40; ic++) {
@@ -1004,6 +1025,44 @@ for (const name of BROWSERS) {
   await tab.screenshot({ path: path.join(OUT, `${name}-figure-centre.png`) });
   if (fc.issues.length) fail(name, "figure centre", `${fc.issues.length} of ${fc.total}, e.g. ${fc.issues.slice(0, 6).join("; ")}`);
   else pass("figure centre", `${fc.total} figures within ${fc.max.toFixed(3)}em of the ideographs (${fc.moved} moved${fc.wide ? `; ${fc.wide} wider than one em not measured` : ""}${fc.late ? "" : "; no local Japanese font to load late"})`);
+
+  // 17. hanging marks: as served and after the fit
+  await tab.goto(`${BASE}/hanging.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.addScriptTag({ content: PROBE });
+  await tab.evaluate(() => document.fonts.ready);
+  const hg = await tab.evaluate(() => {
+    const out = { issues: [], total: 0 };
+    const all = [...document.querySelectorAll("[data-hg]")];
+    const html = all.map((p) => p.innerHTML);
+    const letter = /^[ぁ-んァ-ヶ一-龥]$/;
+    for (let ic = 16; ic <= 40; ic++) {
+      all.forEach((p, i) => {
+        p.innerHTML = html[i];
+        p.style.removeProperty("--ed-fit-offset");
+        p.style[/ v/.test(p.dataset.hg) ? "height" : "width"] = ic * 17 + "px";
+      });
+      for (const step of ["as served", "after the fit"]) {
+        if (step !== "as served") window.__fit();
+        for (const p of all) {
+          const tag = `#${p.dataset.hg}@${ic}ic ${step}`;
+          out.total++;
+          const twice = window.__doubled(p);
+          if (twice) out.issues.push(`${tag} draws ${twice} twice`);
+          if (step === "as served" || !p.dataset.hg.startsWith("book")) continue;
+          // Book text breaks anywhere: a line with room for two more characters has no reason to end
+          const { lines } = window.__open(p);
+          lines.slice(0, -1).forEach((l, i) => {
+            const next = [...lines[i + 1].text.trim()];
+            if (l.openingEm > 0.25 && l.openingEm * ([...l.text].length - 1) > 2 && next.slice(0, 3).every((c) => letter.test(c))) out.issues.push(`${tag} opens ${l.openingEm.toFixed(2)}em before ${next.slice(0, 3).join("")}`);
+          });
+        }
+      }
+    }
+    return out;
+  });
+  if (hg.issues.length) fail(name, "hanging marks", `${hg.issues.length} issue(s), e.g. ${hg.issues.slice(0, 6).join("; ")}`);
+  else pass("hanging marks", `${hg.total} settings, each character drawn once`);
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

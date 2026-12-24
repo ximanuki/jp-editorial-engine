@@ -291,6 +291,18 @@ test("markup: a second pass gives the same HTML where a glued chunk holds an inn
   assert.ok(!formatEditorialHtml(saved, { innerBreaks: false }).includes("data-ed-inner"));
 });
 
+test("markup: an empty box parts a mark that may hang from a nowrap box after the fold, and only there", () => {
+  const gap = "<span data-ed-gap></span>";
+  const html = formatEditorialHtml("<p>軽くなりました。1回の充電で、USB-Cでも使えます。約8万人が、この5年で。</p>");
+  assert.equal(html.split(gap).length - 1, 2, html);
+  assert.ok(html.includes(`軽くなりました。<wbr>${gap}<span class="ed-nowrap" data-ed-keep>`), html);
+  assert.ok(html.includes("約<span class=\"ed-nowrap\" data-ed-keep>"), html);
+  assert.equal(formatEditorialHtml(html), html, "a second pass adds nothing");
+  assert.equal(html.replace(/<[^>]+>/g, ""), "軽くなりました。1回の充電で、USB-Cでも使えます。約8万人が、この5年で。");
+  assert.ok(formatEditorialHtml("<p><b>任せる。</b>0.5泊です。</p>").includes(`。</b><wbr>${gap}<span class="ed-nowrap"`));
+  assert.ok(!formatEditorialHtml("<p>任せる。Slackで、送ります。明日は（税込）です。</p>").includes(gap));
+});
+
 test("markup: rehype emits the same folds and boxes as the HTML formatter", () => {
   const kebab = (k) => k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
   const toHtml = (n) => {
@@ -308,6 +320,7 @@ test("markup: rehype emits the same folds and boxes as the HTML formatter", () =
   for (const kids of [
     [T("詳細は「ここ」は68％でした。受付は10:30〜18:00です。")],
     [T("価格は"), El("strong", [T("12,800円")]), T("です。見積もり"), El("em", [T("を")]), T("出します。")],
+    [T("軽くなりました。1回の充電で、USB-Cでも使えます。約8万人が、この5年で。"), El("strong", [T("任せる。")]), T("0.5泊です。")],
     [T("フォームの「お問い合わせください」を、その場で置き換えます。語の途中でも折り返さず、保ちます。")],
   ]) {
     const tree = { type: "root", children: [El("p", JSON.parse(JSON.stringify(kids)))] };
@@ -369,7 +382,7 @@ test("markup: React element mode emits the same folds and boxes, and breakLevel 
       if (node.type === "wbr") return "<wbr" + attrs + ">";
       return "<" + node.type + attrs + ">" + (dangerouslySetInnerHTML ? dangerouslySetInnerHTML.__html : toHtml(children)) + "</" + node.type + ">";
     };
-    for (const t of ["詳細は「ここ」は68％でした。受付は10:30〜18:00です。", "説明会は12月4日の14:00から、初期費用は30万円からです。"]) {
+    for (const t of ["詳細は「ここ」は68％でした。受付は10:30〜18:00です。", "説明会は12月4日の14:00から、初期費用は30万円からです。", "軽くなりました。1回の充電で、USB-Cでも使えます。約8万人が、この5年で。"]) {
       const a = E.formatEditorialHtml(t);
       const b = toHtml(R.renderEditorialNodes(t, {}));
       if (a !== b) throw new Error("React differs from HTML:\\n" + a + "\\n" + b);

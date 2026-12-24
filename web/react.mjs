@@ -33,7 +33,7 @@ import {
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { planChunkBoxes, BREAK_LEVELS } from "./core/break-levels.mjs";
+import { planChunkBoxes, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
 const GLUE_MAX_GRAPHEMES = 24;
@@ -210,6 +210,19 @@ function renderChunkNodes(chunk, soft, keyPrefix, renderText, { protect, directi
   return createElement("span", props, parts);
 }
 
+/** Does the rendered chunk open with a `nowrap` box? */
+function opensWithBox(node) {
+  const first = Array.isArray(node) ? node[0] : node;
+  if (!first || typeof first !== "object") return false;
+  return first.type === Fragment ? opensWithBox(first.props.children) : first.props?.className === "ed-nowrap";
+}
+
+/** `<wbr>`, and the empty box a hanging `、` `。` needs before a `nowrap` box (`HANGING_MARK_END_RE`). */
+function pushBreak(nodes, key, prevText, next) {
+  nodes.push(createElement("wbr", { key }));
+  if (HANGING_MARK_END_RE.test(prevText) && opensWithBox(next)) nodes.push(createElement("span", { key: `${key}-gap`, "data-ed-gap": "" }));
+}
+
 /**
  * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans, with the same
  * punctuation-trim and 和欧アキ marks as `formatEditorialHtml` (`punctTrim`, `autospace`). An opening bracket at the very
@@ -243,16 +256,15 @@ function renderBodyNodes(rawText, options = {}) {
   const nodes = [];
   for (let i = 0; i < chunks.length; i++) {
     const seg = chunks[i].text;
-    if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(chunks[i - 1].text)) {
-      nodes.push(createElement("wbr", { key: `wbr-${i}` }));
-    }
     if (/^\s+$/.test(seg)) {
       nodes.push(seg);
       continue;
     }
     const renderText = (t, key) => renderWaoTokens(t, key, direction, waoIsolate, tcy);
     const useInner = useSoft && options.innerBreaks !== false;
-    nodes.push(renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options, useInner ? chunks[i].inner : []));
+    const node = renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options, useInner ? chunks[i].inner : []);
+    if (i > 0 && !/^\s+$/.test(chunks[i - 1].text)) pushBreak(nodes, `wbr-${i}`, chunks[i - 1].text, node);
+    nodes.push(node);
   }
   return nodes;
 }
@@ -373,9 +385,10 @@ function renderLeadNodes(rawText, options = {}) {
   const out = [];
   for (let wIdx = 0; wIdx < words.length; wIdx++) {
     const word = words[wIdx];
-    if (wIdx > 0 && !/^\s+$/.test(word) && !/^\s+$/.test(words[wIdx - 1])) {
-      out.push(createElement("wbr", { key: `lwbr-${wIdx}` }));
-    }
+    const push = (node) => {
+      if (wIdx > 0 && !/^\s+$/.test(words[wIdx - 1])) pushBreak(out, `lwbr-${wIdx}`, words[wIdx - 1], node);
+      out.push(node);
+    };
     if (/^\s+$/.test(word)) {
       out.push(word);
       continue;
@@ -386,7 +399,7 @@ function renderLeadNodes(rawText, options = {}) {
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSigKana) {
-      out.push(
+      push(
         glueReactNode(
           cleanWord,
           renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy),
@@ -396,7 +409,7 @@ function renderLeadNodes(rawText, options = {}) {
       );
     } else {
       const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
-      out.push(
+      push(
         glueReactNode(cleanWord, createElement(
           Fragment,
           { key: `lkf-${wIdx}` },

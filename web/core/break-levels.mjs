@@ -291,3 +291,12 @@ export function planChunkBoxes(text, soft = [], opts = {}) {
   const outerGlue = !tooLong && (anyFold ? nativeAtFold : native.length > 0);
   return { outerGlue, split: outerGlue && folds.length > 0, parts };
 }
+
+/**
+ * Where a phrase ends with a mark that may hang (`、` `。`) and the next one opens with a `nowrap` box, the three
+ * renderers put an empty inline box (`<span data-ed-gap>`) after the `<wbr>`.
+ * WebKit (`hanging-punctuation: allow-end`, 2026-12) otherwise draws the phrase before the fold twice, at the end of one
+ * line and again at the start of the next, when it fits only with its mark hanging. The box is empty and has no width:
+ * the other browsers lay the text out exactly as without it.
+ */
+export const HANGING_MARK_END_RE = /[、。，．､｡]$/;
