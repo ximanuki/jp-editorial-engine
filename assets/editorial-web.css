@@ -544,6 +544,17 @@ u .ed-latin,
   text-emphasis-position: over right;
   text-box: trim-both cap alphabetic;
 }
+/* WebKit (the one engine with `hanging-punctuation`) still adds up to 2.2px where the font's cap height leaves no
+   room for the mark, so there the box is trimmed to the x-height. `line-height: 0` does nothing for it, and in
+   Firefox it widens the line; Chromium would round some marks 1px higher with `ex`. */
+@supports (hanging-punctuation: first) {
+  .ed-prose em,
+  .ed-lead em,
+  .ed-heading em,
+  .ed-container em {
+    text-box-edge: ex alphabetic;
+  }
+}
 /* Dots over Latin words read as noise: Latin inside `em` is set in the font's real italic instead. */
 .ed-prose em :is(.ed-latin, .ed-caps, .ed-caps-phrase),
 .ed-lead em :is(.ed-latin, .ed-caps, .ed-caps-phrase),
