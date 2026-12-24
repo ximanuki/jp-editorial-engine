@@ -40,7 +40,9 @@ const out =
         const text = unescape(inner).trim();
         if (!text) return m;
         const sizes = { h1: 18, h2: 15, h3: 13 };
-        return `<${tag}${attrs}>${formatOpticalHeadingHtml(text, { ...opts, protect, fontSizePx: sizes[tag.toLowerCase()] || 15 })}</${tag}>`;
+        const html = formatOpticalHeadingHtml(text, { ...opts, protect, fontSizePx: sizes[tag.toLowerCase()] || 15 });
+        // `role="text"` is for Safari's reading of a web page; the PDF headings go without it
+        return `<${tag}${attrs}>${html.replace('<span class="ed-optical" role="text"', '<span class="ed-optical"')}</${tag}>`;
       })
     : formatEditorialHtml(src, { ...opts, protect });
 if (output === "-") process.stdout.write(out);

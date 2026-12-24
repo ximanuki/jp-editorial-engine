@@ -133,7 +133,8 @@ export interface EditorialOptions extends OpticalKerningOptions {
    */
   joiner?: "span" | "wj";
   /**
-   * Heading markup: `"single"` (default) — the kerned spans carry the text once; `"sr-only"` — former
+   * Heading markup: `"single"` (default) — the kerned spans carry the text once, under `role="text"` when the
+   * heading is plain text (Safari then reads it as one unit; Chromium ignores the role); `"sr-only"` — former
    * visually-hidden copy + `aria-hidden` visual layer (duplicates the text for search, translation and copy).
    */
   a11yLayer?: "single" | "sr-only";

@@ -28,3 +28,22 @@ test("React: plain-text children render engine HTML once with suppressHydrationW
   assert.equal(mixed.props.dangerouslySetInnerHTML, undefined);
   assert.equal(EditorialText({ children: text, htmlMode: false }).props.dangerouslySetInnerHTML, undefined);
 });
+
+test('React: role="text" goes on the wrapper of a plain-text heading only', { skip: !React }, async () => {
+  const { EditorialHeading, renderOpticalHeadingNodes } = await import("../web/react.mjs");
+  const h = React.createElement;
+  const out = (props, ...children) => server.renderToStaticMarkup(h(EditorialHeading, props, ...children));
+  const text = "読書の秋に、本を開く";
+  for (const props of [null, { htmlMode: false }]) {
+    assert.match(out(props, text), /^<h2[^>]*><span class="ed-optical" role="text"[ >]/);
+    assert.match(out(props, "第", 26, "回の本"), /^<h2[^>]*><span class="ed-optical" role="text"[ >]/);
+    assert.ok(!out({ ...props, a11yLayer: "sr-only" }, text).includes("role="));
+    assert.ok(!out({ ...props, optical: false }, text).includes("role="));
+    for (const tag of ["a", "code", "strong", "em"]) {
+      const html = out(props, "本を", h(tag, { key: 1 }, "開く"), "秋");
+      assert.ok(html.includes('class="ed-optical"') && !html.includes("role="), html);
+    }
+  }
+  assert.ok(server.renderToStaticMarkup(renderOpticalHeadingNodes(text)).startsWith('<span class="ed-optical" role="text"'));
+  assert.ok(!server.renderToStaticMarkup(renderOpticalHeadingNodes(text, { a11yLayer: "sr-only" })).includes("role="));
+});
