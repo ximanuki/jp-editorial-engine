@@ -1035,7 +1035,8 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
 /**
  * Tier 1 (Display / Headline): Full 1-grapheme 3-char optical kerning HTML with Wao isolation and `tcy`.
  * The kerned spans carry the text once (`a11yLayer: "single"`, default); `a11yLayer: "sr-only"` restores the
- * former visually-hidden copy + `aria-hidden` visual layer.
+ * former visually-hidden copy + `aria-hidden` visual layer. The single layer carries `role="text"`, so Safari reads
+ * the heading as one unit instead of one per kerned span (Chromium ignores the role).
  */
 export function formatOpticalHeadingHtml(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
@@ -1146,7 +1147,8 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
   const hydAttr = preSolved ? ' data-ed-hydrated="prekern-map"' : "";
   const attrs = `${presetAttr}${tcyAttr}${strAttr}${toneAttr}${hydAttr}${trackStyle}`;
   if (a11yLayer === "single") {
-    return `<span class="ed-optical"${attrs}>${pieces.join("")}</span>`;
+    // WebKit hands a run of inline boxes to VoiceOver one box at a time; `role="text"` makes the line one unit again.
+    return `<span class="ed-optical" role="text"${attrs}>${pieces.join("")}</span>`;
   }
   return `<span class="ed-optical"${attrs}><span class="ed-sr-only">${escapeHtml(text)}</span><span aria-hidden="true">${pieces.join("")}</span></span>`;
 }

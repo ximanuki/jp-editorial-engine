@@ -639,6 +639,8 @@ export default function rehypeEditorial(options = {}) {
           if (effStrength !== undefined && effStrength !== null) optProps["data-ed-strength"] = String(effStrength);
           if (tone !== undefined && tone !== null && tone !== "neutral" && tone !== "") optProps["data-ed-tone"] = String(tone);
           if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
+          // `role="text"` flattens what it wraps, so only a heading of plain text gets it (never one with a link)
+          if (options.a11yLayer !== "sr-only" && node.children.every((c) => c.type === "text")) optProps.role = "text";
           node.children = [
             {
               type: "element",
