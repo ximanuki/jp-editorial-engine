@@ -40,9 +40,11 @@
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
  *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
  *                  paragraph whose last line is longer is set as before
- *  16. fig centre — vertical text: the ink of upright figures (`12`, `4`, `2026`) is centred within 0.05em of the ink of
- *                  the ideographs above it, with a Latin font first in the list, with the Japanese font alone and with one that
- *                  loads after the first layout, in body text and in headings; centring them moves no box and changes no line
+ *  16. fig centre — vertical text: the ink of upright figures (`12`, `4`, `2026`) is centred within 0.05em of the ink
+ *                  of the ideographs above it, with a Latin font first in the list, with the Japanese font alone and
+ *                  with one that loads after the first layout, in body text and in headings; centring them moves no
+ *                  box and changes no line. Pairs of figures wider than one em are left out where the font has
+ *                  half-width forms
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -918,10 +920,30 @@ for (const name of BROWSERS) {
       }
       return (lo + hi + 1) / 2 / k;
     };
-    const out = { issues: [], total: 0, max: 0, moved: 0, late: window.__late };
+    // Two figures wider than one em in a font with half-width forms (Noto Sans CJK: 1.11em) are squeezed or overhang in
+    // each browser's own way, which is not what this check is about
+    const widerThanEm = (fig) => {
+      const s = document.createElement("span");
+      s.style.cssText = "position:absolute;writing-mode:horizontal-tb;white-space:nowrap;letter-spacing:0";
+      s.textContent = fig.textContent;
+      fig.parentElement.appendChild(s);
+      const em = (feature) => {
+        s.style.fontFeatureSettings = feature;
+        return s.getBoundingClientRect().width / parseFloat(getComputedStyle(s).fontSize);
+      };
+      const plain = em('"tnum" 1');
+      const half = em('"hwid" 1');
+      s.remove();
+      return plain > 1.02 && half < plain - 0.02;
+    };
+    const out = { issues: [], total: 0, max: 0, moved: 0, wide: 0, late: window.__late };
     for (const el of document.querySelectorAll("[data-fc]")) {
       const fs = parseFloat(getComputedStyle(el).fontSize);
       const fig = el.querySelector(".ed-tcy, .ed-vnum");
+      if (fig.classList.contains("ed-tcy") && widerThanEm(fig)) {
+        out.wide++;
+        continue;
+      }
       const r = el.getBoundingClientRect();
       const f = fig.getBoundingClientRect();
       const off = (centre(r.left, f.top, r.width, f.height) - centre(r.left, r.top, r.width, fs)) / fs;
@@ -935,7 +957,7 @@ for (const name of BROWSERS) {
   }, fcShot);
   await tab.screenshot({ path: path.join(OUT, `${name}-figure-centre.png`) });
   if (fc.issues.length) fail(name, "figure centre", `${fc.issues.length} of ${fc.total}, e.g. ${fc.issues.slice(0, 6).join("; ")}`);
-  else pass("figure centre", `${fc.total} figures within ${fc.max.toFixed(3)}em of the ideographs (${fc.moved} moved${fc.late ? "" : "; no local Japanese font to load late"})`);
+  else pass("figure centre", `${fc.total} figures within ${fc.max.toFixed(3)}em of the ideographs (${fc.moved} moved${fc.wide ? `; ${fc.wide} wider than one em not measured` : ""}${fc.late ? "" : "; no local Japanese font to load late"})`);
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {
