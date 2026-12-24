@@ -46,6 +46,10 @@ test("fallbacks are gated on the missing feature, so browsers with native suppor
   // Autospace is set explicitly at the marked sides and the browser's own is turned off only where marks exist
   assert.match(ruleBody(WEB, ".ed-as-s {"), /margin-inline-start:\s*0\.125em/);
   assert.match(WEB, /:has\(\.ed-as-s, \.ed-as-e\)\s*\{\s*text-autospace:\s*no-autospace/);
+  // Headings carry the marks too (`h4`–`h6` in rehype, `optical={false}` in React): without this the space doubles
+  const off = WEB.match(/\n:is\(([^{]*)\):has\(\.ed-as-s, \.ed-as-e\)/)[1];
+  assert.match(off, /\.ed-heading/);
+  assert.match(off, /\.ed-container :is\(h1, h2, h3, h4, h5, h6\)/);
   assert.doesNotMatch(ruleBody(WEB, ".ed-pt {"), /margin/);
 });
 

@@ -428,7 +428,7 @@ u .ed-latin,
 .ed-caps.ed-as-e {
   margin-inline-end: calc(0.125em + var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em) - (var(--ed-caps-tracking, 0.045em) + var(--ed-irradiation-offset) + var(--ed-caps-extra, 0em)));
 }
-:is(.ed-prose, .ed-lead, .ed-container p, .ed-container li, .ed-container td, .ed-container dd, .ed-container blockquote):has(.ed-as-s, .ed-as-e) {
+:is(.ed-prose, .ed-lead, .ed-heading, .ed-container p, .ed-container li, .ed-container td, .ed-container dd, .ed-container blockquote, .ed-container :is(h1, h2, h3, h4, h5, h6)):has(.ed-as-s, .ed-as-e) {
   text-autospace: no-autospace;
 }
 
