@@ -551,10 +551,15 @@ for (const name of BROWSERS) {
       // A fold inside a word is on only where whole words leave a line open past 0.3em, and only if it closes it
       const folded = [...ps, pv].filter((p) => p.querySelector('wbr[data-ed-inner="on"]'));
       if (folded.length) {
-        const fitted = folded.map((p) => window.__open(p));
+        // The opening against the natural width of the text: what the fit offset adds between the characters counts
+        const opened = (p) => {
+          const o = window.__open(p);
+          return { ...o, maxOpeningEm: o.maxOpeningEm + Math.max(0, parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0) };
+        };
+        const fitted = folded.map(opened);
         window.__fit({ innerFolds: false });
         folded.forEach((p, i) => {
-          const whole = window.__open(p);
+          const whole = opened(p);
           const tag = `${p === pv ? "V" : "H"}@${ic}ic`;
           if (p.querySelector('wbr[data-ed-inner="on"]')) wordIssues.push(`${tag} innerFolds: false left a fold on`);
           if (!(whole.maxOpeningEm > 0.3 - 1e-3)) wordIssues.push(`${tag} a word was split although whole words open only ${whole.maxOpeningEm}em`);
