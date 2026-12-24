@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://jp-editorial-engine.vercel.app/"><img src="https://img.shields.io/badge/LIVE_DEMO-INTERACTIVE_SPECIMEN-1B6B5A?style=flat-square&labelColor=1C1C1C" alt="Live Interactive Demo"></a>
   <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Agent Skill"></a>
-  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.0-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Web Next.js Astro React"></a>
+  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.1-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Web Next.js Astro React"></a>
   <a href="scripts/build_pdf.py"><img src="https://img.shields.io/badge/PDF-JANOME_%2B_PYMUPDF_AUDIT-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Janome + PyMuPDF"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="MIT License"></a>
 </p>
@@ -58,7 +58,7 @@ HTML / CSS で日本語の記事・縦組みコラム・複数ページの白書
 | :--- | :--- | :--- | :--- |
 | **A. 素のベタ組み**<br>`word-break: normal` | 任意の1文字境界 | 端だけは揃う | **× 語中分割・横倒し多発**：`持続／可能性`・`組版／品質`・`お／金` が無差別に切断され、縦組みでは `12`・`4`・`AI` が横倒しになる。 |
 | **B. 文節改行単体**<br>`BudouX + keep-all` | 文節（10〜15文字） | 崩れる／間延び | **× 端の大穴・字間爆発**：長い文節が1塊になるため、左揃えでは3〜7文字の大穴が空き、`justify` 時は字間が異常に間延びする。 |
-| **C. `jp-editorial-engine v3.0`**<br>`最小語 <wbr> + 2D HTLS + 微細追い込み` | **最小語（2〜4文字）**<br>＋複合語保護＋和欧分離 | **スマホ・PC・縦組みすべて端正な箱組み** | **✓ 完全両立**：語境界のみで折り返しつつ `持続可能性`・`Next.js 15` を保護し、見出しの光学カーニングと縦組み天地揃えまで一貫解決。 |
+| **C. `jp-editorial-engine v3.1`**<br>`最小語 <wbr> + 2D HTLS + 微細追い込み` | **最小語（2〜4文字）**<br>＋複合語保護＋和欧分離 | **スマホ・PC・縦組みすべて端正な箱組み** | **✓ 完全両立**：語境界のみで折り返しつつ `持続可能性`・`Next.js 15` を保護し、見出しの光学カーニングと縦組み天地揃えまで一貫解決。 |
 
 <p align="center">
   <sub>この比較を自分のテキストで試す → <a href="https://jp-editorial-engine.vercel.app/">https://jp-editorial-engine.vercel.app/</a></sub>
@@ -344,7 +344,7 @@ python3 scripts/build_pdf.py report.md -o report.pdf --vertical --para space --r
 ```text
 jp-editorial-engine/
 ├── .github/workflows/ci.yml         # Unit/invariant tests, demo build, npm pack & .d.ts typecheck CI
-├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.0)
+├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.1)
 ├── package.json                     # Zero-dependency ESM package (/react, /client, /rehype, /optical, /model, /hakogumi, /wao, /css)
 ├── requirements.txt                 # Python deps for PDF workflow (janome, pymupdf, budoux)
 ├── vercel.json                      # Vercel static deployment config for the live interactive demo

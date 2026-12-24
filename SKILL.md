@@ -8,7 +8,7 @@ description: >-
   ALL-CAPS word fusion, vertical flat-glyph holes, right/bottom-edge rag, and 1-to-5-char widow lines.
 ---
 
-# Japanese Editorial & Optical Spacing Engine (`jp-editorial-engine` v3.0)
+# Japanese Editorial & Optical Spacing Engine (`jp-editorial-engine` v3.1)
 
 A full-spectrum Japanese, Latin, and Wao-konshoku editorial typesetting engine covering **Responsive Web (`Next.js` / `Astro` / `React`, horizontal & `vertical-rl`) and Multi-Page Print PDF (`Pandoc` + `Headless Chromium` + `PyMuPDF`)**.
 
