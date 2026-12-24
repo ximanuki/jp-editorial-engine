@@ -792,7 +792,24 @@ function _appendRectSegment(lines, text, r, fs, isVertical, chunkMeta = null) {
   }
 }
 
+/**
+ * While one paragraph is being fitted, the stages come back to the same setting again and again (a plan is tried,
+ * taken out, and set again). Nothing outside the paragraph changes meanwhile, so what was measured for the same markup
+ * and offset still holds. `value` must hold no DOM nodes. Off outside `fitProseParagraphs`.
+ */
+let _measured = null;
+function _measuredOnce(el, what, value) {
+  if (!_measured || _measured.el !== el) return value();
+  const key = `${what}|${el.outerHTML}`;
+  if (!_measured.values.has(key)) _measured.values.set(key, value());
+  return _measured.values.get(key);
+}
+
 function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
+  return _measuredOnce(el, "lines", () => _measureParagraphNow(el, gSeg, range, isVertical));
+}
+
+function _measureParagraphNow(el, gSeg, range, isVertical) {
   const cs = getComputedStyle(el);
   const fs = parseFloat(cs.fontSize) || 16;
   const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
@@ -1254,6 +1271,14 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     segs[b].innerAfter = Boolean(bounds[b].inner) && !bounds[b].soft && !bounds[b].hasSpace && !bounds[b].hasPunct;
   }
 
+  const spans = _measuredOnce(el, `segments ${offerInner} ${contentDimPx}`, () => _measureSegments(el, segs, range, isVertical, contentDimPx));
+  if (!spans) return null;
+  segs.forEach((seg, i) => Object.assign(seg, spans[i]));
+  return { segs, bounds };
+}
+
+/** `{ startPx, endPx, hasInlineEl }` of every extracted segment, or `null` where the paragraph cannot be balanced. */
+function _measureSegments(el, segs, range, isVertical, contentDimPx) {
   // Measure every segment's exact unexpanded inline coordinate on ONE single-line pass (zero `<canvas>`)
   const allWbrs = Array.from(el.querySelectorAll("wbr"));
   const savedWbrDisp = new Array(allWbrs.length);
@@ -1361,7 +1386,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     }
   }
 
-  return { segs, bounds };
+  return segs.map(({ startPx, endPx, hasInlineEl }) => ({ startPx, endPx, hasInlineEl }));
 }
 
 function _liftToWrapperRoot(node, isStart, el, boundaryNode) {
@@ -1750,6 +1775,10 @@ function _countSegmentGaps(segs, gSeg, el, fs) {
  * `--ed-fit-offset` in force, to be counted as opening rather than as text.
  */
 function _currentOpenings(el, gSeg, range, isVertical, offsetEm = 0) {
+  return _measuredOnce(el, `openings ${offsetEm}`, () => _openingsNow(el, gSeg, range, isVertical, offsetEm));
+}
+
+function _openingsNow(el, gSeg, range, isVertical, offsetEm) {
   const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
   const hangs = /end/.test(getComputedStyle(el).hangingPunctuation || "");
   const afterUnitsOnly = _ideographJustifyCache === false;
@@ -1770,14 +1799,9 @@ function _currentOpenings(el, gSeg, range, isVertical, offsetEm = 0) {
     maxOpenEm: Math.max(0, ...lines.map((l) => l.openEm)),
     maxPeakEm: Math.max(0, ...lines.map((l) => l.peakEm)),
     fits: geo.lines.every((L) => L.endPx <= geo.edge + 0.5),
-    // The same with ぶら下げ (`hanging-punctuation`): a 、 or 。 set outside the edge is where it belongs
-    fitsHanging: geo.lines.every((L) => {
-      const last = L.items[L.items.length - 1];
-      const hung = hangs && /^[、。，．]$/.test(last.node.nodeValue.slice(last.start, last.end));
-      if (!hung) return L.endPx <= geo.edge + 0.5;
-      // Safari puts the glyph before it on a whole pixel
-      return L.items.length < 2 || L.items[L.items.length - 2].endPx <= geo.edge + 1;
-    }),
+    // The same with ぶら下げ (`hanging-punctuation`): a 、 or 。 set outside the edge is where it belongs. Safari puts the
+    // glyph before it on a whole pixel
+    fitsHanging: geo.lines.every((L) => L.endPx <= geo.edge + 0.5 || (hangs && L.hungFromPx <= geo.edge + 1)),
     lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
   };
 }
@@ -2636,6 +2660,13 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     // that starts with them would read as two
     const tcy = parent.closest(".ed-tcy");
     const box = tcy && isVertical ? tcy.getBoundingClientRect() : null;
+    // A text node set as one box (most are: `<wbr>` cuts the text into words) is read once, not glyph by glyph
+    let whole = null;
+    if (!/\s/.test(text)) {
+      range.selectNodeContents(node);
+      const boxes = range.getClientRects();
+      if (boxes.length === 1 && (boxes[0].width > 0.1 || boxes[0].height > 0.1)) whole = boxes[0];
+    }
     let off = 0;
     const graphemes = gSeg ? Array.from(gSeg.segment(text), (g) => g.segment) : Array.from(text);
     for (const g of graphemes) {
@@ -2648,10 +2679,13 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         continue;
       }
       if (/^\s+$/.test(g)) continue;
-      range.setStart(node, start);
-      range.setEnd(node, off);
-      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.1 || r.height > 0.1);
-      const r = rects[rects.length - 1];
+      let r = whole;
+      if (!r) {
+        range.setStart(node, start);
+        range.setEnd(node, off);
+        const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.1 || r.height > 0.1);
+        r = rects[rects.length - 1];
+      }
       if (!r) continue;
       items.push({
         node,
@@ -2659,6 +2693,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         end: off,
         lo: isVertical ? (box || r).left : r.top,
         hi: isVertical ? (box || r).right : r.bottom,
+        // of the glyph, or of the box it ends in
         endPx: isVertical ? (box || r).bottom : r.right,
         unit: !skip && _FILL_UNIT_RE.test(g),
       });
@@ -2687,6 +2722,13 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     L.units = L.items.filter((x) => x.unit).length;
     const last = L.items[L.items.length - 1];
     L.endsWithUnit = Boolean(last && last.unit);
+    // Where a 、 or 。 that ends past the edge begins (it may be hanging there)
+    if (L.endPx > edge + 0.5 && /^[、。，．]$/.test(last.node.nodeValue.slice(last.start, last.end))) {
+      range.setStart(last.node, last.start);
+      range.setEnd(last.node, last.end);
+      const r = range.getBoundingClientRect();
+      L.hungFromPx = isVertical ? r.top : r.left;
+    }
   }
   return { edge, lines, fontSizePx: parseFloat(cs.fontSize) || 16 };
 }
@@ -3424,6 +3466,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     const shownBlockPx = isVertical ? shownRect.width : shownRect.height;
 
     const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom");
+    _measured = { el, values: new Map() };
     let bestDelta = 0;
     let changed = false;
     let rawBaseMetrics = null;
@@ -3684,6 +3727,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       }
     }
 
+    _measured = null;
     if (changed) adjusted++;
     el._edFitDim = dim;
     el._edFitKey = fitKey;
