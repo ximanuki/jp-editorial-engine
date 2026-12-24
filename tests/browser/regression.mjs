@@ -12,7 +12,7 @@
  *   1. kinsoku   — no line ever starts with a JLREQ line-start-prohibited character, `——`/`……` and numbers
  *                  never split, across column widths 10ic…30ic (step 0.25ic)
  *   2. integrity — no U+2060 in the text; an optical heading's textContent equals its source exactly once
- *   3. emphasis  — `em` shows sesame dots (text-emphasis) and keeps the paragraph's line pitch (±1.5px)
+ *   3. emphasis  — `em` shows sesame dots (text-emphasis) and keeps the paragraph's line pitch (±1.5px; WebKit ±0.5px)
  *   4. ruby      — lines with ruby keep the paragraph's line pitch (±1.5px)
  *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
  *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
@@ -263,7 +263,7 @@ for (const name of BROWSERS) {
   else pass("integrity: heading text once");
   if (!/sesame|dot|circle/.test(f.emMark) && Number(f.emWeight) < 600) fail(name, "emphasis", `em has no mark (${f.emMark}) and weight ${f.emWeight}`);
   else pass("emphasis visible", f.emMark);
-  if (f.emPitch.max - f.emPitch.min > 1.5) fail(name, "emphasis", `line pitch ${f.emPitch.min}–${f.emPitch.max}px`);
+  if (f.emPitch.max - f.emPitch.min > (name === "webkit" ? 0.5 : 1.5)) fail(name, "emphasis", `line pitch ${f.emPitch.min}–${f.emPitch.max}px`);
   else pass("emphasis keeps line pitch", `${f.emPitch.min.toFixed(1)}–${f.emPitch.max.toFixed(1)}px`);
   if (f.rubyPitch.max - f.rubyPitch.min > 1.5) fail(name, "ruby", `line pitch ${f.rubyPitch.min}–${f.rubyPitch.max}px`);
   else pass("ruby keeps line pitch", `${f.rubyPitch.min.toFixed(1)}–${f.rubyPitch.max.toFixed(1)}px`);

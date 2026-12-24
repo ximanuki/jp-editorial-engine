@@ -300,7 +300,7 @@ export function renderOpticalHeadingNodes(rawText, options = {}) {
   if (options.strength !== undefined && options.strength !== null) optProps["data-ed-strength"] = String(options.strength);
   if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
   if (options.a11yLayer !== "sr-only") {
-    return createElement("span", optProps, inner);
+    return createElement("span", { ...optProps, role: "text" }, inner);
   }
   return createElement(
     "span",
@@ -659,7 +659,8 @@ export function EditorialHeading({
             createElement("span", { className: "ed-sr-only" }, plainText),
             createElement("span", { "aria-hidden": "true" }, visualNodes)
           )
-        : createElement("span", optProps, visualNodes)
+        : // `role="text"` flattens what it wraps, so only a heading of plain text gets it (never one with a link)
+          createElement("span", plainChildrenText(children) !== null ? { ...optProps, role: "text" } : optProps, visualNodes)
       : visualNodes
   );
 }

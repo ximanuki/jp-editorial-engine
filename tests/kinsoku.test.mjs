@@ -97,6 +97,42 @@ test("text integrity: an optical heading carries its text exactly once by defaul
   assert.equal(legacy.replace(/<[^>]+>/g, ""), text + text, "legacy two-layer markup is opt-in");
 });
 
+test('an optical heading of plain text is one unit for Safari: role="text" on the wrapper, and nowhere else', async () => {
+  const { formatOpticalHeadingHtml } = await import("../web/editorial.mjs");
+  const text = "読書の秋に、AIと12月の本を開く";
+  const html = formatOpticalHeadingHtml(text, { preset: "editorial", tracking: 0.02 });
+  assert.match(html, /^<span class="ed-optical" role="text"[ >]/);
+  assert.equal(html.split("role=").length, 2, html);
+  assert.ok(!formatOpticalHeadingHtml(text, { a11yLayer: "sr-only" }).includes("role="), "the two-layer form hides its spans already");
+  assert.ok(!formatOpticalHeadingHtml(text, { includeSrOnly: false }).includes("role="), "no wrapper, no role");
+
+  const roles = (children, options) => {
+    const tree = { type: "root", children: [{ type: "element", tagName: "h2", properties: {}, children }] };
+    rehypeEditorial(options)(tree);
+    const h2 = tree.children[0];
+    assert.equal(h2.properties.role, undefined, "the heading keeps its own role");
+    assert.deepEqual(h2.children[0].properties.className, ["ed-optical"]);
+    return JSON.stringify(tree).split('"role":"text"').length - 1;
+  };
+  const t = (value) => ({ type: "text", value });
+  const el = (tagName, ...children) => ({ type: "element", tagName, properties: {}, children });
+  assert.equal(roles([t(text)]), 1);
+  assert.equal(roles([t(text)], { a11yLayer: "sr-only" }), 0);
+  for (const tag of ["a", "code", "strong", "em"]) {
+    assert.equal(roles([t("本を"), el(tag, t("開く")), t("秋")]), 0, `<${tag}> inside the heading must stay reachable`);
+    assert.equal(roles([el(tag, t(text))]), 0, `a heading that is all <${tag}>`);
+  }
+});
+
+test("PDF headings go without the role", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const script = fileURLToPath(new URL("../scripts/segment_html.mjs", import.meta.url));
+  const out = execFileSync(process.execPath, [script, "--mode", "headings"], { input: "<h1>読書の秋に、本を開く</h1>", encoding: "utf8" });
+  assert.match(out, /^<h1><span class="ed-optical"><span data-ed-u/);
+  assert.ok(!out.includes("role="), out);
+});
+
 test("punctuation-spacing fallback marks adjacent punctuation for browsers without text-spacing-trim", async () => {
   const { findAdjacentPunctuationTrims } = await import("../web/core/kinsoku.mjs");
   const idx = (s, o) => [...findAdjacentPunctuationTrims(Array.from(s), o)].sort((a, b) => a - b);
