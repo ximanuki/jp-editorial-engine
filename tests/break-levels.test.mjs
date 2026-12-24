@@ -298,7 +298,7 @@ test("markup: rehype emits the same folds and boxes as the HTML formatter", () =
     const tree = { type: "root", children: [El("p", JSON.parse(JSON.stringify(kids)))] };
     rehypeEditorial({ preset: "editorial", breakLevel: "char" })(tree);
     const viaRehype = toHtml(tree);
-    const viaHtml = formatEditorialHtml(toHtml({ type: "root", children: [El("p", kids)] }), { autospace: false, punctTrim: false });
+    const viaHtml = formatEditorialHtml(toHtml({ type: "root", children: [El("p", kids)] }));
     assert.ok(viaRehype.startsWith('<p class="ed-prose" data-ed-preset="editorial" data-ed-break="char">'), viaRehype);
     assert.equal(viaRehype.replace(/^<p[^>]*>/, "<p>"), viaHtml);
   }
@@ -355,14 +355,14 @@ test("markup: React element mode emits the same folds and boxes, and breakLevel 
       return "<" + node.type + attrs + ">" + (dangerouslySetInnerHTML ? dangerouslySetInnerHTML.__html : toHtml(children)) + "</" + node.type + ">";
     };
     for (const t of ["詳細は「ここ」は68％でした。受付は10:30〜18:00です。", "説明会は12月4日の14:00から、初期費用は30万円からです。"]) {
-      const a = E.formatEditorialHtml(t, { autospace: false, punctTrim: false });
+      const a = E.formatEditorialHtml(t);
       const b = toHtml(R.renderEditorialNodes(t, {}));
       if (a !== b) throw new Error("React differs from HTML:\\n" + a + "\\n" + b);
       if (toHtml(R.renderEditorialNodes(t, { softBreaks: false })).includes("data-ed-soft")) throw new Error("softBreaks: false still emits folds");
     }
     const el = toHtml(createElement(R.EditorialText, { preset: "book", breakLevel: "word", htmlMode: false }, "価格は", createElement("strong", null, "12,800円"), "です。"));
     if (!el.startsWith('<p class="ed-prose" data-ed-preset="book" data-ed-break="word">')) throw new Error(el);
-    if (!el.includes('<strong><span class="ed-nowrap" data-ed-keep>12,800円</span></strong>')) throw new Error(el);
+    if (!el.includes('<strong><span class="ed-nowrap" data-ed-keep><span class="ed-num ed-as-s ed-as-e" data-ed-as>12,800</span>円</span></strong>')) throw new Error(el);
     const plain = toHtml(createElement(R.EditorialText, { preset: "editorial" }, "受付は10:30〜18:00です。"));
     if (!plain.includes("data-ed-soft") || plain.includes("data-ed-break")) throw new Error(plain);
     console.log("REACT_OK");
@@ -533,6 +533,8 @@ test(
       await cdp.call("Page.enable", {}, sessionId);
       await cdp.call("Runtime.enable", {}, sessionId);
       await cdp.call("Emulation.setDeviceMetricsOverride", { width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false }, sessionId);
+      // A dark system setting would open the text (`--ed-irradiation-offset`) and move the line ends
+      await cdp.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, sessionId);
       await cdp.navigateAndWait(pathToFileURL(tmpHtml).href, sessionId);
       const evalRes = await cdp.call(
         "Runtime.evaluate",
@@ -735,6 +737,8 @@ test(
       await cdp.call("Page.enable", {}, sessionId);
       await cdp.call("Runtime.enable", {}, sessionId);
       await cdp.call("Emulation.setDeviceMetricsOverride", { width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false }, sessionId);
+      // A dark system setting would open the text (`--ed-irradiation-offset`) and move the line ends
+      await cdp.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, sessionId);
       await cdp.navigateAndWait(pathToFileURL(tmpHtml).href, sessionId);
       const evalRes = await cdp.call(
         "Runtime.evaluate",

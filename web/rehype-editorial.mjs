@@ -13,6 +13,7 @@
 import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords, segmentJapaneseBreaks } from "./editorial.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { planChunkBoxes, BREAK_LEVELS } from "./core/break-levels.mjs";
+import { INLINE_PHRASING_TAGS as RUN_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
 function softWbrHast() {
   return { type: "element", tagName: "wbr", properties: { dataEdSoft: "" }, children: [] };
@@ -315,6 +316,52 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
 
   return rewriteList(runNodes);
 }
+
+function hasProp(node, camel, dashed) {
+  const props = node.properties || {};
+  return props[camel] !== undefined || props[dashed] !== undefined;
+}
+
+/** HAST side of `markInlineTree` (`core/run-spacing.mjs`): the same runs `formatEditorialHtml` sees in HTML. */
+const HAST_SPACING_ADAPTER = {
+  view(node) {
+    if (Array.isArray(node)) return { t: "group", children: node };
+    if (node.type === "text") return { t: "text", s: node.value || "" };
+    if (node.type !== "element") return { t: "break" };
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "wbr") return { t: "wbr" };
+    if (SKIP_TAGS.has(tag)) return { t: "break" };
+    const cls = node.properties?.className;
+    const box = classifyEngineBox(Array.isArray(cls) ? cls.join(" ") : String(cls || ""), {
+      glue: hasProp(node, "dataEdGlue", "data-ed-glue") || hasProp(node, "dataEdKeep", "data-ed-keep"),
+      marked: hasProp(node, "dataEdPt", "data-ed-pt") || hasProp(node, "dataEdAs", "data-ed-as"),
+    });
+    // Blocks inside a target are targets themselves and were marked on their own.
+    if (box === "break" || (!box && !RUN_TAGS.has(tag))) return { t: "break" };
+    return { t: "inline", k: box || "other", children: node.children || [] };
+  },
+  text(node, pieces) {
+    return pieces.map((x) =>
+      typeof x === "string"
+        ? { type: "text", value: x }
+        : {
+            type: "element",
+            tagName: "span",
+            properties: { className: x.cls.split(" "), [x.mark === "pt" ? "dataEdPt" : "dataEdAs"]: "" },
+            children: [{ type: "text", value: x.s }],
+          }
+    );
+  },
+  box(node, children, classes) {
+    if (Array.isArray(node)) return children.flat();
+    const out = { ...node, children: children.flat() };
+    if (classes.length) {
+      const cls = node.properties.className;
+      out.properties = { ...node.properties, className: [...new Set([...(Array.isArray(cls) ? cls : String(cls).split(/\s+/)), ...classes])] };
+    }
+    return out;
+  },
+};
 
 function addClass(node, clsName) {
   node.properties = node.properties || {};
@@ -638,7 +685,14 @@ export default function rehypeEditorial(options = {}) {
           }
         }
         flushRun();
-        node.children = nextChildren;
+        // 約物の連続 and 和欧間のアキ over the whole block, once its inline children are segmented.
+        node.children = RUN_TAGS.has(tag)
+          ? nextChildren
+          : markInlineTree([nextChildren], HAST_SPACING_ADAPTER, {
+              atBlockStart: BLOCK_START_TAGS.has(tag),
+              punctTrim: options.punctTrim !== false,
+              autospace: options.autospace !== false && direction === "horizontal",
+            })[0];
       }
       return;
     }

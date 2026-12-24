@@ -153,6 +153,11 @@ export interface EditorialOptions extends OpticalKerningOptions {
   /** Punctuation-spacing fallback for browsers without `text-spacing-trim` (default: `true`). */
   punctTrim?: boolean;
   /**
+   * 和欧間のアキ: mark the sides of Latin words and figures that touch kana or kanji, so the stylesheet sets the
+   * 1/8 em that browsers drop at the engine's own `<wbr>` (horizontal text only, default: `true`).
+   */
+  autospace?: boolean;
+  /**
    * Emit the soft folds of the `word` line-break level (`<wbr data-ed-soft>`: before a particle that follows a
    * content word, and between number groups). They are dormant unless the stylesheet makes them live (justified body
    * text at the `word` level), so the same markup serves every level. Default `true`; `false` gives phrase-level

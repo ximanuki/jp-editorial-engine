@@ -34,6 +34,7 @@ import {
 import { getMediumPreset } from "./core/presets.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { planChunkBoxes, BREAK_LEVELS } from "./core/break-levels.mjs";
+import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
 const GLUE_MAX_GRAPHEMES = 24;
 
@@ -129,6 +130,58 @@ function extractPlainTextFromChildren(children) {
   return normalizeJapaneseKana(acc);
 }
 
+const UNTOUCHED_TAGS = new Set(["code", "pre", "svg", "style", "script", "textarea", "rt", "rp"]);
+
+/** React side of `markInlineTree` (`core/run-spacing.mjs`): the same runs `formatEditorialHtml` sees in HTML. */
+const REACT_SPACING_ADAPTER = {
+  view(node) {
+    if (typeof node === "string" || typeof node === "number") return { t: "text", s: String(node) };
+    if (Array.isArray(node)) return { t: "group", children: node };
+    if (!React.isValidElement(node)) return null;
+    const { props, type } = node;
+    const children = props.children == null ? [] : Array.isArray(props.children) ? props.children : [props.children];
+    if (type === Fragment) return { t: "group", children };
+    const tag = typeof type === "string" ? type.toLowerCase() : "";
+    if (tag === "wbr") return { t: "wbr" };
+    if (UNTOUCHED_TAGS.has(tag) || !children.length) return { t: "break" };
+    const box = classifyEngineBox(typeof props.className === "string" ? props.className : "", {
+      glue: props["data-ed-glue"] !== undefined || props["data-ed-keep"] !== undefined,
+      marked: props["data-ed-pt"] !== undefined || props["data-ed-as"] !== undefined,
+    });
+    if (box === "break") return { t: "break" };
+    // A component (`<Link>`) is taken as inline: its children are part of the sentence around it.
+    if (box || !tag || INLINE_PHRASING_TAGS.has(tag)) return { t: "inline", k: box || "other", children };
+    return { t: "block", children, start: BLOCK_START_TAGS.has(tag) };
+  },
+  text(node, pieces) {
+    return createElement(
+      Fragment,
+      null,
+      ...pieces.map((x) => (typeof x === "string" ? x : createElement("span", { className: x.cls, [`data-ed-${x.mark}`]: "" }, x.s)))
+    );
+  },
+  box(node, children, classes) {
+    if (Array.isArray(node)) return children.map((c, i) => (React.isValidElement(c) && c.key == null ? React.cloneElement(c, { key: `sp-${i}` }) : c));
+    const cls = classes.length ? { className: [...new Set([...node.props.className.split(/\s+/), ...classes])].join(" ") } : undefined;
+    return React.cloneElement(node, cls, ...children);
+  },
+};
+
+/** 約物の連続 and 和欧間のアキ over rendered body nodes, across `<strong>`, `<a>` and components. */
+function markReactSpacing(nodes, options, atBlockStart) {
+  return markInlineTree([nodes], REACT_SPACING_ADAPTER, {
+    atBlockStart,
+    punctTrim: options.punctTrim !== false,
+    autospace: options.autospace !== false && (options.direction || "horizontal") === "horizontal",
+  })[0];
+}
+
+/** Body children that hold elements: segmentation, Wao isolation, then the spacing marks over the whole block. */
+function renderBodyChildren(as, children, options) {
+  const inlineHost = typeof as === "string" && INLINE_PHRASING_TAGS.has(as.toLowerCase());
+  return markReactSpacing(transformChildren(children, "body", options), options, !inlineHost);
+}
+
 /**
  * One chunk with its boxes, the element twin of `renderChunkBoxes` in `editorial.mjs`: inseparable groups
  * (`data-ed-keep`), the glue that holds a native break (`data-ed-glue`, `data-ed-split`) and the soft folds
@@ -158,11 +211,18 @@ function renderChunkNodes(chunk, soft, keyPrefix, renderText, protect, innerFold
 }
 
 /**
- * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans.
+ * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans, with the same
+ * punctuation-trim and 和欧アキ marks as `formatEditorialHtml` (`punctTrim`, `autospace`). An opening bracket at the very
+ * start is left alone: only the caller knows whether the nodes start a block.
  * The soft folds of the 語 level (`<wbr data-ed-soft />`) are part of the markup; the stylesheet decides whether
  * they are live (`softBreaks: false` leaves them out).
  */
 export function renderEditorialNodes(rawText, options = {}) {
+  const nodes = renderBodyNodes(rawText, options);
+  return nodes && markReactSpacing(nodes, options, false);
+}
+
+function renderBodyNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", waoIsolate = true, tcy = true } = options;
@@ -382,7 +442,7 @@ function transformChildren(children, mode, options) {
       if (mode === "optical-inner") return createElement(Fragment, { key: `optf-${idx}` }, renderOpticalFragmentNodes(child, options));
       if (mode === "optical") return renderOpticalHeadingNodes(child, options);
       if (mode === "lead") return createElement(Fragment, { key: `leadf-${idx}` }, renderLeadNodes(child, options));
-      return createElement(Fragment, { key: `bodyf-${idx}` }, renderEditorialNodes(child, options));
+      return createElement(Fragment, { key: `bodyf-${idx}` }, renderBodyNodes(child, options));
     }
     if (React.isValidElement(child)) {
       const tag = typeof child.type === "string" ? child.type.toLowerCase() : "";
@@ -421,6 +481,9 @@ export function EditorialText({
   minTailChars,
   waoIsolate = true,
   tcy = true,
+  joiner,
+  punctTrim = true,
+  autospace = true,
   vertical = false,
   preset,
   breakLevel,
@@ -460,13 +523,16 @@ export function EditorialText({
         direction,
         softBreaks,
         innerBreaks,
+        joiner,
+        punctTrim,
+        autospace,
       })
     );
   }
   return createElement(
     as,
     props,
-    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks, innerBreaks })
+    renderBodyChildren(as, children, { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks, innerBreaks, joiner, punctTrim, autospace })
   );
 }
 
@@ -479,6 +545,9 @@ export function EditorialLead({
   minTailChars,
   waoIsolate = true,
   tcy = true,
+  joiner,
+  punctTrim = true,
+  autospace = true,
   vertical = false,
   preset,
   tone = "neutral",
@@ -517,6 +586,7 @@ export function EditorialLead({
         tone,
         darkMode,
         fontSizePx,
+        joiner,
       })
     );
   }
@@ -532,6 +602,7 @@ export function EditorialLead({
       tone,
       darkMode,
       fontSizePx,
+      joiner,
     })
   );
 }
@@ -548,6 +619,9 @@ export function EditorialHeading({
   minTailChars,
   waoIsolate = true,
   tcy = true,
+  joiner,
+  punctTrim = true,
+  autospace = true,
   vertical = false,
   preset,
   tone = "neutral",
@@ -590,13 +664,16 @@ export function EditorialHeading({
     darkMode,
     fontSizePx,
     fontWeight,
+    joiner,
+    punctTrim,
+    autospace,
   };
 
   const plainHeading = htmlMode ? plainChildrenText(children) : null;
   if (plainHeading !== null) {
     const text = normalizeJapaneseKana(plainHeading);
     if (!optical) {
-      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction }));
+      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, joiner, punctTrim, autospace }));
     }
     return htmlHost(
       as,
@@ -614,12 +691,13 @@ export function EditorialHeading({
         fontSizePx,
         fontWeight,
         a11yLayer,
+        joiner,
       })
     );
   }
 
   if (!optical) {
-    return createElement(as, hostProps, transformChildren(children, "body", opts));
+    return createElement(as, hostProps, renderBodyChildren(as, children, opts));
   }
 
   const plainText = extractPlainTextFromChildren(children);

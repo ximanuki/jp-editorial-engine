@@ -98,8 +98,9 @@ import {
 } from "./optical-kerning.mjs";
 import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
 import { isWordGlued } from "./core/word-glue.mjs";
-import { isBreakAllowed, findNativeBreaksToSuppress, findAdjacentPunctuationPairs } from "./core/kinsoku.mjs";
+import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { findSoftBreakOffsets, findInnerBreakOffsets, planChunkBoxes } from "./core/break-levels.mjs";
+import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, planRunSpacing, cutWraps } from "./core/run-spacing.mjs";
 
 export {
   BREAK_LEVELS,
@@ -542,11 +543,6 @@ export function toEditorialSegments(text, options = {}) {
   return words.map((w) => (/^\s+$/.test(w) ? w : protectInternalBreaks(w)));
 }
 
-const INLINE_PHRASING_TAGS = new Set([
-  "mark", "strong", "b", "em", "i", "u", "s", "del", "ins", "a", "span",
-  "small", "sub", "sup", "abbr", "cite", "dfn", "q", "time", "data", "bdi", "bdo", "ruby",
-]);
-
 const HTML_SKIP_CLASS_RE =
   /class=["'][^"']*\b(?:nowrap|ed-nowrap|prop-badge|ed-optical|ed-latin|ed-caps|ed-caps-phrase|ed-caps-optical|ed-tcy)\b/;
 
@@ -637,184 +633,37 @@ function unwrapGlueSpans(html) {
   return out.join("");
 }
 
-/**
- * Punctuation-spacing fallback (約物の連続). Wrap each punctuation mark that JLREQ sets half-width next to
- * another one in `<span class="ed-pt" data-ed-pt>`. The stylesheet turns on the font's `halt` / `vhal` feature
- * for it only where `text-spacing-trim` is unsupported (Safari, Firefox), so Chromium keeps its native trim.
- * Works on the rendered HTML of one block-level run, across inline tags and `<wbr>`.
- */
-function applyPunctTrimHtml(html, { atBlockStart = false } = {}) {
-  const parts = html.split(/(<[^>]+>|&[A-Za-z0-9#]+;)/);
-  const chars = [];
-  const where = [];
-  const wbrBefore = [];
-  let sawWbr = false;
-  for (let p = 0; p < parts.length; p++) {
-    const part = parts[p];
-    if (!part) continue;
-    if (part.startsWith("<")) {
-      if (/^<wbr\b/i.test(part)) sawWbr = true;
-      continue;
-    }
-    if (part.startsWith("&") && part.endsWith(";")) {
-      chars.push(unescapeHtmlEntities(part));
-      where.push({ p, i: -1 });
-      wbrBefore.push(sawWbr);
-      sawWbr = false;
-      continue;
-    }
-    let i = 0;
-    for (const ch of part) {
-      if (ch !== "\u2060") {
-        chars.push(ch);
-        where.push({ p, i });
-        wbrBefore.push(sawWbr);
-        sawWbr = false;
-      }
-      i += ch.length;
-    }
+const AUTOSPACE_SPAN_RE = /^<span\b[^>]*class="([^"]*\b(?:ed-latin|ed-caps|ed-caps-phrase)\b[^"]*)"[^>]*>$/i;
+
+/** One HTML part (tag, entity or text) as a token of `core/run-spacing.mjs`. */
+function spacingToken(part) {
+  if (part.startsWith("<")) {
+    if (/^<wbr\b/i.test(part)) return { t: "wbr" };
+    if (/^<\//.test(part)) return { t: "close" };
+    if (/\/>$/.test(part) || /^<(?:br|img|input|hr|x-ed-stash|!)/i.test(part)) return { t: "none" };
+    if (/^<(?:code|kbd|samp|var)\b/i.test(part)) return { t: "open", k: "skip" };
+    if (AUTOSPACE_SPAN_RE.test(part)) return { t: "open", k: "latin" };
+    return { t: "open", k: /^<span\b/i.test(part) && /\bed-tcy\b/.test(part) ? "skip" : "other" };
   }
-  const pairs = findAdjacentPunctuationPairs(chars, { atBlockStart });
-  if (!pairs.length) return html;
-  const byPart = new Map();
-  for (const pair of pairs) {
-    const w = where[pair.trim];
-    if (w.i < 0) continue;
-    // A `<wbr>` between the two marks stops Chromium's native `text-spacing-trim` too (measured: the pair keeps a
-    // full em), so such a pair is set half-width in every browser (`.ed-pt-w`), not only as a fallback.
-    const acrossWbr = pair.first >= 0 && wbrBefore[pair.second];
-    if (!byPart.has(w.p)) byPart.set(w.p, []);
-    byPart.get(w.p).push({ off: w.i, cls: acrossWbr ? "ed-pt ed-pt-w" : "ed-pt" });
-  }
-  for (const [p, list] of byPart) {
-    let res = parts[p];
-    list.sort((a, b) => b.off - a.off);
-    for (const { off, cls } of list) {
-      const ch = String.fromCodePoint(res.codePointAt(off));
-      res = `${res.slice(0, off)}<span class="${cls}" data-ed-pt>${ch}</span>${res.slice(off + ch.length)}`;
-    }
-    parts[p] = res;
-  }
-  return parts.join("");
+  if (part.startsWith("&") && part.endsWith(";")) return { t: "text", s: unescapeHtmlEntities(part), mark: false, atom: true };
+  return { t: "text", s: part };
 }
 
-const CJK_LETTER_RE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々〆]$/u;
-const AUTOSPACE_SPAN_RE = /^<span\b[^>]*class="([^"]*\b(?:ed-latin|ed-caps|ed-caps-phrase)\b[^"]*)"[^>]*>$/i;
-const ALNUM_RE = /^[A-Za-z0-9]$/;
-
 /**
- * 和欧間のアキ (JLREQ §3.2.2; CSS `text-autospace`) set by the engine itself. Browsers that implement
- * `text-autospace` drop it at every `<wbr>` (measured in Chromium 158 and WebKit 2.52) and WebKit also at inline
- * element boundaries — exactly where the engine places its break opportunities next to Latin words and figures.
- * So the engine marks each side that touches kana or kanji, and the stylesheet sets an explicit 1/8 em there and
- * turns the browser's own autospace off for those paragraphs:
- * - Latin runs (`.ed-latin`, `.ed-caps`) get `ed-as-s` / `ed-as-e`; bare letters and figures get `<span class="ed-num">`.
- * - Where a `<wbr>` sits on the start side, the space goes after the preceding kana/kanji instead (`ed-as-e` on it),
- *   so a line that breaks there starts flush and the space hangs at the end of the line above.
- * Horizontal text only (vertical runs carry their own cushion).
+ * Write the 約物 (`.ed-pt`) and 和欧間 (`.ed-as-*`) marks into the rendered HTML of one block-level run, across inline
+ * tags and `<wbr>`. Which characters are marked is decided in `core/run-spacing.mjs`, shared with React and rehype.
  */
-function applyAutospaceHtml(html) {
+function applyRunSpacingHtml(html, options) {
   const parts = html.split(/(<[^>]+>|&[A-Za-z0-9#]+;)/);
-  const chars = []; // visible chars in order
-  const loc = []; // for each char: { p, off } when it sits in bare text, else null
-  const wbrBefore = [];
-  const spans = []; // Latin spans: { part, start, end }
-  const stack = [];
-  let sawWbr = false;
-  for (let p = 0; p < parts.length; p++) {
-    const part = parts[p];
-    if (!part) continue;
-    if (part.startsWith("<")) {
-      if (/^<wbr\b/i.test(part)) sawWbr = true;
-      else if (/^<span\b/i.test(part) && !/\/>$/.test(part)) {
-        const m = part.match(AUTOSPACE_SPAN_RE);
-        if (m) {
-          spans.push({ part: p, start: chars.length, end: -1 });
-          stack.push({ kind: "latin", idx: spans.length - 1 });
-        } else stack.push({ kind: /\bed-tcy\b/.test(part) ? "skip" : "other" });
-      } else if (/^<\/span\s*>$/i.test(part)) {
-        const top = stack.pop();
-        if (top && top.kind === "latin") spans[top.idx].end = chars.length - 1;
-      } else if (/^<(code|kbd|samp|var)\b/i.test(part)) {
-        stack.push({ kind: "skip" });
-      } else if (/^<\/(code|kbd|samp|var)\s*>$/i.test(part)) {
-        stack.pop();
-      } else if (!/^<\//.test(part) && !/\/>$/.test(part) && !/^<(?:br|img|input|hr|x-ed-stash)/i.test(part)) {
-        stack.push({ kind: "other" });
-      } else if (/^<\//.test(part)) {
-        stack.pop();
-      }
-      continue;
-    }
-    const plain = !stack.some((x) => x.kind === "latin" || x.kind === "skip");
-    if (part.startsWith("&") && part.endsWith(";")) {
-      chars.push(unescapeHtmlEntities(part));
-      loc.push(null);
-      wbrBefore.push(sawWbr);
-      sawWbr = false;
-      continue;
-    }
-    let off = 0;
-    for (const ch of part) {
-      chars.push(ch);
-      loc.push(plain ? { p, off } : null);
-      wbrBefore.push(sawWbr);
-      sawWbr = false;
-      off += ch.length;
-    }
-  }
-  const isCjk = (i) => i >= 0 && i < chars.length && CJK_LETTER_RE.test(chars[i]);
-  const wraps = new Map(); // part -> [{ off, len, cls, num }]
-  const addWrap = (l, len, cls, num) => {
-    if (!wraps.has(l.p)) wraps.set(l.p, []);
-    wraps.get(l.p).push({ off: l.off, len, cls, num });
-  };
-  // Space on the start side of chars[i]: on the token itself, or after the kana/kanji before it across a <wbr>.
-  const startSide = (i, tokenCls) => {
-    if (!isCjk(i - 1)) return;
-    if (!wbrBefore[i]) {
-      tokenCls.push("ed-as-s");
-    } else if (loc[i - 1]) {
-      addWrap(loc[i - 1], chars[i - 1].length, ["ed-as-e"], false);
-    }
-  };
-  // 1. Latin spans
-  for (const sp of spans) {
-    if (sp.end < sp.start) continue;
-    const cls = [];
-    startSide(sp.start, cls);
-    if (isCjk(sp.end + 1)) cls.push("ed-as-e");
-    if (cls.length) {
-      parts[sp.part] = parts[sp.part].replace(/class="([^"]*)"/, (m, c) => {
-        const have = new Set(c.split(/\s+/));
-        return `class="${[...have, ...cls.filter((x) => !have.has(x))].join(" ")}"`;
-      });
-    }
-  }
-  // 2. Bare letters and figures (`12,800`, `A`) in plain text
-  for (let i = 0; i < chars.length; i++) {
-    if (!loc[i] || !ALNUM_RE.test(chars[i])) continue;
-    let e = i;
-    while (
-      e + 1 < chars.length &&
-      loc[e + 1] &&
-      loc[e + 1].p === loc[i].p &&
-      (ALNUM_RE.test(chars[e + 1]) || (/[.,:]/.test(chars[e + 1]) && /[0-9]/.test(chars[e]) && /[0-9]/.test(chars[e + 2] || "")))
-    ) e++;
-    const cls = [];
-    startSide(i, cls);
-    if (isCjk(e + 1)) cls.push("ed-as-e");
-    if (cls.length) addWrap(loc[i], loc[e].off + 1 - loc[i].off, cls, true);
-    i = e;
+  const { wraps, boxes } = planRunSpacing(parts.map(spacingToken), options);
+  if (!wraps.size && !boxes.size) return html;
+  for (const [p, cls] of boxes) {
+    parts[p] = parts[p].replace(/class="([^"]*)"/, (m, c) => `class="${[...new Set([...c.split(/\s+/), ...cls])].join(" ")}"`);
   }
   for (const [p, list] of wraps) {
-    let res = parts[p];
-    list.sort((a, b) => b.off - a.off);
-    for (const w of list) {
-      const cls = w.num ? `ed-num ${w.cls.join(" ")}` : w.cls.join(" ");
-      res = `${res.slice(0, w.off)}<span class="${cls}" data-ed-as>${res.slice(w.off, w.off + w.len)}</span>${res.slice(w.off + w.len)}`;
-    }
-    parts[p] = res;
+    parts[p] = cutWraps(parts[p], list)
+      .map((x) => (typeof x === "string" ? x : `<span class="${x.cls}" data-ed-${x.mark}>${x.s}</span>`))
+      .join("");
   }
   return parts.join("");
 }
@@ -1042,14 +891,12 @@ export function formatEditorialHtml(htmlStr, options = {}) {
   const flushRun = () => {
     if (!runParts.length) return;
     let runHtml = formatEditorialPhrasingRun(runParts, options, runPrecededByCloseTag);
-    if (options.punctTrim !== false) {
-      const prevOut = out.length ? out[out.length - 1] : "";
-      const atBlockStart = out.length === 0 || /^<(?:p|li|dd|dt|td|th|blockquote|h[1-6]|div|figcaption)\b[^>]*>$/i.test(prevOut);
-      runHtml = applyPunctTrimHtml(runHtml, { atBlockStart });
-    }
-    if (options.autospace !== false && (options.direction || "horizontal") === "horizontal") {
-      runHtml = applyAutospaceHtml(runHtml);
-    }
+    const prevTag = out.length ? parseHtmlTagInfo(out[out.length - 1]) : null;
+    runHtml = applyRunSpacingHtml(runHtml, {
+      atBlockStart: out.length === 0 || Boolean(prevTag && !prevTag.isClose && !prevTag.isSelfClose && BLOCK_START_TAGS.has(prevTag.name)),
+      punctTrim: options.punctTrim !== false,
+      autospace: options.autospace !== false && (options.direction || "horizontal") === "horizontal",
+    });
     out.push(runHtml);
     runParts = [];
     runPrecededByCloseTag = false;

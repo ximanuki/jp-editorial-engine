@@ -17,6 +17,8 @@
  *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
  *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
  *   7. cls       — client hydration + prose fitting keep CLS under 0.05 (Chromium only: Layout Instability API).
+ *                  Headings never change line count; paragraph balancing may still move text inside a paragraph
+ *                  (≈0.002 per paragraph), which pre-computing with scripts/prekern_html.mjs avoids entirely.
  *   8. justify   — after `fitProseParagraphs`, every non-final line of justified prose ends within 1px of the box edge,
  *                  at 16–40ic, horizontal and vertical (WebKit does not widen gaps between ideographs; the engine's
  *                  Stage 4 line fill does it there, and is a no-op where the browser justifies)
@@ -27,8 +29,10 @@
  *                  0.3em on ordinary and number-heavy prose; UI text (`phrase`) is left-aligned with soft folds dormant
  *  11. vfigures  — vertical text: `10:30` and `¥12,800` lie sideways as one group, one- and two-digit numbers stay
  *                  縦中横, `2026` stands upright one digit per character in the book preset and lies sideways elsewhere
- *                  Headings never change line count; paragraph balancing may still move text inside a paragraph
- *                  (≈0.002 per paragraph), which pre-computing with scripts/prekern_html.mjs avoids entirely.
+ *  12. dark      — a dark background opens body text and its capitals by the same 0.018em (0.016em from the system
+ *                  setting alone); a light background leaves it as it is
+ *  13. verbatim  — the line fill never widens a space inside `<code>` or `<kbd>`, and when it gives up on a line it
+ *                  leaves no element behind (10–40ic)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -81,6 +85,15 @@ const PAGES = {
       `<section data-ed-preset="editorial"><p class="ed-prose ed-measure" id="measure">${formatEditorialHtml(PROSE)}</p></section>`,
       `<section><p class="ed-prose" id="punct-raw" style="display:inline-block;white-space:nowrap">「ここ」「そこ」と言った。（「注」）。</p><br><p class="ed-prose" id="punct-engine" style="display:inline-block;white-space:nowrap">${formatEditorialHtml("「ここ」「そこ」と言った。（「注」）。")}</p></section>`,
     ].join("\n")
+  ),
+  "dark.html": page(
+    "dark",
+    [["none", ""], ["prop", " ed-on-dark"], ["class", ""], ["data", ""]]
+      .map(([id, cls]) => {
+        const host = id === "class" ? ' class="dark"' : id === "data" ? ' data-theme="dark"' : "";
+        return `<section${host}><p class="ed-prose${cls}" id="dark-${id}" style="font-size:20px">${formatEditorialHtml("本文とAIの字間")}</p></section>`;
+      })
+      .join("\n")
   ),
   "cls.html": page(
     "cls",
@@ -146,6 +159,19 @@ PAGES["vfigures.html"] = page(
   ["book", "editorial"]
     .map((preset) => `<section data-ed-preset="${preset}" style="height:22em"><p class="ed-prose ed-vertical" data-vf="${preset}" style="height:20em">${formatEditorialHtml(esc(VFIG_TEXT), { direction: "vertical" })}</p></section>`)
     .join("\n")
+);
+
+const VERBATIM_PROSE = [
+  '手順は<code>git commit -m "fix"</code>です。次に<code>npm run build -- --watch</code>を実行し、<kbd>Ctrl C</kbd>で止めます。',
+  "Visual Studio Code Insidersで<code>const a = 1;</code>と書き、Claude Code for Visual Studioを開きます。",
+  "Next.js App Router、React Server Components、Tailwind CSS v4、Visual Studio Code Insidersなどを使います。",
+];
+PAGES["verbatim.html"] = page(
+  "verbatim",
+  VERBATIM_PROSE.map((t) => `<section><p class="ed-prose" style="font-size:17px">${formatEditorialHtml(t)}</p></section>`).join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`,
+  // `give-up`: every widened space grows so much that its line must rewrap, so the fill has to take it back
+  `<style>.give-up span[data-ed-line-fill][style*="word-spacing"]{padding-inline:3em}</style>`
 );
 
 const server = http.createServer((req, res) => {
@@ -532,6 +558,57 @@ for (const name of BROWSERS) {
   if (vf.length) fail(name, "vfigures", `${vf.length} issue(s), e.g. ${vf.slice(0, 4).join("; ")}`);
   else pass("vfigures", "groups sideways, 1–2 digits 縦中横, 2026 upright in book only");
   await tab.screenshot({ path: path.join(OUT, `${name}-vfigures.png`), fullPage: true });
+
+  // 12. dark backgrounds
+  const opened = async (scheme) => {
+    await tab.emulateMedia({ colorScheme: scheme });
+    await tab.goto(`${BASE}/dark.html`);
+    return tab.evaluate(() =>
+      Object.fromEntries(
+        [...document.querySelectorAll("p[id]")].map((p) => {
+          const caps = p.querySelector(".ed-caps");
+          const em = (el) => parseFloat(getComputedStyle(el).letterSpacing) / parseFloat(getComputedStyle(el).fontSize);
+          return [p.id.slice(5), { body: em(p) - 0.012, caps: em(caps) - 0.045 }];
+        })
+      )
+    );
+  };
+  for (const [scheme, base] of [["light", 0], ["dark", 0.016]]) {
+    const got = await opened(scheme);
+    const off = Object.entries(got).filter(([id, v]) => {
+      const want = id === "none" ? base : 0.018;
+      return Math.abs(v.body - want) > 0.001 || Math.abs(v.caps - want) > 0.001;
+    });
+    if (off.length) fail(name, "dark", `${scheme} system setting: ${JSON.stringify(Object.fromEntries(off))}`);
+    else pass(`dark: body and capitals open together (${scheme} system setting)`);
+  }
+  await tab.emulateMedia({ colorScheme: "light" });
+
+  // 13. verbatim
+  await tab.goto(`${BASE}/verbatim.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  const vb = await tab.evaluate(() => {
+    const out = { inside: [], left: [], widened: 0 };
+    for (const giveUp of [false, true]) {
+      document.body.classList.toggle("give-up", giveUp);
+      for (let ic = 10; ic <= 40; ic += 0.5) {
+        document.querySelectorAll("p").forEach((p) => (p.style.width = ic + "em"));
+        window.__fit();
+        for (const host of document.querySelectorAll("code, kbd")) {
+          if (host.querySelector("[data-ed-line-fill]")) out.inside.push(`${ic}ic ${host.outerHTML}`);
+        }
+        for (const sp of document.querySelectorAll("span[data-ed-line-fill]")) {
+          if (sp.style.wordSpacing) out.widened++;
+          else if (!sp.style.letterSpacing) out.left.push(`${ic}ic ${sp.outerHTML}`);
+        }
+      }
+    }
+    return out;
+  });
+  if (vb.inside.length) fail(name, "verbatim", `${vb.inside.length} fills inside code, e.g. ${vb.inside[0]}`);
+  else pass("verbatim: spaces in code and kbd untouched", `${vb.widened} word spaces widened elsewhere`);
+  if (vb.left.length) fail(name, "verbatim", `${vb.left.length} empty spans left after giving up, e.g. ${vb.left[0]}`);
+  else pass("verbatim: a line the fill gives up on is restored");
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

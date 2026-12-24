@@ -25,6 +25,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
           fc-cache -f
+      - name: Install React (optional peer dependency) so its tests are not skipped
+        run: npm install --no-save --no-package-lock --prefer-offline react react-dom
       - name: Run unit & invariant tests
         run: npm test
       - name: Run Python tests (PDF pipeline kinsoku mirror, grid check)
@@ -43,7 +45,7 @@ jobs:
       - name: Check TypeScript declarations (.d.ts)
         run: |
           npm install --no-save --no-package-lock --prefer-offline typescript @types/react
-          npx tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM,DOM.Iterable web/*.d.ts
+          npx tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM,DOM.Iterable web/*.d.ts tests/types/*.ts
 
   browsers:
     # Cross-browser rendering regression: kinsoku, text integrity, emphasis/ruby line pitch, measure,
