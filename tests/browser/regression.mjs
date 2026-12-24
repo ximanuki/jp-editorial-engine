@@ -26,6 +26,8 @@
  *                  置き／換えます, 30万／円 …)
  *  10. dark      — a dark background opens body text and its capitals by the same 0.018em (0.016em from the system
  *                  setting alone); a light background leaves it as it is
+ *  11. verbatim  — the line fill never widens a space inside `<code>` or `<kbd>`, and when it gives up on a line it
+ *                  leaves no element behind (10–40ic)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -111,6 +113,19 @@ PAGES["justify.html"] = page(
   JUSTIFY_PROSE.map((t, i) => `<section><p class="ed-prose" data-j="${i}" style="font-size:17px">${formatEditorialHtml(esc("　" + t), { protect: ["Quote Simulator", "Google Sheets"] })}</p></section>`).join("\n") +
     `<section style="height:24em"><p class="ed-prose ed-vertical" data-jv style="font-size:17px;height:20em">${formatEditorialHtml(esc("　" + JUSTIFY_PROSE[3]), { direction: "vertical" })}</p></section>` +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`
+);
+
+const VERBATIM_PROSE = [
+  '手順は<code>git commit -m "fix"</code>です。次に<code>npm run build -- --watch</code>を実行し、<kbd>Ctrl C</kbd>で止めます。',
+  "Visual Studio Code Insidersで<code>const a = 1;</code>と書き、Claude Code for Visual Studioを開きます。",
+  "Next.js App Router、React Server Components、Tailwind CSS v4、Visual Studio Code Insidersなどを使います。",
+];
+PAGES["verbatim.html"] = page(
+  "verbatim",
+  VERBATIM_PROSE.map((t) => `<section><p class="ed-prose" style="font-size:17px">${formatEditorialHtml(t)}</p></section>`).join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`,
+  // `give-up`: every widened space grows so much that its line must rewrap, so the fill has to take it back
+  `<style>.give-up span[data-ed-line-fill][style*="word-spacing"]{padding-inline:3em}</style>`
 );
 
 const server = http.createServer((req, res) => {
@@ -354,6 +369,32 @@ for (const name of BROWSERS) {
     else pass(`dark: body and capitals open together (${scheme} system setting)`);
   }
   await tab.emulateMedia({ colorScheme: "light" });
+
+  // 11. verbatim
+  await tab.goto(`${BASE}/verbatim.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  const vb = await tab.evaluate(() => {
+    const out = { inside: [], left: [], widened: 0 };
+    for (const giveUp of [false, true]) {
+      document.body.classList.toggle("give-up", giveUp);
+      for (let ic = 10; ic <= 40; ic += 0.5) {
+        document.querySelectorAll("p").forEach((p) => (p.style.width = ic + "em"));
+        window.__fit();
+        for (const host of document.querySelectorAll("code, kbd")) {
+          if (host.querySelector("[data-ed-line-fill]")) out.inside.push(`${ic}ic ${host.outerHTML}`);
+        }
+        for (const sp of document.querySelectorAll("span[data-ed-line-fill]")) {
+          if (sp.style.wordSpacing) out.widened++;
+          else if (!sp.style.letterSpacing) out.left.push(`${ic}ic ${sp.outerHTML}`);
+        }
+      }
+    }
+    return out;
+  });
+  if (vb.inside.length) fail(name, "verbatim", `${vb.inside.length} fills inside code, e.g. ${vb.inside[0]}`);
+  else pass("verbatim: spaces in code and kbd untouched", `${vb.widened} word spaces widened elsewhere`);
+  if (vb.left.length) fail(name, "verbatim", `${vb.left.length} empty spans left after giving up, e.g. ${vb.left[0]}`);
+  else pass("verbatim: a line the fill gives up on is restored");
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

@@ -1837,6 +1837,8 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
 const _FILL_UNIT_RE = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff01-\uff60々〆]/;
 const _FILL_SKIP_SEL =
   "code, pre, svg, rt, rp, ruby, .ed-sr-only, .sr-only, .ed-latin, .ed-latin-pure, .ed-latin-ch, .ed-caps, .ed-caps-phrase, .ed-caps-optical, .ed-tcy, [data-ed-last-line]";
+/** Spaces in here are part of the content (a command, a key name), not word spaces the fill may widen. */
+const _FILL_VERBATIM_SEL = "code, pre, kbd, samp, svg, math";
 /** Smallest shortfall (px) worth filling, and the margin kept from the edge so a line never overflows. */
 const _FILL_MIN_PX = 0.75;
 const _FILL_SAFETY_PX = 0.3;
@@ -1906,6 +1908,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     const parent = node.parentElement;
     if (!parent || parent.closest(".ed-sr-only, .sr-only, rt, rp")) continue;
     const skip = Boolean(parent.closest(_FILL_SKIP_SEL));
+    const verbatim = Boolean(parent.closest(_FILL_VERBATIM_SEL));
     let off = 0;
     const graphemes = gSeg ? Array.from(gSeg.segment(text), (g) => g.segment) : Array.from(text);
     for (const g of graphemes) {
@@ -1914,7 +1917,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
       if (/^[\u2060\u200b\u00ad\ufeff]+$/.test(g)) continue;
       if (/^[ \u00a0]+$/.test(g)) {
         // A word space: no box of its own for line grouping; remembered for the line it sits in
-        items.push({ node, start, end: off, space: true });
+        if (!verbatim) items.push({ node, start, end: off, space: true });
         continue;
       }
       if (/^\s+$/.test(g)) continue;
@@ -1999,6 +2002,17 @@ function _wrapFillRuns(items) {
   return spans;
 }
 
+/** Take fill spans out again and give their parents back the text nodes they had. */
+function _dropFillSpans(spans) {
+  for (const sp of spans) {
+    const parent = sp.parentNode;
+    if (!parent) continue;
+    while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
+    parent.removeChild(sp);
+    parent.normalize();
+  }
+}
+
 function _fillSpaces(el, gSeg, range, isVertical, i, L, restPx, text) {
   const spans = [];
   for (const sp of [...L.spaces].reverse()) {
@@ -2020,7 +2034,7 @@ function _fillSpaces(el, gSeg, range, isVertical, i, L, restPx, text) {
     if (g.lines[i] && _lineText(g.lines[i]) === text && g.lines[i].endPx <= g.edge + 0.5) return true;
     add *= 0.8;
   }
-  for (const span of spans) span.style.wordSpacing = "";
+  _dropFillSpans(spans);
   return false;
 }
 
@@ -2103,12 +2117,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
       }
       filled++;
     } else {
-      for (const sp of spans) {
-        const parent = sp.parentNode;
-        while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
-        parent.removeChild(sp);
-        parent.normalize();
-      }
+      _dropFillSpans(spans);
       geo = _lineFillGeometry(el, gSeg, range, isVertical);
     }
   }
