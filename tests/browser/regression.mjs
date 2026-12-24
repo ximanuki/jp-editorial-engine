@@ -961,6 +961,11 @@ for (const name of BROWSERS) {
         if (lines.join("").length !== was.join("").length) out.issues.push(`${tag} lost text`);
         if (stub && doubled(p)) out.issues.push(`${tag} draws ${doubled(p)} twice`);
         window.__unwrap(p);
+        // Figures stay on the centre line of the column (check 16): that is no part of the line glue taken out here
+        for (const f of p.querySelectorAll(".ed-tcy[style], .ed-latin[style], .ed-caps[style]")) {
+          for (const v of ["--ed-vfig-shift", "--ed-vside-shift"]) f.style.removeProperty(v);
+          if (!f.getAttribute("style")) f.removeAttribute("style");
+        }
         if (p.innerHTML !== html[i]) out.issues.push(`${tag} does not go back to the markup it was served with`);
       });
     }
