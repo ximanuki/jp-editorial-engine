@@ -3392,6 +3392,20 @@ const NO_FIGURE_SHIFT = { up: 0, side: 0 };
 const _SIDEWAYS_SEL = [".ed-latin", ".ed-caps", ".ed-caps-phrase", ".ed-caps-optical"].map((c) => `.ed-vertical ${c}`).join(", ");
 
 /**
+ * How far right of its own box a 縦中横 is drawn, in px (0: in the middle; `null`: not laid out, ask again later).
+ * Chromium squeezes figures wider than 1.1em (`25` in Noto Sans JP or a bold Shippori Mincho, which have no half-width
+ * forms) and then starts them where the unsqueezed text would have started, up to 0.18em to the right. The box of
+ * the text itself, unlike the element's, tells where they are; in the other browsers the two agree.
+ */
+function _combinedTextOffsetPx(el, range) {
+  const r = el.getBoundingClientRect();
+  if (!(r.width > 0)) return null;
+  range.selectNodeContents(el);
+  const t = range.getBoundingClientRect();
+  return t.width > 0 ? (t.left + t.right - r.left - r.right) / 2 : 0;
+}
+
+/**
  * Chromium keeps a 縦中横 box laid out with the fallback font's metrics when a web font arrives after the first layout
  * (the figures stay up to a quarter em off the column until something lays them out again). Lay them out once more.
  */
@@ -3479,10 +3493,13 @@ export function alignVerticalFigures(root = typeof document !== "undefined" ? do
     }
     return true;
   };
-  for (const { el, key } of todo) {
+  const range = document.createRange();
+  for (const job of todo) job.off = job.key && job.el.matches(".ed-tcy") ? _combinedTextOffsetPx(job.el, range) : 0;
+  for (const { el, key, px, off } of todo) {
     const { up, side } = shifts.get(key);
-    el._edVfigKey = key;
-    const upright = el.matches(".ed-tcy, .ed-vnum") && put(el, "--ed-vfig-shift", up);
+    if (off !== null) el._edVfigKey = key;
+    const own = off ? up - off / px : up;
+    const upright = el.matches(".ed-tcy, .ed-vnum") && put(el, "--ed-vfig-shift", Math.abs(own) >= 0.01 ? own : 0);
     const sideways = !el.matches(".ed-tcy") && put(el, "--ed-vside-shift", side);
     if (upright || sideways) changed++;
   }

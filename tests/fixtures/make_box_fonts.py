@@ -2,8 +2,7 @@
 
 They stand for a Japanese web font served in slices, as Google Fonts serves them: the Latin letters and figures in one
 file, the ideographs in another that has no `x`. Every glyph is a plain box, so the middle of its ink is known. The
-figures are 0.6em wide, so two of them do not fit in one em, and the font has half-width forms (`hwid`) like most
-Japanese fonts.
+figures are 0.6em wide, so two of them do not fit in one em, and like the slices the fonts have no half-width forms.
 """
 from pathlib import Path
 
@@ -54,13 +53,12 @@ def build(name, glyphs, cmap, features=""):
 
 latin = {"space": (300, None), "colon": (300, (100, 100, 200, 630)), "x": (500, (40, 0, 460, 480)), "m": (800, (60, 0, 740, 480)), "i": (260, (60, 0, 200, 700)), "W": (980, (20, 0, 960, 730))}
 latin |= {d: (600, (60, 0, 540, 730)) for d in DIGITS}
-latin |= {f"{d}.hwid": (500, (40, 0, 460, 730)) for d in DIGITS}
 latin |= {f"{d}.fwid": (1000, (260, 0, 740, 730)) for d in DIGITS}
-classes = {k: " ".join(f"{d}{k}" for d in DIGITS) for k in ("", ".hwid", ".fwid")}
+classes = {k: " ".join(f"{d}{k}" for d in DIGITS) for k in ("", ".fwid")}
 build(
     "box-latin",
     latin,
     {0x20: "space", 0x3A: "colon", 0x78: "x", 0x6D: "m", 0x69: "i", 0x57: "W", **{0x30 + i: d for i, d in enumerate(DIGITS)}},
-    f"feature hwid {{ sub [{classes['']}] by [{classes['.hwid']}]; }} hwid;\nfeature fwid {{ sub [{classes['']}] by [{classes['.fwid']}]; }} fwid;",
+    f"feature fwid {{ sub [{classes['']}] by [{classes['.fwid']}]; }} fwid;",
 )
 build("box-han", {"uni56FD": (1000, (60, -60, 940, 820))}, {0x56FD: "uni56FD"})
