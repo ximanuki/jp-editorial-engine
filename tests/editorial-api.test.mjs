@@ -249,6 +249,27 @@ test("unified vertical 2D solver API is re-exported cleanly", () => {
   assert.ok(editorial.VERTICAL_OPTICAL_MODEL.verticalStrengthScale > 0);
 });
 
+test("calibrate_fonts loads the reference weight too, so it measures what autoCalibrateWao() measures", async () => {
+  const { parseCalibrateArgs, calibrationWeights, googleFontsLinks, probeExpression } = await import("../scripts/calibrate_fonts.mjs");
+  const parse = (...a) => parseCalibrateArgs(["node", "calibrate_fonts.mjs", "--jp", "Shippori Mincho", "--en", "Newsreader", "--google-fonts", ...a]);
+  const bold = parse("--weight", "700");
+  assert.equal(bold.weightMode, "family");
+  assert.equal(bold.scaleWeight, 400);
+  assert.deepEqual(calibrationWeights(bold), [400, 700]);
+  const expr = probeExpression(bold, "file:///wao-calibrate.mjs");
+  for (const family of ["Shippori Mincho", "Newsreader"]) {
+    assert.ok(googleFontsLinks(bold).includes(`href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@400;700&`), family);
+    for (const w of [400, 700]) {
+      assert.ok(expr.includes(JSON.stringify(`${w} 16px "${family}"`)), `${family} ${w} awaited`);
+    }
+  }
+  assert.ok(expr.includes('"weightMode":"family","scaleWeight":400'));
+  assert.deepEqual(calibrationWeights(parse("--weight", "400")), [400]);
+  assert.deepEqual(calibrationWeights(parse("--weight", "700", "--weight-mode", "per-weight")), [700]);
+  assert.deepEqual(calibrationWeights(parse("--weight", "700", "--scale-weight", "500")), [500, 700]);
+  assert.throws(() => parse("--weight-mode", "bold"), /Invalid --weight-mode/);
+});
+
 test("CLI arg parsers handle batch prekern inputs, reject multi-file -o, and accept calibrate --size", async () => {
   const { parsePrekernArgs } = await import("../scripts/prekern_html.mjs");
   const { parseCalibrateArgs } = await import("../scripts/calibrate_fonts.mjs");
