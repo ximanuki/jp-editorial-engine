@@ -103,12 +103,18 @@ def apply_heading_budoux(html_str: str, parser=None) -> str:
 
 
 def apply_optical_headings_html(
-    html_str: str, extra_protected: Iterable[str] = (), a11y_layer: str = "single", engine: str = "auto"
+    html_str: str,
+    extra_protected: Iterable[str] = (),
+    a11y_layer: str = "single",
+    engine: str = "auto",
+    direction: str = "horizontal",
 ) -> str:
     """
     Prepare `<h1>`–`<h3>` headings with WAI-ARIA 1.2 `.ed-sr-only` + unbroken `.ed-latin` / `.ed-caps`
     Metrics spans + `[data-ed-u]` unit markers so `prekern_html.mjs` solves exact HT Letterspacer 2D
     polygon kerning on Headless Chrome before PDF rendering (zero character-name tables!).
+    `direction="vertical"` sets one- and two-digit numbers, two-letter acronyms and `!?` as 縦中横 (`.ed-tcy`),
+    as in body text.
     """
     import shutil as _shutil
     import subprocess as _sp
@@ -123,6 +129,8 @@ def apply_optical_headings_html(
             cmd += ["--protect", *protect]
         if a11y_layer == "sr-only":
             cmd.append("--sr-only")
+        if direction == "vertical":
+            cmd.append("--vertical")
         return _sp.run(cmd, input=html_str, text=True, capture_output=True, check=True).stdout
     if engine == "js":
         raise RuntimeError("engine='js' needs Node.js (node) on PATH")
@@ -131,6 +139,10 @@ def apply_optical_headings_html(
     from scripts.word_segmenter import segment_japanese_words
 
     token_re = re.compile(r"([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\u00a0[0-9]+(?:\.[0-9]+)*)?|[0-9]+(?:\.[0-9]+)*%?)")
+    tcy_re = None
+    if direction == "vertical":  # the same units formatOpticalHeadingHtml sets as 縦中横
+        token_re = re.compile(token_re.pattern[:-1] + r"|[!?！？]{2})")
+        tcy_re = re.compile(r"^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2})$")
 
     def _transform_heading(m):
         tag, attrs, inner = m.group(1), m.group(2) or "", m.group(3)
@@ -152,7 +164,7 @@ def apply_optical_headings_html(
         for part in token_re.split(text):
             if not part:
                 continue
-            if re.match(r"^[A-Za-z0-9]", part):
+            if re.match(r"^[A-Za-z0-9]", part) or (tcy_re and tcy_re.match(part)):
                 units.append(part)
             else:
                 units.extend(list(part))
@@ -164,7 +176,9 @@ def apply_optical_headings_html(
                 pieces.append("<wbr>")
             u_acc += len(u)
             clean = u.replace("\u2060", "").replace("\u00a0", "")
-            if re.match(r"^[A-Za-z0-9]", clean):
+            if tcy_re and tcy_re.match(clean):
+                pieces.append(f'<span class="ed-tcy" data-ed-u>{_esc(u)}</span>')
+            elif re.match(r"^[A-Za-z0-9]", clean):
                 if re.search(r"[a-z]", clean) or re.match(r"^[0-9]", clean):
                     pieces.append(f'<span class="ed-latin" data-ed-u>{_esc(u)}</span>')
                 elif len(re.findall(r"[A-Z]", clean)) >= 2:
