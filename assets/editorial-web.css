@@ -212,10 +212,10 @@
   font-optical-sizing: auto;
   text-spacing-trim: trim-start;
   text-autospace: normal;
-  /* Body text keeps one glyph texture at every width and in both colour schemes: no viewport-dependent `palt`,
-     and the dark-mode irradiation offset is opt-in (`--ed-prose-irradiation-offset`), because changing tracking
-     when the theme or the viewport changes reflows every line of every paragraph. */
-  letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-prose-irradiation-offset, 0em) + var(--ed-fit-offset, 0em));
+  /* Body text keeps one glyph texture at every width: no viewport-dependent `palt`. On a dark background it opens by
+     `--ed-irradiation-offset` like leads, headings and `.ed-caps`, so switching the theme can move line ends. To keep
+     the lines, set `--ed-irradiation-offset: 0em` on the text itself: body and capitals then stay in step. */
+  letter-spacing: calc(var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em));
   text-align: left;
 }
 

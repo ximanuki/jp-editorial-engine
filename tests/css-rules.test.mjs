@@ -32,11 +32,11 @@ test("ruby: half-size, untracked, kept inside the leading", () => {
   assert.match(ruleBody(WEB, ".ed-prose ruby,"), /ruby-position:\s*over/);
 });
 
-test("body text keeps one texture: no viewport-dependent palt, no dark-mode tracking change by default", () => {
+test("body text: no viewport-dependent palt; dark backgrounds open it like leads, headings and .ed-caps", () => {
   assert.doesNotMatch(WEB, /max-width:\s*639px/, "no mobile-only palt switch");
   const prose = ruleBody(WEB, ".ed-prose,\n.ed-container p,");
-  assert.doesNotMatch(prose, /var\(--ed-irradiation-offset\)/);
-  assert.match(prose, /--ed-prose-irradiation-offset, 0em/);
+  assert.match(prose, /letter-spacing:[^;]*\+ var\(--ed-irradiation-offset\)/, "same variable as .ed-caps, .ed-lead, .ed-heading");
+  assert.doesNotMatch(WEB, /--ed-prose-irradiation-offset/, "no second switch that .ed-caps would not follow");
   assert.ok(WEB.includes(":where([data-ed-palt], .ed-palt)"), "palt body text is still available as an opt-in");
 });
 
