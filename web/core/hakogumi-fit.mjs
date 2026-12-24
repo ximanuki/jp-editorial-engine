@@ -2016,7 +2016,7 @@ function _closeWidestLine(el, gSeg, range, isVertical, contentDimPx, deltas, opt
 /**
  * Keep the text from `first` to `last` (geometry items) on one line with reversible `[data-ed-kp-join]` spans, the
  * glue Stage 2 uses. Whole groups (Latin, 縦中横, ruby, inseparable figures) are taken in, never cut. Where the run
- * starts or ends in the middle of an inline tag, the rest of that tag gets its breaks back inside the glue, and a
+ * starts or ends in the middle of an inline tag, the rest of that tag keeps its breaks, and a
  * `<wbr data-ed-kp-addwbr>` reopens the one right before the run (browsers disagree on a break between two boxes).
  * `closed`: the run may cut a glue box at its live folds, and closes the boxes inside it.
  * @returns {() => void} takes the join back
@@ -2060,32 +2060,63 @@ function _joinRun(el, first, last, { closed = false } = {}) {
   }
   let host = a.parentNode;
   while (host !== el && !host.contains(b)) host = host.parentNode;
-  // Up to the child of the common parent; what a tag holds outside the run is set as before
-  let reopen = null;
-  const climb = (n, side) => {
-    for (let depth = 0; n.parentNode !== host; depth++) {
-      const parent = n.parentNode;
-      let rest = false;
-      for (let q = n[side]; q; q = q[side]) rest ||= !empty(q);
-      if (rest && side === "previousSibling") {
-        const free = wrap(parent.firstChild, n.previousSibling, "normal");
-        if (depth === 0) {
-          reopen = document.createElement("wbr");
-          reopen.setAttribute("data-ed-kp-addwbr", "1");
-          free.appendChild(reopen);
-        }
-      } else if (rest) wrap(n.nextSibling, parent.lastChild, "normal");
-      n = parent;
-    }
-    return n;
+  const outside = (n, side) => {
+    for (let q = n[side]; q; q = q[side]) if (!empty(q)) return true;
+    return false;
   };
-  a = climb(a, "previousSibling");
-  b = climb(b, "nextSibling");
-  const join = wrap(a, b, "nowrap");
-  if (closed) join.style.setProperty("--ed-split-ws", "nowrap");
-  const folds = Array.from(join.querySelectorAll("wbr:not([data-ed-kp-wbr]):not([data-ed-inner]):not([data-ed-kp-addwbr])")).filter(
-    (w) => w.closest('[data-ed-kp-join="1"]').style.whiteSpace === "nowrap"
-  );
+  let reopen = null;
+  const reopenBefore = (parent, node) => {
+    reopen = document.createElement("wbr");
+    reopen.setAttribute("data-ed-kp-addwbr", "1");
+    parent.insertBefore(reopen, node);
+  };
+  const glue = [];
+  if (_nowrapNeighboursHold()) {
+    // The run in pieces side by side, one per tag it cuts. (WebKit draws text twice when a `normal` span inside a
+    // `nowrap` one wraps, so the form below must never reach it.)
+    const climb = (n, side) => {
+      let cut = false;
+      while (n.parentNode !== host) {
+        const parent = n.parentNode;
+        if (cut ? n[side === "previousSibling" ? "nextSibling" : "previousSibling"] : outside(n, side)) {
+          const [from, to] = side === "previousSibling" ? [cut ? n.nextSibling : n, parent.lastChild] : [parent.firstChild, cut ? n.previousSibling : n];
+          glue.push(wrap(from, to, "nowrap"));
+          if (!cut && side === "previousSibling") reopenBefore(parent, glue[glue.length - 1]);
+          cut = true;
+        }
+        n = parent;
+      }
+      return { n, cut };
+    };
+    const head = climb(a, "previousSibling");
+    const tail = climb(b, "nextSibling");
+    const from = head.cut ? head.n.nextSibling : head.n;
+    const to = tail.cut ? tail.n.previousSibling : tail.n;
+    if (from && to && from !== tail.n.nextSibling && !(head.cut && tail.cut && from === tail.n)) glue.push(wrap(from, to, "nowrap"));
+  } else {
+    // One box over the whole run; what a tag holds outside the run is set as before
+    const climb = (n, side) => {
+      for (let depth = 0; n.parentNode !== host; depth++) {
+        const parent = n.parentNode;
+        if (outside(n, side)) {
+          if (side === "previousSibling") {
+            const free = wrap(parent.firstChild, n.previousSibling, "normal");
+            if (depth === 0) reopenBefore(free, null);
+          } else wrap(n.nextSibling, parent.lastChild, "normal");
+        }
+        n = parent;
+      }
+      return n;
+    };
+    a = climb(a, "previousSibling");
+    b = climb(b, "nextSibling");
+    glue.push(wrap(a, b, "nowrap"));
+  }
+  if (glue.length > 1) for (const span of glue) span.style.wordBreak = "keep-all";
+  if (closed) for (const span of glue) span.style.setProperty("--ed-split-ws", "nowrap");
+  const folds = glue
+    .flatMap((span) => Array.from(span.querySelectorAll("wbr:not([data-ed-kp-wbr]):not([data-ed-inner]):not([data-ed-kp-addwbr])")))
+    .filter((w) => w.closest('[data-ed-kp-join="1"]').style.whiteSpace === "nowrap");
   for (const w of folds) {
     w.setAttribute("data-ed-kp-wbr", "1");
     w.style.display = "none";
@@ -3214,6 +3245,24 @@ export function measureLineOpenings(el) {
   } finally {
     copy.remove();
   }
+}
+
+let _nowrapNeighboursCache = null;
+/**
+ * Does a line stay whole across two `nowrap` `keep-all` spans that stand side by side? (WebKit: yes. Chromium and Firefox break
+ * between them.) Probed once on two spans in a box too narrow for both.
+ */
+function _nowrapNeighboursHold() {
+  if (_nowrapNeighboursCache !== null) return _nowrapNeighboursCache;
+  if (typeof document === "undefined" || !document.body) return false;
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;width:3em;font-size:16px;line-height:2;white-space:normal;word-break:normal;writing-mode:horizontal-tb";
+  box.innerHTML = '<span style="white-space:nowrap;word-break:keep-all">ああ。</span><span style="white-space:nowrap;word-break:keep-all">いい</span>';
+  document.body.appendChild(box);
+  _nowrapNeighboursCache = Math.abs(box.lastChild.getBoundingClientRect().top - box.firstChild.getBoundingClientRect().top) < 4;
+  box.remove();
+  return _nowrapNeighboursCache;
 }
 
 let _ideographJustifyCache = null;

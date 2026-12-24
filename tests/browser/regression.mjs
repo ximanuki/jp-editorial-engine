@@ -885,10 +885,25 @@ for (const name of BROWSERS) {
   await tab.goto(`${BASE}/last-line.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
-  const ll = await tab.evaluate(({ bad, straddle }) => {
+  const ll = await tab.evaluate(({ bad }) => {
     const core = (t) => t.replace(/[\s、。，．！？」』）〉》]/g, "").length;
-    const out = { issues: [], total: 0, plain: 0, kept: 0 };
+    const out = { issues: [], total: 0, plain: 0 };
     const all = [...document.querySelectorAll("[data-ll]")];
+    // WebKit draws text twice, on two lines, when a `normal` span inside a `nowrap` one wraps
+    const range = document.createRange();
+    const doubled = (p) => {
+      const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        for (let i = 0; i < n.nodeValue.length; i++) {
+          if (/[\s\u2060\u200b]/.test(n.nodeValue[i])) continue;
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          if ([...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1).length > 1) return n.nodeValue[i];
+        }
+      }
+      return "";
+    };
     const html = all.map((p) => p.innerHTML);
     const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize));
     for (let ic = 16; ic <= 40; ic++) {
@@ -909,23 +924,21 @@ for (const name of BROWSERS) {
         const stub = core(was[was.length - 1]) === 1;
         if (stub) out.plain++;
         if (core(lines[lines.length - 1]) === 1) {
-          // WebKit puts the reopened break of a tag that ends right before the last character elsewhere at a few
-          // widths; the engine then leaves the paragraph as it was served
-          if (straddle && /[^、。]<\/strong>を。$/.test(html[i]) && lines.join("|") === was.join("|")) out.kept++;
-          else out.issues.push(`${tag} ends in the line ${lines[lines.length - 1]}`);
+          out.issues.push(`${tag} ends in the line ${lines[lines.length - 1]}`);
         }
         if (Math.abs(size(p) - plain[i].size) > 0.5) out.issues.push(`${tag} changed its size`);
         if (stub && open.maxOpeningEm > Math.max(0.25, plain[i].open.maxOpeningEm) + 1e-3) out.issues.push(`${tag} opens ${open.maxOpeningEm.toFixed(2)}em`);
         for (const l of lines.slice(1)) if (bad.includes(l.trim()[0])) out.issues.push(`${tag} line starts with ${l.trim()[0]}`);
         if (lines.join("").length !== was.join("").length) out.issues.push(`${tag} lost text`);
+        if (stub && doubled(p)) out.issues.push(`${tag} draws ${doubled(p)} twice`);
         window.__unwrap(p);
         if (p.innerHTML !== html[i]) out.issues.push(`${tag} does not go back to the markup it was served with`);
       });
     }
     return out;
-  }, { bad: LINE_START_BAD, straddle: name === "webkit" });
+  }, { bad: LINE_START_BAD });
   if (ll.issues.length) fail(name, "last line", `${ll.issues.length} issue(s), e.g. ${ll.issues.slice(0, 6).join("; ")}`);
-  else pass("last line", `${ll.plain} of ${ll.total} settings would end in one character, ${ll.kept || "none"} still ${ll.kept > 1 ? "do" : "does"}`);
+  else pass("last line", `${ll.plain} of ${ll.total} settings would end in one character, none does`);
 
   // 16. figure centre: measured on the picture, since a glyph's box does not tell where its ink is
   await tab.goto(`${BASE}/figure-centre.html`);
