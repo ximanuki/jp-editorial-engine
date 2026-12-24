@@ -32,11 +32,11 @@ test("ruby: half-size, untracked, kept inside the leading", () => {
   assert.match(ruleBody(WEB, ".ed-prose ruby,"), /ruby-position:\s*over/);
 });
 
-test("body text keeps one texture: no viewport-dependent palt, no dark-mode tracking change by default", () => {
+test("body text: no viewport-dependent palt; dark backgrounds open it like leads, headings and .ed-caps", () => {
   assert.doesNotMatch(WEB, /max-width:\s*639px/, "no mobile-only palt switch");
   const prose = ruleBody(WEB, ".ed-prose,\n.ed-container p,");
-  assert.doesNotMatch(prose, /var\(--ed-irradiation-offset\)/);
-  assert.match(prose, /--ed-prose-irradiation-offset, 0em/);
+  assert.match(prose, /letter-spacing:[^;]*\+ var\(--ed-irradiation-offset\)/, "same variable as .ed-caps, .ed-lead, .ed-heading");
+  assert.doesNotMatch(WEB, /--ed-prose-irradiation-offset/, "no second switch that .ed-caps would not follow");
   assert.ok(WEB.includes(":where([data-ed-palt], .ed-palt)"), "palt body text is still available as an opt-in");
 });
 
@@ -46,6 +46,10 @@ test("fallbacks are gated on the missing feature, so browsers with native suppor
   // Autospace is set explicitly at the marked sides and the browser's own is turned off only where marks exist
   assert.match(ruleBody(WEB, ".ed-as-s {"), /margin-inline-start:\s*0\.125em/);
   assert.match(WEB, /:has\(\.ed-as-s, \.ed-as-e\)\s*\{\s*text-autospace:\s*no-autospace/);
+  // Headings carry the marks too (`h4`–`h6` in rehype, `optical={false}` in React): without this the space doubles
+  const off = WEB.match(/\n:is\(([^{]*)\):has\(\.ed-as-s, \.ed-as-e\)/)[1];
+  assert.match(off, /\.ed-heading/);
+  assert.match(off, /\.ed-container :is\(h1, h2, h3, h4, h5, h6\)/);
   assert.doesNotMatch(ruleBody(WEB, ".ed-pt {"), /margin/);
 });
 

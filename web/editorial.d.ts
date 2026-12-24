@@ -141,6 +141,11 @@ export interface EditorialOptions extends OpticalKerningOptions {
   a11yLayer?: "single" | "sr-only";
   /** Punctuation-spacing fallback for browsers without `text-spacing-trim` (default: `true`). */
   punctTrim?: boolean;
+  /**
+   * 和欧間のアキ: mark the sides of Latin words and figures that touch kana or kanji, so the stylesheet sets the
+   * 1/8 em that browsers drop at the engine's own `<wbr>` (horizontal text only, default: `true`).
+   */
+  autospace?: boolean;
 }
 
 export type KinsokuRule =

@@ -105,14 +105,13 @@ def main():
     ).stdout
 
     body_html = sanitize_pandoc_tables(raw_html)
+    direction = "vertical" if args.vertical else "horizontal"
+    engine = "python" if args.py_segmenter else "auto"
     body_html = apply_optical_headings_html(
-        body_html, extra_protected=args.protect, engine="python" if args.py_segmenter else "auto"
+        body_html, extra_protected=args.protect, engine=engine, direction=direction
     )
     body_html = segment_html_for_typesetting(
-        body_html,
-        extra_protected=args.protect,
-        engine="python" if args.py_segmenter else "auto",
-        direction="vertical" if args.vertical else "horizontal",
+        body_html, extra_protected=args.protect, engine=engine, direction=direction
     )
     body_html = apply_heading_budoux(body_html)
 

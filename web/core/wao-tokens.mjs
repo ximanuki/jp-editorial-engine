@@ -117,7 +117,13 @@ export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = tr
       tokens.push({ type: "text", value: p });
     }
   }
-  return tokens;
+  // Neighbouring plain pieces (`12` `,` `800`) are one text, whichever renderer turns them into nodes.
+  return tokens.reduce((out, tok) => {
+    const prev = out[out.length - 1];
+    if (prev && prev.type === "text" && tok.type === "text") prev.value += tok.value;
+    else out.push(tok);
+    return out;
+  }, []);
 }
 
 /**

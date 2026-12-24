@@ -130,7 +130,7 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
    # 9-invariant 2D scanline optical spacing audit + 4-stage visual proofing PNG
    node scripts/audit_spacing.mjs http://localhost:3000 --proof spacing-proof.png
    ```
-   > **Dark Mode Verification Note**: Because `--ed-irradiation-offset` (`+0.016em` under `prefers-color-scheme: dark`, `+0.018em` under `.dark` / `[data-theme="dark"]`) expands lines by `~0.4–0.7em` to counter dark-background halation, always audit Dark-capable pages with `--color-scheme both` (use `--media-only` to test `@media (prefers-color-scheme: dark)` without toggling `html.dark`).
+   > **Dark Mode Verification Note**: Because `--ed-irradiation-offset` (`+0.016em` under `prefers-color-scheme: dark`, `+0.018em` under `.dark` / `[data-theme="dark"]`) expands lines by `~0.4–0.7em` to counter dark-background halation (body text, leads, headings and `.ed-caps` alike, also through `darkMode` / `.ed-on-dark`), always audit Dark-capable pages with `--color-scheme both` (use `--media-only` to test `@media (prefers-color-scheme: dark)` without toggling `html.dark`).
 
 ---
 
