@@ -24,8 +24,8 @@ function softWbrHast() {
  * keeps a token whole instead of a U+2060 joiner (`data-ed-glue`, `data-ed-split`) and the soft folds of the 語
  * level (`<wbr data-ed-soft>`) between the parts of a chunk.
  */
-function chunkToHastNodes(plainPiece, soft, renderText, protect, innerFolds = []) {
-  const plan = planChunkBoxes(plainPiece, soft, { protect, inner: innerFolds });
+function chunkToHastNodes(plainPiece, soft, renderText, { protect, direction } = {}, innerFolds = []) {
+  const plan = planChunkBoxes(plainPiece, soft, { protect, inner: innerFolds, direction });
   const out = [];
   plan.parts.forEach((part, p) => {
     if (p > 0) out.push(part.fold === "inner" ? { type: "element", tagName: "wbr", properties: { dataEdInner: "" }, children: [] } : softWbrHast());
@@ -182,7 +182,7 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
   const hasJp = /[\u3040-\u30ff\u4e00-\u9fff]/.test(trimBody);
   const chunks = trimBody
     ? hasJp
-      ? segmentJapaneseBreaks(trimBody, { protect, minTailChars })
+      ? segmentJapaneseBreaks(trimBody, { protect, minTailChars, direction })
       : [{ text: trimBody, soft: [], inner: [] }]
     : [];
   const segs = chunks.map((c) => c.text);
@@ -246,7 +246,7 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
             else if (innerBreaks.has(pieceOffset + k)) innerFolds.push(k);
           }
           const renderText = (t) => segmentToHastNodes(t, { direction, waoIsolate, tcy });
-          out.push(...chunkToHastNodes(piece, soft, renderText, protect, innerFolds));
+          out.push(...chunkToHastNodes(piece, soft, renderText, { protect, direction }, innerFolds));
         }
       }
     }
@@ -421,7 +421,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     kerningMap,
   } = options;
   const fontSizePx = OPTICAL_HEADING_SIZES[tag] || 28;
-  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
+  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars, direction });
   const kerned = solveOpticalKerning(text, {
     direction,
     fontSizePx,

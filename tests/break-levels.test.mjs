@@ -373,6 +373,8 @@ test("markup: React element mode emits the same folds and boxes, and breakLevel 
       const a = E.formatEditorialHtml(t);
       const b = toHtml(R.renderEditorialNodes(t, {}));
       if (a !== b) throw new Error("React differs from HTML:\\n" + a + "\\n" + b);
+      const v = "発行日は2026/12/23、改訂は2026-12-23付です。";
+      if (E.formatEditorialHtml(v, { direction: "vertical" }) !== toHtml(R.renderEditorialNodes(v, { direction: "vertical" }))) throw new Error("React differs from HTML in vertical text");
       if (toHtml(R.renderEditorialNodes(t, { softBreaks: false })).includes("data-ed-soft")) throw new Error("softBreaks: false still emits folds");
     }
     const el = toHtml(createElement(R.EditorialText, { preset: "book", breakLevel: "word", htmlMode: false }, "価格は", createElement("strong", null, "12,800円"), "です。"));
@@ -530,6 +532,29 @@ test("vertical figures: a figure joined by symbols is one sideways run; 1–2 di
   const horizontal = tokenizeWaoSegment("当日は10:30で¥12,800と2026年", {});
   assert.ok(horizontal.every((x) => x.type === "text" && !x.figure), JSON.stringify(horizontal));
   assert.equal(horizontal.map((x) => x.value).join(""), "当日は10:30で¥12,800と2026年");
+});
+
+test("vertical figures: a date is one group in running text, at every level; a range is two; horizontal text is unchanged", () => {
+  const v = (t) => formatEditorialHtml(t, { direction: "vertical" });
+  const group = (g) => `<span class="ed-latin">${g}</span>`;
+  assert.equal(v("発行日は2026/12/23です。"), `発行日<wbr data-ed-soft>は<wbr>${group("2026/12/23")}です。`);
+  // Hyphens and full-width symbols: a browser may break there at the character level, so the group has its own box
+  assert.ok(v("版は2026-12-23付け。").includes(`<span class="ed-nowrap" data-ed-keep>${group("2026-12-23")}付</span>`), v("版は2026-12-23付け。"));
+  assert.ok(v("電話は03-1234-5678まで。").includes(`<span class="ed-nowrap" data-ed-keep>${group("03-1234-5678")}</span>`));
+  assert.ok(v("旧版は2026／12／23の刊行").includes(`<span class="ed-nowrap" data-ed-keep>${group("2026／12／23")}</span>`));
+  // A line may still break after the dash of a range, and only there
+  assert.ok(v("会期は12/4〜12/23です。").includes(`${group("12/4")}〜<wbr data-ed-soft>${group("12/23")}`), v("会期は12/4〜12/23です。"));
+  assert.ok(v("受付は10:30〜18:00です。").includes(`${group("10:30")}〜<wbr data-ed-soft>${group("18:00")}`));
+  // Counted figures keep their own setting; the digits of a product code are not a group
+  assert.ok(v("2026年12月4日の120部").includes('<span class="ed-latin ed-vnum">2026</span>年'));
+  assert.ok(v("型番はAB-1234/56です。").includes('<span class="ed-caps">AB-1234</span>'));
+  for (const t of ["発行日は2026/12/23です。", "旧版は2026／12／23の刊行"]) assert.equal(v(v(t)), v(t), "idempotent");
+  assert.ok(formatEditorialHtml("発行日は2026/12/23です。").includes("2026<wbr>/<wbr>12<wbr>/<wbr>"), "horizontal text");
+  // rehype takes the same path
+  const tree = { type: "root", children: [{ type: "element", tagName: "p", properties: {}, children: [{ type: "text", value: "発行日は2026/12/23、改訂は2026-12-23付。" }] }] };
+  rehypeEditorial({ direction: "vertical" })(tree);
+  const json = JSON.stringify(tree);
+  assert.ok(json.includes('"value":"2026/12/23"') && json.includes('"value":"2026-12-23"') && !json.includes("ed-tcy"), json);
 });
 
 test("vertical figures: body and heading markup keep the source text; the stylesheet stands long numbers upright by preset", () => {

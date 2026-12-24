@@ -8,13 +8,27 @@ export const WAO_TOKEN_RE =
 
 export const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
+/** The symbols that join the parts of a figure; full-width ones too (`2026／12／23`). */
+const NUMBER_JOINT = "[.,:/\\-．，：／－]";
 /**
  * A figure joined by symbols: `10:30`, `12,800`, `3.5`, `2026/12/23`, `03-1234-5678`, with a currency sign in
  * front (`¥12,800`, `$9`) and a percent sign behind (`12.5%`). In vertical text the whole group lies sideways as
  * one run (横倒し); setting its parts one by one would stand `10` and `30` upright around a colon lying on its side.
+ * A wave dash makes a range of two groups, not one group.
  */
-export const NUMBER_GROUP_SOURCE = "[¥$€£][0-9]+(?:[.,:/\\-][0-9]+)*[%％]?|[0-9]+(?:[.,:/\\-][0-9]+)+[%％]?";
+export const NUMBER_GROUP_SOURCE = `[¥$€£][0-9]+(?:${NUMBER_JOINT}[0-9]+)*[%％]?|[0-9]+(?:${NUMBER_JOINT}[0-9]+)+[%％]?`;
 export const NUMBER_GROUP_RE = new RegExp(`^(?:${NUMBER_GROUP_SOURCE})$`);
+/** The same groups inside running text; the digits of a product code or a URL (`AB-1234/56`) are not a group. */
+const NUMBER_GROUP_IN_TEXT_RE = new RegExp(`(?<![A-Za-z0-9])(?<![A-Za-z0-9][.,:/\\-_])(?:${NUMBER_GROUP_SOURCE})`, "g");
+
+/**
+ * Where the symbol-joined figures of `text` are, as `[start, end)` code-unit ranges.
+ * @param {string} text
+ * @returns {Array<[number, number]>}
+ */
+export function findNumberGroups(text) {
+  return Array.from(String(text || "").matchAll(NUMBER_GROUP_IN_TEXT_RE), (m) => [m.index, m.index + m[0].length]);
+}
 /** A plain number of three or more digits (`2026`, `120`): sideways, or upright one digit per character (書籍の基準). */
 export const VERTICAL_LONG_NUMBER_RE = /^[0-9]{3,}$/;
 

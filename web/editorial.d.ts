@@ -240,7 +240,8 @@ export declare function findInnerBreakOffsets(
 export declare function planChunkBoxes(
   text: string,
   soft?: number[],
-  options?: { protect?: string[]; keep?: boolean; inner?: number[] }
+  /** `direction: "vertical"`: a figure joined by symbols (`2026-12-23`) is never cut and never spans two columns. */
+  options?: { protect?: string[]; keep?: boolean; inner?: number[]; direction?: "horizontal" | "vertical" }
 ): {
   outerGlue: boolean;
   split: boolean;

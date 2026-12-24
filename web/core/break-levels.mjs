@@ -24,6 +24,7 @@
  * Pure string logic shared by the HTML, React and rehype renderers.
  */
 import { isBreakAllowed, findNativeBreaksToSuppress, findKeepRanges } from "./kinsoku.mjs";
+import { findNumberGroups } from "./wao-tokens.mjs";
 
 export const BREAK_LEVELS = Object.freeze({
   char: Object.freeze({ id: "char", labelJa: "字単位（書籍の基準）", justify: true, maxStretchEm: 0.25, softBreaks: false, wordBreak: "normal" }),
@@ -198,11 +199,18 @@ export const GLUE_MAX_GRAPHEMES = 24;
 
 const LATIN_TOKEN_RE = /[A-Za-z][A-Za-z0-9.+#\-_']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_']*)*|[0-9]+(?:[.,:][0-9]+)*/g;
 
-/** Keep ranges of `text`, widened so they never cut through a Latin word or a figure (`iPhone15台` stays one run). */
-function keepRangesFor(text, protect) {
+/**
+ * Keep ranges of `text`, widened so they never cut through a Latin word or a figure (`iPhone15台` stays one run).
+ * In vertical text a symbol-joined figure is one sideways run, so a range never cuts through it either
+ * (`2026-12-23付`), and one with hyphens or full-width symbols, where a browser may break, is a range of its own.
+ */
+function keepRangesFor(text, protect, vertical) {
   const ranges = findKeepRanges(text, { protect });
+  const groups = vertical ? findNumberGroups(text) : [];
+  for (const [a, b] of groups) if (/[-．，：／－]/.test(text.slice(a, b))) ranges.push([a, b]);
   if (!ranges.length) return ranges;
-  const spans = [];
+  ranges.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+  const spans = [...groups];
   LATIN_TOKEN_RE.lastIndex = 0;
   let m;
   while ((m = LATIN_TOKEN_RE.exec(text))) spans.push([m.index, m.index + m[0].length]);
@@ -242,7 +250,8 @@ function countGraphemes(s) {
  *
  * @param {string} text plain text of the chunk part
  * @param {number[]} [soft] soft fold offsets inside `text`
- * @param {{ protect?: string[], keep?: boolean, inner?: number[] }} [opts] `inner`: inner fold offsets inside `text`
+ * @param {{ protect?: string[], keep?: boolean, inner?: number[], direction?: "horizontal" | "vertical" }} [opts]
+ *        `inner`: inner fold offsets inside `text`
  * @returns {{ outerGlue: boolean, split: boolean, parts: Array<{ glue: boolean, fold: "soft" | "inner" | null, runs: Array<{ text: string, keep: boolean }> }> }}
  */
 export function planChunkBoxes(text, soft = [], opts = {}) {
@@ -250,7 +259,7 @@ export function planChunkBoxes(text, soft = [], opts = {}) {
   const softOffs = Array.from(new Set(soft.filter((o) => o > 0 && o < s.length))).sort((a, b) => a - b);
   const native = findNativeBreaksToSuppress(s);
   const tooLong = countGraphemes(s) > GLUE_MAX_GRAPHEMES;
-  const keeps = opts.keep === false ? [] : keepRangesFor(s, opts.protect);
+  const keeps = opts.keep === false ? [] : keepRangesFor(s, opts.protect, opts.direction === "vertical");
   // A soft fold never falls inside an inseparable group.
   const folds = softOffs.filter((o) => !keeps.some(([a, b]) => o > a && o < b));
   // Nor does an inner fold; and it is never where a soft fold is or where the browser would break anyway.

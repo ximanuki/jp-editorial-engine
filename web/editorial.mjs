@@ -96,7 +96,7 @@ import {
   normalizeJapaneseKana,
   splitGraphemes,
 } from "./optical-kerning.mjs";
-import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
+import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices, findNumberGroups } from "./core/wao-tokens.mjs";
 import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { findSoftBreakOffsets, findInnerBreakOffsets, planChunkBoxes } from "./core/break-levels.mjs";
@@ -246,7 +246,8 @@ export function segmentJapaneseWords(rawText, options = {}) {
  * inner folds, the meaning boundaries inside a word (`問い／合わせ`) that the fitter may use as a last resort.
  *
  * @param {string} rawText
- * @param {{ protect?: string[], minTailChars?: number }} [options]
+ * @param {{ protect?: string[], minTailChars?: number, direction?: "horizontal" | "vertical" }} [options]
+ *        `direction: "vertical"` keeps a figure joined by symbols (`2026/12/23`) in one chunk
  * @returns {Array<{ text: string, soft: number[], inner: number[] }>}
  */
 export function segmentJapaneseBreaks(rawText, options = {}) {
@@ -487,6 +488,25 @@ export function segmentJapaneseBreaks(rawText, options = {}) {
   m4.length = 0;
   m4.push(...m45);
 
+  // Pass 4.55 (縦組みの数字): a figure joined by symbols (`2026/12/23`) lies sideways as one run and never spans two
+  // columns, so it is one token. In horizontal text a date may still break at its slashes.
+  if (options.direction === "vertical") {
+    const groups = findNumberGroups(m4.map((x) => x.s).join(""));
+    const kept = [];
+    let at = 0;
+    for (const cur of m4) {
+      if (kept.length && groups.some(([a, b]) => at > a && at < b)) {
+        const prev = kept[kept.length - 1];
+        appendTok(prev, cur);
+        prev.wordLike = true;
+        prev.protected = prev.protected || cur.protected;
+      } else kept.push(cur);
+      at += cur.s.length;
+    }
+    m4.length = 0;
+    m4.push(...kept);
+  }
+
   // Pass 4.6 (語中分割ゼロ): ICU's dictionary cuts inside inflected words (`くだ|さい`, `細か|く`, `置き|換えます`,
   // `確か|め|ています`), and every token boundary becomes a `<wbr>`. Close each boundary that sits inside a word.
   const m46 = [];
@@ -577,8 +597,8 @@ const INNER_WBR = "<wbr data-ed-inner>";
  * (`data-ed-keep`), the glue that holds a native break under `keep-all` (`data-ed-glue`) and the soft folds between
  * its parts. `renderText` turns plain text into HTML (escaping, Wao isolation).
  */
-function renderChunkBoxes(plainPiece, soft, renderText, protect, inner = []) {
-  const plan = planChunkBoxes(plainPiece, soft, { protect, inner });
+function renderChunkBoxes(plainPiece, soft, renderText, { protect, direction } = {}, inner = []) {
+  const plan = planChunkBoxes(plainPiece, soft, { protect, inner, direction });
   const html = plan.parts
     .map((part) => {
       const body = part.runs
@@ -772,7 +792,7 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
             else if (innerBreaks.has(pieceOffset + k)) inner.push(k);
           }
           const renderText = (t) => (useWao ? isolateWaoTokensHtml(escapeHtml(t), { direction: dir, tcy: useTcy }) : escapeHtml(t));
-          buf.push(renderChunkBoxes(piece, soft, renderText, options.protect, inner));
+          buf.push(renderChunkBoxes(piece, soft, renderText, options, inner));
         }
       }
     }
@@ -1037,7 +1057,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
   }
 
   // Segment into phrase/word groups first so `<wbr>` only lands at valid semantic boundaries!
-  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
+  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars, direction });
   const nodes = solveOpticalKerning(text, {
     direction,
     fontSizePx,
@@ -1130,7 +1150,7 @@ export function formatEditorialLeadHtml(text, options = {}) {
   if (!text) return "";
   const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
   const useWj = options.joiner === "wj";
-  const words = useWj ? toEditorialSegments(text, { protect, minTailChars }) : segmentJapaneseWords(text, { protect, minTailChars });
+  const words = useWj ? toEditorialSegments(text, { protect, minTailChars, direction }) : segmentJapaneseWords(text, { protect, minTailChars, direction });
   const renderedWords = words.map((word) => {
     if (/^\s+$/.test(word)) return word;
     const cleanWord = word.replace(/\u2060/g, "");

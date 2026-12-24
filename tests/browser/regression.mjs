@@ -27,7 +27,8 @@
  *  10. levels    — 改行の3段 at 20 characters per line: the book standard (`char`) stays within 四分 (0.25em) with
  *                  kinsoku and inseparable groups intact; web body text (`word`) keeps words and stays within about
  *                  0.3em on ordinary and number-heavy prose; UI text (`phrase`) is left-aligned with soft folds dormant
- *  11. vfigures  — vertical text: `10:30` and `¥12,800` lie sideways as one group, one- and two-digit numbers stay
+ *  11. vfigures  — vertical text: `10:30`, `¥12,800` and `2026/12/23` lie sideways as one group that never spans two
+ *                  columns, at any preset; `10:30〜18:00` is two groups; one- and two-digit numbers stay
  *                  縦中横, `2026` stands upright one digit per character in the book preset and lies sideways elsewhere
  *  12. dark      — a dark background opens body text and its capitals by the same 0.018em (0.016em from the system
  *                  setting alone); a light background leaves it as it is
@@ -164,6 +165,16 @@ PAGES["vfigures.html"] = page(
   "vfigures",
   ["book", "editorial"]
     .map((preset) => `<section data-ed-preset="${preset}" style="height:22em"><p class="ed-prose ed-vertical" data-vf="${preset}" style="height:20em">${formatEditorialHtml(esc(VFIG_TEXT), { direction: "vertical" })}</p></section>`)
+    .join("\n")
+);
+
+// Figures joined by symbols, set at every column height: each lies sideways, whole, in one column
+const VGROUP_GROUPS = ["2026/12/23", "2026-12-23", "2026／12／23", "10:30", "18:00", "12/4", "12/23", "03-1234-5678", "¥12,800", "4/3"];
+const VGROUP_TEXT = "発行は2026/12/23です。改訂は2026-12-23付、旧版は2026／12／23の刊行です。受付は10:30〜18:00、会期は12/4〜12/23です。電話は03-1234-5678、参加費は¥12,800、比率は4/3です。";
+PAGES["vgroups.html"] = page(
+  "vgroups",
+  ["book", "magazine", "docs", "editorial", "lp", "luxury", "ui", "slide", "poster", ""]
+    .map((preset) => `<section${preset ? ` data-ed-preset="${preset}"` : ""} style="height:26em"><p class="ed-prose ed-vertical" data-vg="${preset || "none"}">${formatEditorialHtml(esc(VGROUP_TEXT), { direction: "vertical" })}</p></section>`)
     .join("\n")
 );
 
@@ -609,6 +620,30 @@ for (const name of BROWSERS) {
   if (vf.length) fail(name, "vfigures", `${vf.length} issue(s), e.g. ${vf.slice(0, 4).join("; ")}`);
   else pass("vfigures", "groups sideways, 1–2 digits 縦中横, 2026 upright in book only");
   await tab.screenshot({ path: path.join(OUT, `${name}-vfigures.png`), fullPage: true });
+
+  await tab.goto(`${BASE}/vgroups.html`);
+  await tab.evaluate(() => document.fonts.ready);
+  const vg = await tab.evaluate((groups) => {
+    const issues = new Set();
+    for (const p of document.querySelectorAll("[data-vg]")) {
+      const fs = parseFloat(getComputedStyle(p).fontSize);
+      for (let ic = 10; ic <= 24; ic++) {
+        p.style.height = ic + "em";
+        for (const g of groups) {
+          const el = [...p.querySelectorAll(".ed-latin")].find((x) => x.textContent === g);
+          if (!el) { issues.add(`${p.dataset.vg}: ${g} is not one group`); continue; }
+          if (getComputedStyle(el).textOrientation === "upright") issues.add(`${p.dataset.vg}: ${g} stands upright`);
+          if (el.getClientRects().length !== 1) issues.add(`${p.dataset.vg}: ${g} spans two columns at ${ic}em`);
+          const r = el.getBoundingClientRect();
+          if (!(r.width < fs * 1.6 && r.height > r.width)) issues.add(`${p.dataset.vg}: ${g} box ${r.width.toFixed(0)}×${r.height.toFixed(0)}px is not a sideways run`);
+        }
+      }
+    }
+    return [...issues];
+  }, VGROUP_GROUPS);
+  if (vg.length) fail(name, "vfigures", `${vg.length} issue(s), e.g. ${vg.slice(0, 6).join("; ")}`);
+  else pass("vfigures: joined figures", `${VGROUP_GROUPS.length} kinds, whole and sideways at 10 presets × 15 column heights`);
+  await tab.screenshot({ path: path.join(OUT, `${name}-vgroups.png`), fullPage: true });
 
   // 12. dark backgrounds
   const opened = async (scheme) => {

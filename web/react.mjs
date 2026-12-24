@@ -187,8 +187,8 @@ function renderBodyChildren(as, children, options) {
  * (`data-ed-keep`), the glue that holds a native break (`data-ed-glue`, `data-ed-split`) and the soft folds
  * (`<wbr data-ed-soft>`) between its parts.
  */
-function renderChunkNodes(chunk, soft, keyPrefix, renderText, protect, innerFolds = []) {
-  const plan = planChunkBoxes(chunk, soft, { protect, inner: innerFolds });
+function renderChunkNodes(chunk, soft, keyPrefix, renderText, { protect, direction } = {}, innerFolds = []) {
+  const plan = planChunkBoxes(chunk, soft, { protect, inner: innerFolds, direction });
   const parts = [];
   plan.parts.forEach((part, p) => {
     if (p > 0) parts.push(createElement("wbr", { key: `${keyPrefix}-sf-${p}`, [part.fold === "inner" ? "data-ed-inner" : "data-ed-soft"]: "" }));
@@ -252,7 +252,7 @@ function renderBodyNodes(rawText, options = {}) {
     }
     const renderText = (t, key) => renderWaoTokens(t, key, direction, waoIsolate, tcy);
     const useInner = useSoft && options.innerBreaks !== false;
-    nodes.push(renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options.protect, useInner ? chunks[i].inner : []));
+    nodes.push(renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options, useInner ? chunks[i].inner : []));
   }
   return nodes;
 }
@@ -280,7 +280,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     return renderLeadNodes(text, options);
   }
 
-  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
+  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars, direction });
   const kerned = solveOpticalKerning(text, {
     direction,
     fontSizePx,
@@ -369,7 +369,7 @@ function renderLeadNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
-  const words = editorialWords(text, { protect, minTailChars, joiner: options.joiner });
+  const words = editorialWords(text, { protect, minTailChars, joiner: options.joiner, direction });
   const out = [];
   for (let wIdx = 0; wIdx < words.length; wIdx++) {
     const word = words[wIdx];
