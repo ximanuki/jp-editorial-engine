@@ -3344,8 +3344,8 @@ function _verticalGlyphModel() {
  *
  * Everything is read from boxes, with no `<canvas>` and no font names:
  *   - a listed family is available when its Latin text is as wide over a `serif` fallback as over `monospace`
- *   - the family that draws ideographs is the first one whose own x-height explains how `font-size-adjust`
- *     resizes an ideograph (a glyph from any other font is resized by that font's x-height instead)
+ *   - the family that draws ideographs is the first one whose Latin `font-size-adjust` resizes by as much as an
+ *     ideograph (a glyph from any other font is resized by that font's x-height instead)
  *   - a font's centre above the baseline comes from the box of a span and a zero-size inline-block on its baseline
  */
 function _figureShiftsEm(host, fontFamily, fontSizePx, model) {
@@ -3366,12 +3366,18 @@ function _figureShiftsEm(host, fontFamily, fontSizePx, model) {
   const available = families.filter(
     (f) => Math.abs(box(`${f}, monospace`, LATIN, 200).width - box(`${f}, serif`, LATIN, 200).width) < 0.5
   );
-  const drawsIdeographs = available.find((f) => {
-    const xHeight = box(f, '<i style="display:inline-block;width:1ex"></i>', 200).width / 200;
-    if (!(xHeight > 0)) return false;
-    const expected = (box(f, IDEOGRAPH, 200).width * 0.5) / xHeight;
-    return Math.abs(box(f, IDEOGRAPH, 200, "0.5").width - expected) < expected * 0.005;
-  });
+  const resized = (list, html) => box(list, html, 200, "0.5").width / box(list, html, 200).width;
+  const drawsIdeographs = available.find((f) =>
+    // A web font served in slices may report the x-height of its regular weight for the ideographs of a bold one
+    ["normal", '"wght" 400'].some((axis) => {
+      host.style.fontVariationSettings = axis;
+      const own = resized(f, LATIN);
+      // Two fallbacks of different x-heights: a font without ideographs may agree with one of them by chance
+      const drawn = own > 0 && [`${f}, serif`, `${f}, sans-serif`].every((list) => Math.abs(resized(list, IDEOGRAPH) - own) < own * 0.005);
+      host.style.fontVariationSettings = "normal";
+      return drawn;
+    })
+  );
   if (!available.length || (model === "baseline" && !drawsIdeographs)) return NO_FIGURE_SHIFT;
   const own = centre(available[0]);
   const ideographs = model === "column" || drawsIdeographs === available[0] ? 0 : centre(drawsIdeographs) - own;
@@ -3445,7 +3451,8 @@ export function alignVerticalFigures(root = typeof document !== "undefined" ? do
   host.setAttribute("aria-hidden", "true");
   host.style.cssText =
     "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;writing-mode:horizontal-tb;" +
-    "line-height:normal;letter-spacing:0;text-transform:none;font-feature-settings:normal;font-variant:normal";
+    // A synthetic bold raises the x-height Chromium reports, but not that of a slice of the font without an `x` in it
+    "line-height:normal;letter-spacing:0;text-transform:none;font-feature-settings:normal;font-variant:normal;font-synthesis:none";
   const shifts = new Map([["", NO_FIGURE_SHIFT]]);
   document.documentElement.appendChild(host);
   try {

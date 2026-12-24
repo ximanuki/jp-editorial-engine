@@ -184,6 +184,8 @@ const CENTRE_FONTS = {
   japanese: "'Shippori Mincho', 'Noto Sans CJK JP', 'Hiragino Mincho ProN', serif",
   // A Japanese font that arrives after the first layout, as a web font does
   late: "LateJapanese, 'Liberation Serif', 'Times New Roman', serif",
+  // A web font of one weight, served in slices: its headings are synthetic bold
+  sliced: "SlicedJapanese, serif",
 };
 const CENTRE_FIGURES = ["12", "4", "8", "25", "2026", "120", "10:30"];
 // Sideways: a long number at a preset that does not stand it up, and a group beside Latin words on its baseline
@@ -191,6 +193,8 @@ const CENTRE_SIDEWAYS = ["2026", "10:30国Web"];
 PAGES["figure-centre.html"] = page(
   "figure centre",
   `<style>
+@font-face { font-family: SlicedJapanese; font-weight: 400; src: url(/tests/fixtures/box-latin.ttf); unicode-range: U+0-7F; }
+@font-face { font-family: SlicedJapanese; font-weight: 400; src: url(/tests/fixtures/box-han.ttf); unicode-range: U+4E00-9FFF; }
 [data-fc] { position: absolute !important; top: 0; margin: 0 !important; padding: 0 !important; width: 72px; height: 400px; font-size: 36px !important; line-height: 72px !important; text-indent: 0 !important; }
 .fc-row { position: relative; height: 360px; }
 </style>
@@ -199,7 +203,7 @@ PAGES["figure-centre.html"] = page(
       .map(([k, family]) => `<div class="fc-row" data-ed-preset="book">` + CENTRE_FIGURES.map((n, i) => {
         const at = (x) => `style="left:${x * 72}px;font-family:${family} !important"`;
         return `<p class="ed-prose ed-vertical" data-fc="${k} body ${n}" ${at(i)}>${formatEditorialHtml(`国国${n}国国`, { direction: "vertical" })}</p>` +
-          (n.length < 3 ? `<h2 class="ed-heading ed-vertical" data-fc="${k} heading ${n}" ${at(i + CENTRE_FIGURES.length)}>${formatOpticalHeadingHtml(`国国${n}国国`, { direction: "vertical" })}</h2>` : "");
+          `<h2 class="ed-heading ed-vertical" data-fc="${k} heading ${n}" ${at(i + CENTRE_FIGURES.length)}>${formatOpticalHeadingHtml(`国国${n}国国`, { direction: "vertical" })}</h2>`;
       }).join("") +
         CENTRE_SIDEWAYS.map((n, i) => `<p class="ed-prose ed-vertical" data-ed-preset="editorial" data-fc="${k} sideways ${n}" style="left:${(CENTRE_FIGURES.length * 2 + i) * 72}px;font-family:${family} !important">${formatEditorialHtml(`国国${n}国国`, { direction: "vertical" })}</p>`).join("") +
         `</div>`)
@@ -966,7 +970,7 @@ for (const name of BROWSERS) {
   else pass("last line", `${ll.plain} of ${ll.total} settings would end in one character, none does`);
 
   // 16. figure centre: measured on the picture, since a glyph's box does not tell where its ink is
-  await tab.setViewportSize({ width: 1200, height: 1400 });
+  await tab.setViewportSize({ width: 1200, height: 1700 });
   await tab.goto(`${BASE}/figure-centre.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   const fcShot = (await tab.screenshot()).toString("base64");
