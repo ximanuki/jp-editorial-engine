@@ -33,6 +33,9 @@
  *                  setting alone); a light background leaves it as it is
  *  13. verbatim  — the line fill never widens a space inside `<code>` or `<kbd>`, and when it gives up on a line it
  *                  leaves no element behind (10–40ic)
+ *  14. allowance — web body text (`word`) at 18–36 characters per line: where some choice of breaks with the same
+ *                  number of lines keeps every line within 0.3em, the fitted paragraph has no line past 0.3em. The
+ *                  page works that choice out itself from the plain setting, so no list of expected breaks is kept
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -172,6 +175,31 @@ PAGES["verbatim.html"] = page(
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`,
   // `give-up`: every widened space grows so much that its line must rewrap, so the fill has to take it back
   `<style>.give-up span[data-ed-line-fill][style*="word-spacing"]{padding-inline:3em}</style>`
+);
+
+// Ordinary web copy of several kinds (procedure, product, dialogue, figures, developer text): the check asks the page
+// what each paragraph can reach, so any text will do here
+const ALLOWANCE_PROSE = [
+  "市役所の新しい窓口は、平日の朝8時半から夕方5時15分まで開いています。引っ越しの届け出と保険証の切り替えは、同じ番号札で続けて手続きできます。混み合う月末は、午前中の早い時間にお越しいただくと待ち時間が短くなります。",
+  "このアプリケーションは、スマートフォンのカメラで撮影したレシートを読み取り、カテゴリーごとに支出を自動で集計します。クラウドストレージにバックアップしておけば、機種変更のときもデータをそのまま引き継げます。",
+  "「急がなくていいですよ」と店主は言った。「豆を挽く音を聞きながら待つのも、コーヒーの楽しみのうちですから」。窓の外では雪が降り始めていて、通りを歩く人の足音がいつもより静かに聞こえた。",
+  "2025年度の売上高は前年比12.4％増の38億5,000万円、営業利益は4億2,000万円でした。海外事業の伸びが全体を押し上げ、北米向けの出荷は前の年の1.8倍になりました。来期は3つの新製品を投入し、売上高45億円を目指します。",
+  "送料は全国一律550円（税込）で、5,000円以上のお買い上げなら無料です。お届けは注文の翌日から3日以内、離島は5日ほどかかります。返品は商品の到着から14日以内に、マイページの「返品・交換」からお申し込みください。",
+  "データベースのインデックスは、検索を速くする代わりに書き込みを少し遅くします。どの列に付けるかは、実際のクエリーを計測してから決めるのが確実です。PostgreSQLならEXPLAIN ANALYZEで実行計画と所要時間を確かめられます。",
+  "睡眠の質を高めるには、起きる時刻をそろえることが何より大切だといわれています。休日に寝だめをすると体内時計がずれ、月曜の朝がつらくなります。どうしても眠いときは、昼過ぎまでに20分ほどの仮眠をとるのがおすすめです。",
+  "会議の議事録は、決まったこと、決まらなかったこと、次に誰が何をするかの三つに分けて書きます。発言をすべて書き起こす必要はありません。終わってから30分以内に共有すると、記憶が新しいうちに誤りを直せます。",
+  "不具合を見つけたときは、再現の手順、期待した動き、実際の動きを書いて報告してください。画面の写真があると原因の特定が早まります。担当者は2営業日以内に返信し、修正の見込みをお伝えします。",
+  "気温が35℃を超える日は、屋外での作業を午前10時までに終えるようにしています。水分と塩分をこまめに取り、30分ごとに日陰で休憩します。体調がすぐれないときは無理をせず、すぐに周りの人へ声をかけてください。",
+  ...JUSTIFY_PROSE,
+  LEVEL_TEXTS.prose,
+  LEVEL_TEXTS.numbers,
+];
+PAGES["allowance.html"] = page(
+  "allowance",
+  ALLOWANCE_PROSE.map((t, i) => `<section data-ed-preset="editorial"><p class="ed-prose" data-al="${i}">${formatEditorialHtml(esc(t))}</p></section>`).join("\n") +
+    // The served markup is kept before the module script runs
+    `<script>window.__src = [...document.querySelectorAll("[data-al]")].map((p) => p.innerHTML);</script>` +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 
 const server = http.createServer((req, res) => {
@@ -609,6 +637,113 @@ for (const name of BROWSERS) {
   else pass("verbatim: spaces in code and kbd untouched", `${vb.widened} word spaces widened elsewhere`);
   if (vb.left.length) fail(name, "verbatim", `${vb.left.length} empty spans left after giving up, e.g. ${vb.left[0]}`);
   else pass("verbatim: a line the fill gives up on is restored");
+
+  // 14. allowance
+  await tab.setViewportSize({ width: 1000, height: 1400 });
+  await tab.goto(`${BASE}/allowance.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const al = await tab.evaluate(() => {
+    const JA = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60]/;
+    // The pieces between the breaks a line may use (every live fold but the ones inside a word, and word spaces),
+    // measured on the paragraph set as one long line
+    const pieces = (p) => {
+      p.style.whiteSpace = "nowrap";
+      p.style.textAlign = "start";
+      const out = [];
+      let cur = null;
+      const w = document.createTreeWalker(p, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      const r = document.createRange();
+      let n;
+      while ((n = w.nextNode())) {
+        if (n.nodeType === 1) {
+          if (n.tagName === "WBR" && !n.hasAttribute("data-ed-inner") && getComputedStyle(n).display !== "none") cur = null;
+          continue;
+        }
+        const whole = n.parentElement.closest(".ed-nowrap, code") !== null;
+        for (let i = 0; i < n.nodeValue.length; i++) {
+          const ch = n.nodeValue[i];
+          if (/[\u2060\u200b]/.test(ch)) continue;
+          if (/\s/.test(ch)) {
+            if (whole && cur) cur.gaps++;
+            else {
+              if (cur) cur.space = true;
+              cur = null;
+            }
+            continue;
+          }
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          const b = r.getBoundingClientRect();
+          if (!cur) out.push((cur = { a: b.left, z: b.right, gaps: 0, chars: 0, ja: false, space: false }));
+          cur.z = b.right;
+          cur.ja = JA.test(ch);
+          if (cur.ja) cur.gaps++;
+          cur.chars++;
+        }
+      }
+      p.style.whiteSpace = "";
+      p.style.textAlign = "";
+      return out;
+    };
+    // The least a paragraph's widest line has to open, over every choice of `lines` lines
+    const reach = (ps, width, fs, lines) => {
+      let best = new Array(ps.length + 1).fill(Infinity);
+      let chars = 0;
+      for (let i = ps.length - 1; i >= 0; i--) {
+        chars += ps[i].chars;
+        if (chars >= 6 && ps[ps.length - 1].z - ps[i].a <= width - 1) best[i] = 0;
+      }
+      for (let n = 2; n <= lines; n++) {
+        const next = new Array(ps.length + 1).fill(Infinity);
+        for (let i = 0; i < ps.length; i++) {
+          let gaps = 0;
+          for (let j = i; j < ps.length - 1; j++) {
+            gaps += ps[j].gaps + (j > i && ps[j - 1].space ? 1 : 0);
+            const slack = width - (ps[j].z - ps[i].a);
+            if (slack < 1) break;
+            next[i] = Math.min(next[i], Math.max(slack / Math.max(1, gaps - (ps[j].ja ? 1 : 0)) / fs, best[j + 1]));
+          }
+        }
+        best = next;
+      }
+      return best[0];
+    };
+    const out = { issues: [], reachable: 0, total: 0, worst: 0, moved: [] };
+    const all = [...document.querySelectorAll("[data-al]")];
+    const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize) + (parseFloat(getComputedStyle(p).letterSpacing) || 0));
+    for (const ic of [18, 20, 22, 24, 28, 32, 36]) {
+      all.forEach((p, i) => (p.style.width = (ic * cell[i] + 0.5).toFixed(2) + "px"));
+      window.__fit();
+      all.forEach((p, i) => {
+        const fs = parseFloat(getComputedStyle(p).fontSize);
+        const open = window.__open(p);
+        const height = p.getBoundingClientRect().height;
+        const got = open.maxOpeningEm + Math.max(0, parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0);
+        // The same paragraph as it was served
+        const plain = p.cloneNode(false);
+        plain.removeAttribute("data-al");
+        plain.style.removeProperty("--ed-fit-offset");
+        plain.innerHTML = window.__src[i];
+        p.after(plain);
+        const plainHeight = plain.getBoundingClientRect().height;
+        const least = reach(pieces(plain), plain.clientWidth, fs, open.lines.length);
+        plain.remove();
+        if (Math.abs(plainHeight - height) > 0.5) out.moved.push(`#${i}@${ic}ic ${plainHeight} -> ${height}px`);
+        out.total++;
+        // 0.05em of room for what the plain setting cannot tell: a pixel of rounding, punctuation at the line edges
+        if (least > 0.25) return;
+        out.reachable++;
+        out.worst = Math.max(out.worst, got);
+        if (got > 0.3 + 1e-3) out.issues.push(`#${i}@${ic}ic opens ${got.toFixed(2)}em, ${least.toFixed(2)}em is in reach`);
+      });
+    }
+    return out;
+  });
+  if (al.issues.length) fail(name, "allowance", `${al.issues.length} of ${al.reachable} paragraphs past 0.3em, e.g. ${al.issues.slice(0, 6).join("; ")}`);
+  else pass("allowance", `${al.reachable} of ${al.total} settings can stay within 0.3em, all do; widest ${al.worst.toFixed(3)}em`);
+  if (al.moved.length) fail(name, "allowance", `${al.moved.length} paragraphs changed height, e.g. ${al.moved[0]}`);
+  else pass("allowance: every paragraph keeps its height");
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

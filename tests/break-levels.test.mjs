@@ -31,6 +31,7 @@ import {
   formatPresetCss,
   formatBreakLevelCss,
 } from "../web/core/presets.mjs";
+import { lineOpening, solveBreaksWithinAllowance } from "../web/core/hakogumi-fit.mjs";
 import { tokenizeWaoSegment, waoTokenClass, NUMBER_GROUP_RE } from "../web/core/wao-tokens.mjs";
 import rehypeEditorial from "../web/rehype-editorial.mjs";
 import { evaluateBlockIssues, estimateNaturalEm } from "../scripts/audit_web.mjs";
@@ -419,6 +420,77 @@ test("fitter: line openings are slack over gaps, the last line is free; soft fol
     targetLines: 3, contentDimPx: 205, fontSizePx: 20, minLastCore: 1,
   }).breaks;
   assert.deepEqual(fine, [1, 2]);
+});
+
+test("fitter: a line's opening counts every gap the browser widens, and no space it does not", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  // 32px short at 16px (2em). 11 Japanese characters, the last one at the line end: 10 gaps
+  const line = { slackPx: 32, units: 11, endsWithUnit: true, seams: 0, spaces: 0 };
+  near(lineOpening(line, 16).openEm, 0.2);
+  near(lineOpening(line, 16).peakEm, 0.2);
+  // `は¥12,800（税込）`: the seam after the figures opens too, and the character there carries two spaces in its box
+  near(lineOpening({ ...line, units: 10, seams: 1 }, 16).openEm, 0.2);
+  near(lineOpening({ ...line, units: 10, seams: 1 }, 16).peakEm, 0.4);
+  // Where the engine fills the line itself (Stage 4), only the space after Japanese characters opens
+  near(lineOpening({ ...line, seams: 5, spaces: 3 }, 16, { afterUnitsOnly: true }).openEm, 0.2);
+  near(lineOpening({ ...line, slackPx: -3 }, 16).openEm, 0);
+});
+
+test("fitter: past the allowance, the widest line comes first and evenness second; the line count never changes", () => {
+  // Chunks of whole characters at 10px, on lines of 200px (20 characters)
+  const plan = (widths, targetLines, extra = {}) => {
+    let at = 0;
+    const segs = widths.map((w) => {
+      const seg = { startPx: at, endPx: at + w * 10, coreLen: w, units: w, seams: 0, spaces: 0, firstUnit: true, lastUnit: true };
+      at += w * 10;
+      return seg;
+    });
+    return solveBreaksWithinAllowance(segs, { targetLines, contentDimPx: 200, fontSizePx: 10, minLastCore: 1, safetyMarginPx: 0, ...extra });
+  };
+  // Every other way to set the same chunks on the same number of lines
+  const everyWay = (widths, lines) => {
+    const out = [];
+    const walk = (i, left, worst) => {
+      let n = 0;
+      for (let j = i; j < widths.length; j++) {
+        n += widths[j];
+        if (n > 20) return;
+        if (left === 1) {
+          if (j === widths.length - 1) out.push(worst);
+        } else if (j < widths.length - 1) walk(j + 1, left - 1, Math.max(worst, (20 - n) / (n - 1)));
+      }
+    };
+    walk(0, lines, 0);
+    return out;
+  };
+  let seed = 7;
+  const next = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  let solved = 0;
+  let improved = 0;
+  for (let k = 0; k < 400; k++) {
+    const widths = Array.from({ length: 8 + next(6) }, () => 3 + next(9));
+    // The browser's own lines (first fit) give the line count
+    const first = [];
+    for (const w of widths) {
+      if (first.length && first[first.length - 1] + w <= 20) first[first.length - 1] += w;
+      else first.push(w);
+    }
+    const plain = Math.max(0, ...first.slice(0, -1).map((n) => (20 - n) / (n - 1)));
+    const sol = plan(widths, first.length);
+    if (first.length < 2) continue;
+    assert.ok(sol, `${widths}: first fit is itself a way to set it`);
+    assert.equal(sol.lineRanges.length, first.length);
+    assert.deepEqual(sol.lineRanges.map(([a, b]) => b - a + 1).reduce((x, y) => x + y, 0), widths.length);
+    const least = Math.min(...everyWay(widths, first.length));
+    assert.ok(sol.maxOpenEm <= Math.max(0.3, least) + 1e-9, `${widths} on ${first.length}: ${sol.maxOpenEm}em, ${least}em is possible`);
+    solved++;
+    if (plain > 0.3 && sol.maxOpenEm < plain - 0.05) improved++;
+  }
+  assert.ok(solved > 300 && improved > 30, `${solved} solved, ${improved} closed a line`);
+  // Nothing fits in too few lines, or in more lines than there are chunks
+  assert.equal(plan([19, 19, 19], 2), null);
+  assert.equal(plan([19, 19], 3), null);
+  assert.equal(solveBreaksWithinAllowance(null, { targetLines: 2, contentDimPx: 100 }), null);
 });
 
 test("audit: character-level text is not reported as split words; soft folds are legitimate at the word level", () => {

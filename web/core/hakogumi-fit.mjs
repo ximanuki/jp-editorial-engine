@@ -435,6 +435,126 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
 }
 
 /**
+ * Pure helper: how wide a justified line opens, from its slack and what the browser can widen in it.
+ * A browser opens the space after every Japanese character and every word space, and also the seam before a Japanese
+ * character that follows Latin letters or figures (`80|名`). `peakEm` is the widest advance: a character after such a
+ * seam carries both spaces in its own box, so audits that read glyph boxes see it twice as open as the eye does.
+ *
+ * @param {{ slackPx: number, units: number, endsWithUnit: boolean, seams: number, spaces: number }} line
+ * @param {number} fontSizePx
+ * @param {{ afterUnitsOnly?: boolean }} [opts] `afterUnitsOnly`: the engine fills the line itself (Stage 4), which
+ *        opens only the space after Japanese characters
+ * @returns {{ openEm: number, peakEm: number }}
+ */
+export function lineOpening(line, fontSizePx, opts = {}) {
+  const slack = Math.max(0, line.slackPx);
+  const own = line.units - (line.endsWithUnit ? 1 : 0);
+  const gaps = opts.afterUnitsOnly ? own : own + line.seams + line.spaces;
+  const openEm = slack / Math.max(1, gaps) / (fontSizePx > 0 ? fontSizePx : 16);
+  return { openEm, peakEm: !opts.afterUnitsOnly && line.seams > 0 ? openEm * 2 : openEm };
+}
+
+/**
+ * Pure helper: the line breaks that keep the widest line of a justified paragraph as closed as they can.
+ *
+ * `solveKnuthPlassLineBreaks` trades one open line against the evenness of all the others, which is right while every
+ * line is within the allowance and wrong once one is not. Here the order is strict: (1) no line opens past
+ * `allowanceEm`, or as little past it as any plan with `targetLines` lines allows; (2) the same for the widest glyph
+ * advance (`peakEm`); (3) among those plans, the most even one.
+ *
+ * @param {Array<{ startPx: number, endPx: number, fitEndPx?: number, coreLen: number, units: number, seams: number, spaces: number, firstUnit: boolean, lastUnit: boolean, spaceAfter?: boolean, softAfter?: boolean, innerAfter?: boolean }>} segments
+ * @param {{ targetLines: number, contentDimPx: number, fontSizePx: number, textIndentPx?: number, minLastCore?: number, allowanceEm?: number, afterUnitsOnly?: boolean, safetyMarginPx?: number, softBreakCost?: number, innerBreakCost?: number }} opts
+ * @returns {{ breaks: number[], lineRanges: number[][], maxOpenEm: number, maxPeakEm: number, cost: number } | null}
+ */
+export function solveBreaksWithinAllowance(segments, opts = {}) {
+  const M = Array.isArray(segments) ? segments.length : 0;
+  const N = opts.targetLines | 0;
+  const W = Number(opts.contentDimPx) || 0;
+  const fs = Number(opts.fontSizePx) || 16;
+  if (N < 2 || M < N || W <= 0) return null;
+  const allowance = opts.allowanceEm > 0 ? opts.allowanceEm : 0.3;
+  const minLastCore = Number.isFinite(opts.minLastCore) ? opts.minLastCore : 4;
+  const maxFit = W - (Number.isFinite(opts.safetyMarginPx) ? opts.safetyMarginPx : Math.max(1, fs * 0.08));
+  const softCost = Number.isFinite(opts.softBreakCost) ? opts.softBreakCost : 0.012;
+  const innerCost = Number.isFinite(opts.innerBreakCost) ? opts.innerBreakCost : 0.4;
+
+  // Every line a plan may use: `lines[i]` = the lines that start at segment i, `tail[i]` = segments i… fit as the last one
+  const lines = [];
+  const tail = [];
+  for (let i = 0; i < M; i++) {
+    lines.push([]);
+    const indent = i === 0 ? Number(opts.textIndentPx) || 0 : 0;
+    const L = { units: 0, seams: 0, spaces: 0 };
+    let core = 0;
+    let fits = true;
+    for (let j = i; j < M; j++) {
+      const g = segments[j];
+      const prev = j > i ? segments[j - 1] : null;
+      L.units += g.units;
+      L.spaces += g.spaces + (prev && prev.spaceAfter ? 1 : 0);
+      L.seams += g.seams + (prev && !prev.spaceAfter && !prev.lastUnit && g.firstUnit ? 1 : 0);
+      core += g.coreLen;
+      const end = j === M - 1 ? g.endPx : Number.isFinite(g.fitEndPx) ? g.fitEndPx : g.endPx;
+      if (end - segments[i].startPx + indent > maxFit) {
+        fits = false;
+        break;
+      }
+      if (j === M - 1) break;
+      const slackPx = W - (g.endPx - segments[i].startPx + indent);
+      const o = lineOpening({ ...L, slackPx, endsWithUnit: g.lastUnit }, fs, opts);
+      const fold = g.softAfter ? softCost : g.innerAfter ? innerCost : 0;
+      lines[i].push({ j, open: o.openEm, peak: o.peakEm, cost: o.openEm * o.openEm + fold });
+    }
+    tail.push(fits && core >= minLastCore);
+  }
+
+  // Backwards over the segments: `value(line, rest)` combines a line with the best of what follows it
+  const run = (value, start) => {
+    const best = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(Infinity));
+    const next = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(-1));
+    for (let i = 0; i < M; i++) if (tail[i]) best[1][i] = start;
+    for (let n = 2; n <= N; n++) {
+      for (let i = 0; i < M; i++) {
+        for (const ln of lines[i]) {
+          const rest = best[n - 1][ln.j + 1];
+          if (rest === Infinity) continue;
+          const v = value(ln, rest);
+          if (v < best[n][i]) {
+            best[n][i] = v;
+            next[n][i] = ln.j;
+          }
+        }
+      }
+    }
+    return { v: best[N][0], next };
+  };
+  const eps = 1e-9;
+  const minOpen = run((ln, rest) => Math.max(ln.open, rest), 0).v;
+  if (minOpen === Infinity) return null;
+  const openCap = Math.max(allowance, minOpen) + eps;
+  const minPeak = run((ln, rest) => (ln.open > openCap ? Infinity : Math.max(ln.peak, rest)), 0).v;
+  const peakCap = Math.max(allowance, minPeak) + eps;
+  const plan = run((ln, rest) => (ln.open > openCap || ln.peak > peakCap ? Infinity : ln.cost + rest), 0);
+
+  const breaks = [];
+  const lineRanges = [];
+  let maxOpenEm = 0;
+  let maxPeakEm = 0;
+  let i = 0;
+  for (let n = N; n >= 2; n--) {
+    const j = plan.next[n][i];
+    const ln = lines[i].find((x) => x.j === j);
+    maxOpenEm = Math.max(maxOpenEm, ln.open);
+    maxPeakEm = Math.max(maxPeakEm, ln.peak);
+    breaks.push(j);
+    lineRanges.push([i, j]);
+    i = j + 1;
+  }
+  lineRanges.push([i, M - 1]);
+  return { breaks, lineRanges, maxOpenEm, maxPeakEm, cost: plan.v };
+}
+
+/**
  * Pure helper: compute robust representative extra inter-character expansion (`em`)
  * across preceding justified lines `0..N-2` while shielding against single-line river outliers.
  *
@@ -1533,6 +1653,181 @@ function _applyKnuthPlassBalance(el, gSeg, range, isVertical, baseMetrics, opts 
 
   if (innerPass) return baseMetrics.lineCount >= 2 ? pass(true, innerPass.mustBeat || null) : null;
   return balances ? pass(false, null) : null;
+}
+
+/** Add to each extracted segment what the browser can widen in it (see `lineOpening`). */
+function _countSegmentGaps(segs, gSeg, el, fs) {
+  for (const seg of segs) {
+    seg.units = 0;
+    seg.seams = 0;
+    seg.spaces = 0;
+    seg.firstUnit = false;
+    seg.lastUnit = false;
+    let prev = null; // "unit" | "other" | "space"
+    let lastNode = null;
+    const add = (node, from, to) => {
+      const parent = node.parentElement;
+      if (!parent || parent.closest(".ed-sr-only, .sr-only, rt, rp")) return;
+      const skip = Boolean(parent.closest(_FILL_SKIP_SEL));
+      const verbatim = Boolean(parent.closest(_FILL_VERBATIM_SEL));
+      const text = (node.nodeValue || "").slice(from, to);
+      for (const g of gSeg ? Array.from(gSeg.segment(text), (x) => x.segment) : Array.from(text)) {
+        if (/^[\u2060\u200b\u00ad\ufeff]+$/.test(g)) continue;
+        if (/^\s+$/.test(g)) {
+          if (!verbatim && prev !== null && prev !== "space") seg.spaces++;
+          if (prev !== null) prev = "space";
+          continue;
+        }
+        const unit = !skip && _FILL_UNIT_RE.test(g);
+        if (unit) seg.units++;
+        if (unit && prev === "other") seg.seams++;
+        if (prev === null) seg.firstUnit = unit;
+        prev = unit ? "unit" : "other";
+        seg.lastUnit = unit;
+        lastNode = node;
+      }
+    };
+    for (const part of seg.parts) {
+      if (part.el) {
+        const w = document.createTreeWalker(part.el, NodeFilter.SHOW_TEXT);
+        while (w.nextNode()) add(w.currentNode, 0, w.currentNode.nodeValue.length);
+      } else add(part.node, part.startU16, part.endU16);
+    }
+    // A line that ends here still holds the 1/8 em 和欧アキ of its last box while the browser breaks the line
+    const aki = lastNode && lastNode.parentElement ? lastNode.parentElement.closest(".ed-as-e") : null;
+    if (aki && el.contains(aki)) seg.fitEndPx = seg.endPx + fs * 0.125;
+  }
+}
+
+/** The openings of the lines as they are set now (`lineOpening` over the natural line geometry). */
+function _currentOpenings(el, gSeg, range, isVertical) {
+  const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+  const afterUnitsOnly = _ideographJustifyCache === false;
+  const lines = geo.lines.map((L, i) => {
+    if (i === geo.lines.length - 1) return { openEm: 0, peakEm: 0 };
+    let seams = 0;
+    for (let k = 1; k < L.items.length; k++) {
+      if (L.items[k].unit && !L.items[k - 1].unit && !L.spaces.some((sp) => sp.after === k)) seams++;
+    }
+    const line = { slackPx: geo.edge - L.endPx, units: L.units, endsWithUnit: L.endsWithUnit, seams, spaces: L.spaces.length };
+    return lineOpening(line, geo.fontSizePx, { afterUnitsOnly });
+  });
+  return {
+    lines,
+    maxOpenEm: Math.max(0, ...lines.map((l) => l.openEm)),
+    maxPeakEm: Math.max(0, ...lines.map((l) => l.peakEm)),
+    fits: geo.lines.every((L) => L.endPx <= geo.edge + 0.5),
+    lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
+  };
+}
+
+/**
+ * Stage 2b (語の段, justified text). When a line of the setting chosen so far opens past the level's allowance
+ * (`--ed-stretch-max`, 0.3em), choose the breaks again with that line as the first concern
+ * (`solveBreaksWithinAllowance`), over the same break opportunities and with the same number of lines. The new breaks
+ * stay only if the lines, measured again, are really better: the widest one closes and no more lines open past the
+ * allowance than before. The browser's own setting is weighed too: an offset or a plan that opened a line wider than it
+ * is dropped. Otherwise the DOM is left without a plan and the caller restores the earlier setting.
+ *
+ * @returns {{ delta: number, wide: boolean, apply: () => void } | null} `wide`: a line still opens to within a pixel of
+ *          the allowance; `apply` sets the same plan again after an unwrap
+ */
+function _applyBreaksWithinAllowance(el, gSeg, range, isVertical, contentDimPx, deltas, opts) {
+  const allowance = _stretchAllowanceEm(el, opts);
+  const cs = getComputedStyle(el);
+  const fs = parseFloat(cs.fontSize) || 16;
+  // Safari sets justified glyphs on whole pixels, so in a line that opens by 0.28em some gaps are a pixel wider.
+  // The plan aims a pixel below the allowance, and a line within that pixel is already worth a second look.
+  const target = allowance - 1 / fs;
+  // What the reader sees is the opening the justification adds plus the offset on every character
+  const read = (d) => {
+    const r = _currentOpenings(el, gSeg, range, isVertical);
+    const add = Math.max(0, d);
+    const past = (k, limit) => r.lines.filter((l) => l[k] + add > limit + 1e-3).length;
+    return {
+      ...r,
+      open: r.maxOpenEm + add,
+      peak: r.maxPeakEm + add,
+      openPast: past("openEm", allowance),
+      peakPast: past("peakEm", allowance),
+      openNear: past("openEm", target),
+    };
+  };
+  // Closing the widest line counts first. A narrower advance after a seam alone must not be paid for with lines that
+  // open visibly wider than before
+  const better = (a, b) => a.open < b.open - 0.02 || (a.open <= Math.max(target - 1 / fs, b.open) && a.peak < b.peak - 0.02);
+
+  const nowDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
+  const now = read(nowDelta);
+  const N = now.lines.length;
+  if (N < 2 || contentDimPx < 120 || !now.fits) return null;
+  if (Math.max(now.open, now.peak) <= target + 1e-3) return null;
+
+  const setDelta = (d) => {
+    unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+    if (d === 0) el.style.removeProperty("--ed-fit-offset");
+    else el.style.setProperty("--ed-fit-offset", `${d}em`);
+  };
+  const apply = (d, solution) => {
+    setDelta(d);
+    const extracted = solution && _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx);
+    if (extracted) _applyParagraphBalance(el, extracted, solution, contentDimPx);
+  };
+  // The bar to clear is the better of the setting chosen so far and the browser's own
+  let bar = now;
+  let kept = null;
+  if (deltas.includes(0)) {
+    setDelta(0);
+    const natural = read(0);
+    if (natural.lines.length === N && natural.fits && natural.lastCore >= Math.min(4, now.lastCore) && better(natural, now)) {
+      bar = natural;
+      kept = { delta: 0, wide: natural.open > target + 1e-3, apply: () => apply(0, null) };
+    }
+  }
+  const minLastCore = Math.min(typeof opts.minLastCore === "number" ? opts.minLastCore : 4, bar.lastCore);
+
+  const plans = [];
+  for (const d of deltas) {
+    setDelta(d);
+    const extracted = _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx);
+    if (!extracted) continue;
+    _countSegmentGaps(extracted.segs, gSeg, el, fs);
+    const solution = solveBreaksWithinAllowance(extracted.segs, {
+      targetLines: N,
+      contentDimPx,
+      fontSizePx: fs,
+      textIndentPx: parseFloat(cs.textIndent) || 0,
+      minLastCore,
+      allowanceEm: target - Math.max(0, d),
+      afterUnitsOnly: _ideographJustifyCache === false,
+    });
+    if (!solution) continue;
+    const over = (v) => Math.max(0, v + Math.max(0, d) - target);
+    plans.push({ d, solution, rank: [over(solution.maxOpenEm), over(solution.maxPeakEm), solution.cost + Math.abs(d) * 0.9] });
+  }
+  plans.sort((a, b) => {
+    for (let k = 0; k < 2; k++) if (Math.abs(a.rank[k] - b.rank[k]) > 0.005) return a.rank[k] - b.rank[k];
+    return a.rank[2] - b.rank[2];
+  });
+  for (const { d, solution } of plans.slice(0, 3)) {
+    apply(d, solution);
+    const after = read(d);
+    if (
+      better(after, bar) &&
+      after.lines.length === N &&
+      after.fits &&
+      after.lastCore >= minLastCore &&
+      after.openPast <= bar.openPast &&
+      after.peakPast <= bar.peakPast &&
+      // Closing the widest line by less than a pixel is no reason to open others
+      (after.openNear <= bar.openNear || after.open < bar.open - 1 / fs)
+    ) {
+      return { delta: d, wide: after.open > target + 1e-3, apply: () => apply(d, solution) };
+    }
+  }
+  if (kept) kept.apply();
+  else setDelta(nowDelta);
+  return kept;
 }
 
 /**
@@ -2820,12 +3115,31 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         bestDelta = bestComboDelta;
       }
 
+      // Stage 2b: a line still opens past the level's allowance → choose the breaks with that line first
+      let applyWithin = null;
+      let innerWanted = false;
+      if (_softFoldsLive(el) && !_breaksAtCharLevel(el)) {
+        const soFar = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+        innerWanted = _wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, soFar, opts);
+        const wasBalanced = el.querySelector('span[data-ed-kp-join="1"], wbr[data-ed-kp-wbr="1"]') !== null;
+        const deltas = allowFitOffset ? [bestDelta, 0, -0.008, -0.016, 0.008].filter((d, i, a) => a.indexOf(d) === i && Math.abs(d) <= Math.max(fitCap, Math.abs(bestDelta)) + 1e-9) : [bestDelta];
+        const within = _applyBreaksWithinAllowance(el, _GRAPHEME_SEG, range, isVertical, stage2Base.contentDimPx, deltas, opts);
+        if (within) {
+          applyWithin = within.apply;
+          bestDelta = within.delta;
+          innerWanted = innerWanted && within.wide;
+          changed = true;
+        } else if (wasBalanced && !el.querySelector('span[data-ed-kp-join="1"], wbr[data-ed-kp-wbr="1"]')) {
+          _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical), opts);
+        }
+      }
+
       // Inner folds (`問い／合わせ`): a word is split only where the best setting that keeps every word whole, the one
       // just chosen, still opens a line past the level's allowance. The composer then plans the whole paragraph
       // again with those folds on offer, at the chosen offset and at none; line count and block size stay.
       if (opts.innerFolds !== false && el.querySelector("wbr[data-ed-inner]")) {
         const whole = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-        if (_wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, whole, opts)) {
+        if (innerWanted || _wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, whole, opts)) {
           const wasBalanced = el.querySelector('span[data-ed-kp-join="1"], wbr[data-ed-kp-wbr="1"]') !== null;
           const setDelta = (d) => {
             unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
@@ -2847,6 +3161,8 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
             _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
             bestDelta = best.d;
             changed = true;
+          } else if (applyWithin) {
+            applyWithin();
           } else if (wasBalanced) {
             _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts);
           }
