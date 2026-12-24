@@ -499,10 +499,17 @@ body.ed-vertical {
     margin-inline: 0.12em;
 }
 
-/* `alignVerticalFigures`: upright figures on the centre line of the ideographs behind a Latin first font */
+/* `alignVerticalFigures`: figures, upright or sideways, on the centre line of the ideographs */
 .ed-vertical .ed-tcy {
     position: relative;
     left: var(--ed-vfig-shift, 0em);
+}
+.ed-vertical .ed-latin,
+.ed-vertical .ed-caps,
+.ed-vertical .ed-caps-phrase,
+.ed-vertical .ed-caps-optical {
+    position: relative;
+    left: var(--ed-vside-shift, 0em);
 }
 
 .ed-tcy {

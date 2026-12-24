@@ -623,8 +623,9 @@ export declare function hydrateOpticalElements(
   opts?: { allowReflow?: boolean }
 ): Promise<number>;
 /**
- * Vertical text: put upright figures (`.ed-tcy`, `.ed-vnum`) on the centre line of the ideographs around them by
- * setting `--ed-vfig-shift`; layout and line breaks do not change. `fitProseParagraphs` and `hydrateOpticalElements`
+ * Vertical text: put figures on the centre line of the ideographs around them, by setting `--ed-vfig-shift` on upright
+ * ones (`.ed-tcy`, `.ed-vnum`) and `--ed-vside-shift` on sideways runs (`10:30`, and Latin words, which keep the same
+ * baseline); layout and line breaks do not change. `fitProseParagraphs` and `hydrateOpticalElements`
  * call it. Returns the number of figures whose offset changed.
  */
 export declare function alignVerticalFigures(root?: ParentNode | null, opts?: { force?: boolean }): number;

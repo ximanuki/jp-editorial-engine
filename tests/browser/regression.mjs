@@ -185,7 +185,9 @@ const CENTRE_FONTS = {
   // A Japanese font that arrives after the first layout, as a web font does
   late: "LateJapanese, 'Liberation Serif', 'Times New Roman', serif",
 };
-const CENTRE_FIGURES = ["12", "4", "8", "25", "2026", "120"];
+const CENTRE_FIGURES = ["12", "4", "8", "25", "2026", "120", "10:30"];
+// Sideways: a long number at a preset that does not stand it up, and a group beside Latin words on its baseline
+const CENTRE_SIDEWAYS = ["2026", "10:30国Web"];
 PAGES["figure-centre.html"] = page(
   "figure centre",
   `<style>
@@ -198,7 +200,9 @@ PAGES["figure-centre.html"] = page(
         const at = (x) => `style="left:${x * 72}px;font-family:${family} !important"`;
         return `<p class="ed-prose ed-vertical" data-fc="${k} body ${n}" ${at(i)}>${formatEditorialHtml(`国国${n}国国`, { direction: "vertical" })}</p>` +
           (n.length < 3 ? `<h2 class="ed-heading ed-vertical" data-fc="${k} heading ${n}" ${at(i + CENTRE_FIGURES.length)}>${formatOpticalHeadingHtml(`国国${n}国国`, { direction: "vertical" })}</h2>` : "");
-      }).join("") + `</div>`)
+      }).join("") +
+        CENTRE_SIDEWAYS.map((n, i) => `<p class="ed-prose ed-vertical" data-ed-preset="editorial" data-fc="${k} sideways ${n}" style="left:${(CENTRE_FIGURES.length * 2 + i) * 72}px;font-family:${family} !important">${formatEditorialHtml(`国国${n}国国`, { direction: "vertical" })}</p>`).join("") +
+        `</div>`)
       .join("\n") +
     `<script type="module">
 import { hydrateOpticalElements, fitProseParagraphs } from "/web/optical-kerning.mjs";
@@ -210,7 +214,7 @@ window.__late = await late.load().then((f) => (document.fonts.add(f), true), () 
 await document.fonts.ready;
 window.__boxes = (el) => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return [el.getBoundingClientRect(), b].map((q) => [q.top, q.height].map((v) => v.toFixed(1)).join()).join("|"); };
 await hydrateOpticalElements(document);
-for (const el of document.querySelectorAll("[data-fc]")) el.querySelectorAll(".ed-tcy, .ed-vnum").forEach((f) => f.style.removeProperty("--ed-vfig-shift"));
+for (const el of document.querySelectorAll("[data-fc]")) el.querySelectorAll("[style]").forEach((f) => ["--ed-vfig-shift", "--ed-vside-shift"].forEach((v) => f.style.removeProperty(v)));
 for (const el of document.querySelectorAll("[data-fc]")) el.__before = window.__boxes(el);
 await hydrateOpticalElements(document);
 fitProseParagraphs(document, { force: true });
@@ -962,10 +966,11 @@ for (const name of BROWSERS) {
   else pass("last line", `${ll.plain} of ${ll.total} settings would end in one character, none does`);
 
   // 16. figure centre: measured on the picture, since a glyph's box does not tell where its ink is
+  await tab.setViewportSize({ width: 1200, height: 1400 });
   await tab.goto(`${BASE}/figure-centre.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   const fcShot = (await tab.screenshot()).toString("base64");
-  const fc = await tab.evaluate(async (png) => {
+  const fc = await tab.evaluate(async ({ png, isWebKit }) => {
     const im = new Image();
     im.src = `data:image/png;base64,${png}`;
     await im.decode();
@@ -1004,9 +1009,14 @@ for (const name of BROWSERS) {
       return plain > 1.02 && half < plain - 0.02;
     };
     const out = { issues: [], total: 0, max: 0, moved: 0, wide: 0, late: window.__late };
+    const SIDEWAYS = ".ed-latin, .ed-caps";
     for (const el of document.querySelectorAll("[data-fc]")) {
       const fs = parseFloat(getComputedStyle(el).fontSize);
-      const fig = el.querySelector(".ed-tcy, .ed-vnum");
+      const fig = el.querySelector(`.ed-tcy, ${SIDEWAYS}`);
+      const runs = [...el.querySelectorAll(SIDEWAYS)].map((x) => x.style.getPropertyValue("--ed-vside-shift"));
+      if (new Set(runs).size > 1) out.issues.push(`${el.dataset.fc}: figures and words moved apart (${runs.join(", ")})`);
+      // WebKit places the sideways runs of a Japanese first font by the font's own tables; they are left as they are
+      if (isWebKit && !el.dataset.fc.startsWith("mixed") && getComputedStyle(fig).textOrientation !== "upright" && !fig.classList.contains("ed-tcy")) continue;
       if (fig.classList.contains("ed-tcy") && widerThanEm(fig)) {
         out.wide++;
         continue;
@@ -1015,13 +1025,13 @@ for (const name of BROWSERS) {
       const f = fig.getBoundingClientRect();
       const off = (centre(r.left, f.top, r.width, f.height) - centre(r.left, r.top, r.width, fs)) / fs;
       out.total++;
-      if (parseFloat(fig.style.getPropertyValue("--ed-vfig-shift"))) out.moved++;
+      if (parseFloat(fig.style.getPropertyValue("--ed-vfig-shift")) || parseFloat(fig.style.getPropertyValue("--ed-vside-shift"))) out.moved++;
       if (!(Math.abs(off) <= 0.05)) out.issues.push(`${el.dataset.fc} is ${off.toFixed(3)}em off centre`);
       else out.max = Math.max(out.max, Math.abs(off));
       if (window.__boxes(el) !== el.__before) out.issues.push(`${el.dataset.fc} changed its layout`);
     }
     return out;
-  }, fcShot);
+  }, { png: fcShot, isWebKit: name === "webkit" });
   await tab.screenshot({ path: path.join(OUT, `${name}-figure-centre.png`) });
   if (fc.issues.length) fail(name, "figure centre", `${fc.issues.length} of ${fc.total}, e.g. ${fc.issues.slice(0, 6).join("; ")}`);
   else pass("figure centre", `${fc.total} figures within ${fc.max.toFixed(3)}em of the ideographs (${fc.moved} moved${fc.wide ? `; ${fc.wide} wider than one em not measured` : ""}${fc.late ? "" : "; no local Japanese font to load late"})`);

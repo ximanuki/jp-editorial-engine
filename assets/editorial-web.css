@@ -643,14 +643,21 @@ u .ed-latin,
 
 /* Upright figures on the centre line of the ideographs. Behind a Latin first font, browsers other than Firefox set the
    Japanese font's glyphs off the column's centre; `alignVerticalFigures` measures by how much. A relative offset
-   across the column moves the glyphs only, never a line or a break. Sideways numbers keep the Latin baseline. */
+   across the column moves the glyphs only, never a line or a break. Sideways numbers (`10:30`) lie on the Latin
+   baseline, so the Latin words move with them by the same amount. */
 .ed-vertical .ed-tcy {
   position: relative;
   left: var(--ed-vfig-shift, 0em);
 }
-.ed-vertical .ed-latin.ed-vnum {
+.ed-vertical .ed-latin,
+.ed-vertical .ed-caps,
+.ed-vertical .ed-caps-phrase,
+.ed-vertical .ed-caps-optical {
   position: relative;
-  left: calc(var(--ed-vfig-shift, 0em) * var(--ed-vfig-up, 0));
+  left: var(--ed-vside-shift, 0em);
+}
+.ed-vertical .ed-latin.ed-vnum {
+  left: calc(var(--ed-vfig-shift, 0em) * var(--ed-vfig-up, 0) + var(--ed-vside-shift, 0em) * (1 - var(--ed-vfig-up, 0)));
 }
 
 .ed-tcy {

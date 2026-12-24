@@ -3318,20 +3318,29 @@ function _needsLineFill(el, gSeg, range, isVertical) {
   });
 }
 
-/** Browsers that set a fallback font's glyphs on the first font's alphabetic baseline in vertical text. */
-function _alignsFallbackOnAlphabeticBaseline() {
-  // Gecko centres every font on the column by itself; the other engines need `font-size-adjust` for the measurement.
-  if (typeof CSS === "undefined" || typeof CSS.supports !== "function") return false;
-  return !CSS.supports("-moz-orient", "inline") && CSS.supports("font-size-adjust", "0.5");
+/**
+ * Where a browser puts the glyphs of vertical text across the column:
+ *   - "column":   every ideograph on the column's centre, whichever font draws it (Gecko)
+ *   - "baseline": a fallback font's glyphs on the first font's alphabetic baseline (Blink, WebKit)
+ *   - "":         not known, or without `font-size-adjust`, which the measurement needs
+ */
+function _verticalGlyphModel() {
+  if (typeof CSS === "undefined" || typeof CSS.supports !== "function") return "";
+  if (CSS.supports("-moz-orient", "inline")) return "column";
+  return CSS.supports("font-size-adjust", "0.5") ? "baseline" : "";
 }
 
 /**
- * How far right of the column's centre the ideographs of a vertical block sit, in em (0 when they sit on it).
+ * How far right figures have to move to share the centre line of the ideographs of a vertical block, in em:
+ * `up` for upright ones, which stand on the column's centre, and `side` for a sideways run, which lies on the
+ * alphabetic baseline of the first font.
  *
  * With a Latin family first in `font-family`, the browser centres *that* font on the column and draws the ideographs
  * of the Japanese font further down the list on its alphabetic baseline. The two centres then differ by the
  * difference of the fonts' own (ascent - descent) / 2, and the figures, which come from the first font, look pushed
  * to the left of the text above and below them.
+ * The middle of a sideways run is half the capital height above the baseline (`1cap`; lining figures are as tall),
+ * so it is off the column's centre by that much less the first font's own centre, whatever draws the ideographs.
  *
  * Everything is read from boxes, with no `<canvas>` and no font names:
  *   - a listed family is available when its Latin text is as wide over a `serif` fallback as over `monospace`
@@ -3339,7 +3348,7 @@ function _alignsFallbackOnAlphabeticBaseline() {
  *     resizes an ideograph (a glyph from any other font is resized by that font's x-height instead)
  *   - a font's centre above the baseline comes from the box of a span and a zero-size inline-block on its baseline
  */
-function _ideographShiftEm(host, fontFamily, fontSizePx) {
+function _figureShiftsEm(host, fontFamily, fontSizePx, model) {
   const families = (fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) || []).map((f) => f.trim()).filter(Boolean);
   const box = (family, html, px, adjust = "none") => {
     host.style.fontFamily = family;
@@ -3363,10 +3372,18 @@ function _ideographShiftEm(host, fontFamily, fontSizePx) {
     const expected = (box(f, IDEOGRAPH, 200).width * 0.5) / xHeight;
     return Math.abs(box(f, IDEOGRAPH, 200, "0.5").width - expected) < expected * 0.005;
   });
-  if (!drawsIdeographs || drawsIdeographs === available[0]) return 0;
-  const shift = (centre(drawsIdeographs) - centre(available[0])) / fontSizePx;
-  return Math.abs(shift) >= 0.01 && Math.abs(shift) < 0.5 ? shift : 0;
+  if (!available.length || (model === "baseline" && !drawsIdeographs)) return NO_FIGURE_SHIFT;
+  const own = centre(available[0]);
+  const ideographs = model === "column" || drawsIdeographs === available[0] ? 0 : centre(drawsIdeographs) - own;
+  const capitals = box(available[0], '<i style="display:inline-block;width:1cap"></i>', fontSizePx).width / 2;
+  // WebKit places the runs of a font that draws the ideographs too in a way no box tells; they are left as they are
+  const known = capitals > 0 && (ideographs || !CSS.supports("hanging-punctuation", "allow-end"));
+  const em = (px, least) => (Math.abs(px) >= least * fontSizePx && Math.abs(px) < 0.5 * fontSizePx ? px / fontSizePx : 0);
+  return { up: em(ideographs, 0.01), side: known ? em(ideographs + own - capitals, 0.02) : 0 };
 }
+const NO_FIGURE_SHIFT = { up: 0, side: 0 };
+/** Runs that lie sideways in vertical text. A long number (`.ed-vnum`) stands or lies as the preset says. */
+const _SIDEWAYS_SEL = [".ed-latin", ".ed-caps", ".ed-caps-phrase", ".ed-caps-optical"].map((c) => `.ed-vertical ${c}`).join(", ");
 
 /**
  * Chromium keeps a 縦中横 box laid out with the fallback font's metrics when a web font arrives after the first layout
@@ -3385,17 +3402,20 @@ function _relayoutCombinedText(figures) {
 }
 
 /**
- * Vertical text: put upright figures (縦中横 `.ed-tcy`, one-digit-per-character `.ed-vnum`) on the centre line of the
- * ideographs around them, by setting `--ed-vfig-shift` on each figure. The stylesheet applies it as a relative
- * offset across the column, so no line, width or break changes. The property is removed where nothing is off centre.
+ * Vertical text: put figures on the centre line of the ideographs around them. Upright ones (縦中横 `.ed-tcy`,
+ * one-digit-per-character `.ed-vnum`) get `--ed-vfig-shift`; sideways ones (`10:30`, `¥12,800`) get `--ed-vside-shift`,
+ * and so do the Latin words, so figures and words keep one baseline. The stylesheet applies both as a relative offset
+ * across the column, so no line, width or break changes. The property is removed where nothing is off centre.
  * `fitProseParagraphs` and `hydrateOpticalElements` call this; `force` measures again (after web fonts load).
  *
  * @returns {number} figures whose offset changed
  */
 export function alignVerticalFigures(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined" || !root.querySelectorAll) return 0;
-  const figures = root.querySelectorAll(".ed-tcy, .ed-latin.ed-vnum");
-  if (!figures.length || !_alignsFallbackOnAlphabeticBaseline()) return 0;
+  const figures = root.querySelectorAll(`.ed-tcy, ${_SIDEWAYS_SEL}`);
+  if (!figures.length) return 0;
+  const model = _verticalGlyphModel();
+  if (!model) return 0;
 
   const todo = [];
   for (const el of figures) {
@@ -3426,7 +3446,7 @@ export function alignVerticalFigures(root = typeof document !== "undefined" ? do
   host.style.cssText =
     "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;writing-mode:horizontal-tb;" +
     "line-height:normal;letter-spacing:0;text-transform:none;font-feature-settings:normal;font-variant:normal";
-  const shifts = new Map([["", 0]]);
+  const shifts = new Map([["", NO_FIGURE_SHIFT]]);
   document.documentElement.appendChild(host);
   try {
     for (const { key, lang, family, px, weight, style, stretch } of todo) {
@@ -3435,24 +3455,29 @@ export function alignVerticalFigures(root = typeof document !== "undefined" ? do
       host.style.fontWeight = weight;
       host.style.fontStyle = style;
       host.style.fontStretch = stretch;
-      shifts.set(key, px > 0 ? _ideographShiftEm(host, family, px) : 0);
+      shifts.set(key, px > 0 ? _figureShiftsEm(host, family, px, model) : NO_FIGURE_SHIFT);
     }
   } finally {
     host.remove();
   }
 
   let changed = 0;
-  for (const { el, key } of todo) {
-    const shift = shifts.get(key);
+  const put = (el, name, shift) => {
     const next = shift ? `${Number(shift.toFixed(4))}em` : "";
-    el._edVfigKey = key;
-    if (el.style.getPropertyValue("--ed-vfig-shift") === next) continue;
-    if (next) el.style.setProperty("--ed-vfig-shift", next);
+    if (el.style.getPropertyValue(name) === next) return false;
+    if (next) el.style.setProperty(name, next);
     else {
-      el.style.removeProperty("--ed-vfig-shift");
+      el.style.removeProperty(name);
       if (!el.getAttribute("style")) el.removeAttribute("style");
     }
-    changed++;
+    return true;
+  };
+  for (const { el, key } of todo) {
+    const { up, side } = shifts.get(key);
+    el._edVfigKey = key;
+    const upright = el.matches(".ed-tcy, .ed-vnum") && put(el, "--ed-vfig-shift", up);
+    const sideways = !el.matches(".ed-tcy") && put(el, "--ed-vside-shift", side);
+    if (upright || sideways) changed++;
   }
   // A web font served in slices may still be loading the one the measurement needs: measure once more when it is in
   if (!opts.settled && document.fonts && document.fonts.status === "loading") {
