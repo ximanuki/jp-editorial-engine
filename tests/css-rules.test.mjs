@@ -87,3 +87,12 @@ test("print: every block takes whole 15.6pt lines, so the grid survives page bre
   assert.match(js, /table, pre, figure, img/);
   assert.match(PRINT, /h1, h2, h3, h4 \{\s*break-after:\s*avoid/);
 });
+
+test("tatechuyoko: the browser may use the font's half-width figures", () => {
+  // `"hwid" 0` made Chromium squeeze two figures to 0.6em in fonts that have half-width forms (Hiragino Mincho ProN)
+  for (const file of ["editorial-web.css", "editorial-hakogumi.css"]) {
+    const css = fs.readFileSync(new URL(`../assets/${file}`, import.meta.url), "utf8");
+    assert.match(css, /\.ed-tcy \{[^}]*font-feature-settings: "tnum" 1;/, file);
+    assert.ok(!css.includes('"hwid" 0'), file);
+  }
+});

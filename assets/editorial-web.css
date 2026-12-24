@@ -667,7 +667,7 @@ u .ed-latin,
   text-indent: 0;
   vertical-align: baseline;
   margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
-  font-feature-settings: "tnum" 1, "hwid" 0;
+  font-feature-settings: "tnum" 1;
 }
 
 /* Trailing optical unit carries zero extra tracking so centered/right-aligned headings stay optically balanced
