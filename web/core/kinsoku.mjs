@@ -19,6 +19,8 @@ export const CLOSING_BRACKETS = "’”）〕］｝〉》」』】⦆〙〗»〟
 
 /** cl-03 hyphens (incl. wave dash / fullwidth tilde used as range dash): never at a line start. */
 export const HYPHENS = "‐〜゠–～";
+/** The dashes of a range (`10:30〜18:00`, `12–15`). A line may break after one, never before it. */
+export const RANGE_DASHES = "〜～–";
 
 /** cl-04 dividing punctuation. */
 export const DIVIDING_PUNCT = "？！‼⁇⁈⁉?!";
@@ -119,7 +121,8 @@ export function checkBreak(before, after) {
   }
   // Kanji numerals (`二〇二六`, `三十五`) are one number.
   if (KANJI_DIGIT_RE.test(a) && KANJI_DIGIT_RE.test(b)) return { allowed: false, rule: "kanji-number" };
-  // A wave dash between two figures is a range (`10:30〜18:00`): keep the range on one line.
+  // A wave dash between two figures is a range (`10:30〜18:00`): segmentation keeps it in one token. A line that does
+  // break after the dash is still well set (`isRangeBreak`), so the checks on finished lines let it pass.
   if (HYPHENS.includes(a) && isDigitChar(b) && isDigitChar(p2)) return { allowed: false, rule: "number-range" };
 
   return { allowed: true };
@@ -127,6 +130,11 @@ export function checkBreak(before, after) {
 
 export function isBreakAllowed(before, after) {
   return checkBreak(before, after).allowed;
+}
+
+/** Does a line that ends in `before` break a range right after its dash (`10:30〜／18:00`)? JLREQ allows that. */
+export function isRangeBreak(before, after) {
+  return RANGE_DASHES.includes(lastVisibleChars(before, 1)[0] || " ") && checkBreak(before, after).rule === "number-range";
 }
 
 /**
@@ -275,7 +283,8 @@ export function findNativeBreaksToSuppress(token) {
 
 /**
  * Find JLREQ violations in already-broken lines (used by `audit_web.mjs`).
- * `lines` are the visible strings of consecutive rendered lines of one block.
+ * `lines` are the visible strings of consecutive rendered lines of one block. A range broken after its dash
+ * (`10:30〜／18:00`) is no violation; one broken before it, or inside a figure (`10:／30`), is.
  *
  * @param {string[]} lines
  * @returns {Array<{ line: number, rule: string, context: string }>}
@@ -289,7 +298,7 @@ export function findKinsokuViolations(lines) {
     // A line that originally ended in whitespace is a legitimate (space) break.
     if (/\s$/.test(lines[i] || "")) continue;
     const r = checkBreak(before, after);
-    if (!r.allowed) {
+    if (!r.allowed && !isRangeBreak(before, after)) {
       issues.push({
         line: i + 1,
         rule: r.rule,

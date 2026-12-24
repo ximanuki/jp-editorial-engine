@@ -20,6 +20,12 @@ test("kinsoku: JLREQ break rules (shared fixture)", () => {
   }
 });
 
+test("kinsoku: broken lines — a range may break after its dash, never before it or inside a figure (shared fixture)", () => {
+  for (const c of FIX.lines) {
+    assert.deepEqual(findKinsokuViolations(c.lines).map((v) => v.rule), c.rules, c.lines.join(" / "));
+  }
+});
+
 test("kinsoku: segmenter never leaves a forbidden boundary between tokens (shared fixture)", () => {
   for (const c of FIX.segments) {
     const toks = segmentJapaneseWords(c.text);

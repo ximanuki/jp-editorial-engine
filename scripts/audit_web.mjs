@@ -22,7 +22,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
-import { findKinsokuViolations } from "../web/core/kinsoku.mjs";
+import { findKinsokuViolations, isRangeBreak } from "../web/core/kinsoku.mjs";
 import { NUMBER_GROUP_SOURCE } from "../web/core/wao-tokens.mjs";
 import { launchChromeCdp } from "./lib/cdp.mjs";
 
@@ -138,7 +138,7 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
     let curPos = 0;
     for (let i = 0; i < lines.length - 1; i++) {
       curPos += lines[i].vis.length;
-      if (!validBreaks.has(curPos) && !lines[i].hasCode && !lines[i + 1].hasCode) {
+      if (!validBreaks.has(curPos) && !isRangeBreak(lines[i].vis, lines[i + 1].vis) && !lines[i].hasCode && !lines[i + 1].hasCode) {
         let tAcc = 0;
         let broken = "";
         for (const vt of validTokens) {

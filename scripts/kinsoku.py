@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 OPENING_BRACKETS = "‘“（〔［｛〈《「『【⦅〘〖«〝([{｟"
 CLOSING_BRACKETS = "’”）〕］｝〉》」』】⦆〙〗»〟)]}｠"
 HYPHENS = "‐〜゠–～"
+RANGE_DASHES = "〜～–"
 DIVIDING_PUNCT = "？！‼⁇⁈⁉?!"
 MIDDLE_DOTS = "・：；:;"
 FULL_STOPS = "。．."
@@ -97,6 +98,12 @@ def is_break_allowed(before: str, after: str) -> bool:
     return bool(check_break(before, after)["allowed"])
 
 
+def is_range_break(before: str, after: str) -> bool:
+    """A range broken right after its dash (`10:30〜／18:00`): JLREQ allows it, only segmentation avoids it."""
+    dash = _INVISIBLE.sub("", before or "")[-1:]
+    return bool(dash) and dash in RANGE_DASHES and check_break(before, after)["rule"] == "number-range"
+
+
 def merge_kinsoku_tokens(tokens: List[str]) -> List[str]:
     """Merge adjacent tokens whose boundary JLREQ forbids as a line break (idempotent)."""
     out: List[str] = []
@@ -111,7 +118,7 @@ def merge_kinsoku_tokens(tokens: List[str]) -> List[str]:
 
 
 def find_kinsoku_violations(lines: List[str]) -> List[Dict[str, object]]:
-    """JLREQ violations between consecutive rendered lines (visible text)."""
+    """JLREQ violations between consecutive rendered lines (visible text); `10:30〜／18:00` is not one."""
     issues = []
     for i in range(len(lines) - 1):
         raw = lines[i] or ""
@@ -122,6 +129,6 @@ def find_kinsoku_violations(lines: List[str]) -> List[Dict[str, object]]:
         if not before or not after:
             continue
         r = check_break(before, after)
-        if not r["allowed"]:
+        if not r["allowed"] and not is_range_break(before, after):
             issues.append({"line": i + 1, "rule": r["rule"], "context": f"…{before[-6:]} / {after[:6]}…"})
     return issues
