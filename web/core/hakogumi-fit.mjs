@@ -3815,9 +3815,19 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     // Never move the content below: if fitting changed the paragraph's block size (a line more or fewer), fall
     // back to the natural setting. Fitting is a refinement and must not cost layout shift (CLS).
     if (!opts.allowReflow) {
-      const afterRect = el.getBoundingClientRect();
-      const afterBlockPx = isVertical ? afterRect.width : afterRect.height;
-      if (Math.abs(afterBlockPx - shownBlockPx) > 0.5) {
+      const moved = () => {
+        const r = el.getBoundingClientRect();
+        return Math.abs((isVertical ? r.width : r.height) - shownBlockPx) > 0.5;
+      };
+      if (moved()) {
+        // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out
+        // from scratch: have it do so before believing the size
+        const ws = el.style.wordSpacing;
+        el.style.wordSpacing = "0.01px";
+        moved();
+        el.style.wordSpacing = ws;
+      }
+      if (moved()) {
         // The oversized-<code> break hints stay: they remove a visible hole in the line before the code, which is a
         // defect, not a refinement (prekern_html.mjs bakes them in, so static pages do not shift at all).
         unwrapLineFill(el);

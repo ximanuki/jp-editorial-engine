@@ -263,12 +263,18 @@ const ALLOWANCE_PROSE = [
   LEVEL_TEXTS.prose,
   LEVEL_TEXTS.numbers,
 ];
+// The same with inline tags. Set tight, a line with emphasis dots is taller than the others, so there only the height of
+// the paragraph is checked (Chromium kept 2px of a trial setting)
+const ALLOWANCE_TAGGED = [
+  "このアプリは<strong>スマートフォンのカメラ</strong>で撮ったレシートを読み取り、<em>カテゴリーごと</em>に支出を集計します。<a href='#'>クラウドストレージ</a>に保存すれば、機種変更のときも<strong>そのまま引き継げます</strong>。",
+];
 PAGES["allowance.html"] = page(
   "allowance",
   [["editorial", 16], ["editorial", 17], ["lp", 16], ["luxury", 16]]
     .map(([preset, px]) => {
-      const body = ALLOWANCE_PROSE.map((t, i) => `<p class="ed-prose" data-al="${preset} ${px}px #${i}" style="font-size:${px}px">${formatEditorialHtml(esc(t))}</p>`);
-      return `<section data-ed-preset="${preset}">${body.join("\n")}</section>`;
+      const body = [...ALLOWANCE_PROSE.map(esc), ...ALLOWANCE_TAGGED].map((t, i) => `<p class="ed-prose" data-al="${preset} ${px}px #${i}" style="font-size:${px}px">${formatEditorialHtml(t)}</p>`);
+      const tight = ALLOWANCE_TAGGED.map((t, i) => `<p class="ed-prose" data-al="tight ${preset} ${px}px #${i}" style="font-size:${px}px;line-height:1.5">${formatEditorialHtml(t)}</p>`);
+      return `<section data-ed-preset="${preset}">${[...body, ...tight].join("\n")}</section>`;
     })
     .join("\n") +
     // The served markup is kept before the module script runs
@@ -903,6 +909,7 @@ for (const name of BROWSERS) {
         const got = widest(at);
         const tag = `${p.dataset.al}@${ic}ic`;
         if (Math.abs(plain[i].height - p.getBoundingClientRect().height) > 0.5) out.moved.push(tag);
+        if (tag.startsWith("tight")) return;
         out.total++;
         if (got <= 0.3) {
           out.within++;
