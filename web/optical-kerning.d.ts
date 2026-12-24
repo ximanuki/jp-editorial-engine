@@ -622,6 +622,12 @@ export declare function hydrateOpticalElements(
   root?: ParentNode | Document | null,
   opts?: { allowReflow?: boolean }
 ): Promise<number>;
+/**
+ * Vertical text: put upright figures (`.ed-tcy`, `.ed-vnum`) on the centre line of the ideographs around them by
+ * setting `--ed-vfig-shift`; layout and line breaks do not change. `fitProseParagraphs` and `hydrateOpticalElements`
+ * call it. Returns the number of figures whose offset changed.
+ */
+export declare function alignVerticalFigures(root?: ParentNode | null, opts?: { force?: boolean }): number;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
 export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 

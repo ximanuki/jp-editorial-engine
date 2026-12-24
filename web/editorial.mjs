@@ -37,6 +37,7 @@ export {
   unwrapSoftFolds,
   computeLineOpenings,
   measureLineOpenings,
+  alignVerticalFigures,
   fitProseParagraphs,
   observeProseHakogumi,
   isCursiveFontFamily,

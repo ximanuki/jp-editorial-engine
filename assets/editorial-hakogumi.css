@@ -499,6 +499,12 @@ body.ed-vertical {
     margin-inline: 0.12em;
 }
 
+/* `alignVerticalFigures`: upright figures on the centre line of the ideographs behind a Latin first font */
+.ed-vertical .ed-tcy {
+    position: relative;
+    left: var(--ed-vfig-shift, 0em);
+}
+
 .ed-tcy {
     text-combine-upright: all;
     -webkit-text-combine: horizontal;

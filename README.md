@@ -237,6 +237,8 @@ console.log(formatPresetCss(preset.id));
 
 全角で立てる数字は CSS の `text-orientation: upright` と `font-variant-east-asian: full-width`（フォントの全角数字 `fwid`）で描くため、`fwid` を持たないフォントでは半角字形のまま立ちます。
 
+欧文フォントを先頭に置いた指定（`"Newsreader", "Shippori Mincho", serif` など）では、Chromium と Safari が漢字を列の中心から右へずらして描くため、立てた数字が左へ寄って見えます。`fitProseParagraphs` と `hydrateOpticalElements` は、このずれを書体の寸法から測って `--ed-vfig-shift` に入れ、数字を漢字の中心にそろえます（単独で呼ぶときは `alignVerticalFigures(root)`）。列幅も折り返しも変わりません。スクリプトなしの表示では補正されません。
+
 ---
 
 <a id="performance--usage-guide"></a>

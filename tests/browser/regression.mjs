@@ -40,6 +40,9 @@
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
  *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
  *                  paragraph whose last line is longer is set as before
+ *  16. fig centre — vertical text: the ink of upright figures (`12`, `4`, `2026`) is centred within 0.05em of the ink of
+ *                  the ideographs above it, with a Latin font first in the list, with the Japanese font alone and with one that
+ *                  loads after the first layout, in body text and in headings; centring them moves no box and changes no line
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -171,6 +174,46 @@ PAGES["vfigures.html"] = page(
 // Figures joined by symbols, set at every column height: each lies sideways, whole, in one column
 const VGROUP_GROUPS = ["2026/12/23", "2026-12-23", "2026／12／23", "10:30", "18:00", "12/4", "12/23", "03-1234-5678", "¥12,800", "4/3"];
 const VGROUP_TEXT = "発行は2026/12/23です。改訂は2026-12-23付、旧版は2026／12／23の刊行です。受付は10:30〜18:00、会期は12/4〜12/23です。電話は03-1234-5678、参加費は¥12,800、比率は4/3です。";
+// 国国12国国 in one column each. The first list mixes a Latin font with a Japanese one (Newsreader where installed)
+const CENTRE_FONTS = {
+  mixed: "Newsreader, 'Liberation Serif', 'Times New Roman', 'Shippori Mincho', 'Noto Sans CJK JP', 'Hiragino Mincho ProN', serif",
+  japanese: "'Shippori Mincho', 'Noto Sans CJK JP', 'Hiragino Mincho ProN', serif",
+  // A Japanese font that arrives after the first layout, as a web font does
+  late: "LateJapanese, 'Liberation Serif', 'Times New Roman', serif",
+};
+const CENTRE_FIGURES = ["12", "4", "8", "25", "2026", "120"];
+PAGES["figure-centre.html"] = page(
+  "figure centre",
+  `<style>
+[data-fc] { position: absolute !important; top: 0; margin: 0 !important; padding: 0 !important; width: 72px; height: 400px; font-size: 36px !important; line-height: 72px !important; text-indent: 0 !important; }
+.fc-row { position: relative; height: 360px; }
+</style>
+` +
+    Object.entries(CENTRE_FONTS)
+      .map(([k, family]) => `<div class="fc-row" data-ed-preset="book">` + CENTRE_FIGURES.map((n, i) => {
+        const at = (x) => `style="left:${x * 72}px;font-family:${family} !important"`;
+        return `<p class="ed-prose ed-vertical" data-fc="${k} body ${n}" ${at(i)}>${formatEditorialHtml(`国国${n}国国`, { direction: "vertical" })}</p>` +
+          (n.length < 3 ? `<h2 class="ed-heading ed-vertical" data-fc="${k} heading ${n}" ${at(i + CENTRE_FIGURES.length)}>${formatOpticalHeadingHtml(`国国${n}国国`, { direction: "vertical" })}</h2>` : "");
+      }).join("") + `</div>`)
+      .join("\n") +
+    `<script type="module">
+import { hydrateOpticalElements, fitProseParagraphs } from "/web/optical-kerning.mjs";
+await document.fonts.ready;
+document.body.offsetHeight;
+await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+const late = new FontFace("LateJapanese", "local('Hiragino Mincho ProN W3'), local('HiraMinProN-W3'), local('Noto Sans CJK JP'), local('Noto Sans CJK JP Regular'), local('NotoSansCJKjp-Regular')");
+window.__late = await late.load().then((f) => (document.fonts.add(f), true), () => false);
+await document.fonts.ready;
+window.__boxes = (el) => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return [el.getBoundingClientRect(), b].map((q) => [q.top, q.height].map((v) => v.toFixed(1)).join()).join("|"); };
+await hydrateOpticalElements(document);
+for (const el of document.querySelectorAll("[data-fc]")) el.querySelectorAll(".ed-tcy, .ed-vnum").forEach((f) => f.style.removeProperty("--ed-vfig-shift"));
+for (const el of document.querySelectorAll("[data-fc]")) el.__before = window.__boxes(el);
+await hydrateOpticalElements(document);
+fitProseParagraphs(document, { force: true });
+window.__ready = true;
+</script>`
+);
+
 PAGES["vgroups.html"] = page(
   "vgroups",
   ["book", "magazine", "docs", "editorial", "lp", "luxury", "ui", "slide", "poster", ""]
@@ -848,6 +891,51 @@ for (const name of BROWSERS) {
   }, { bad: LINE_START_BAD, straddle: name === "webkit" });
   if (ll.issues.length) fail(name, "last line", `${ll.issues.length} issue(s), e.g. ${ll.issues.slice(0, 6).join("; ")}`);
   else pass("last line", `${ll.plain} of ${ll.total} settings would end in one character, ${ll.kept || "none"} still ${ll.kept > 1 ? "do" : "does"}`);
+
+  // 16. figure centre: measured on the picture, since a glyph's box does not tell where its ink is
+  await tab.goto(`${BASE}/figure-centre.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  const fcShot = (await tab.screenshot()).toString("base64");
+  const fc = await tab.evaluate(async (png) => {
+    const im = new Image();
+    im.src = `data:image/png;base64,${png}`;
+    await im.decode();
+    const k = im.width / window.innerWidth;
+    const cv = document.createElement("canvas");
+    cv.width = im.width;
+    cv.height = im.height;
+    const cx = cv.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(im, 0, 0);
+    const centre = (x, y, w, h) => {
+      const d = cx.getImageData(Math.round(x * k), Math.round(y * k), Math.round(w * k), Math.round(h * k));
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 0; i < d.data.length; i += 4) {
+        if (d.data[i] >= 128) continue;
+        const px = (i / 4) % d.width;
+        lo = Math.min(lo, px);
+        hi = Math.max(hi, px);
+      }
+      return (lo + hi + 1) / 2 / k;
+    };
+    const out = { issues: [], total: 0, max: 0, moved: 0, late: window.__late };
+    for (const el of document.querySelectorAll("[data-fc]")) {
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      const fig = el.querySelector(".ed-tcy, .ed-vnum");
+      const r = el.getBoundingClientRect();
+      const f = fig.getBoundingClientRect();
+      const off = (centre(r.left, f.top, r.width, f.height) - centre(r.left, r.top, r.width, fs)) / fs;
+      out.total++;
+      if (parseFloat(fig.style.getPropertyValue("--ed-vfig-shift"))) out.moved++;
+      if (!(Math.abs(off) <= 0.05)) out.issues.push(`${el.dataset.fc} is ${off.toFixed(3)}em off centre`);
+      else out.max = Math.max(out.max, Math.abs(off));
+      if (window.__boxes(el) !== el.__before) out.issues.push(`${el.dataset.fc} changed its layout`);
+    }
+    return out;
+  }, fcShot);
+  await tab.screenshot({ path: path.join(OUT, `${name}-figure-centre.png`) });
+  if (fc.issues.length) fail(name, "figure centre", `${fc.issues.length} of ${fc.total}, e.g. ${fc.issues.slice(0, 6).join("; ")}`);
+  else pass("figure centre", `${fc.total} figures within ${fc.max.toFixed(3)}em of the ideographs (${fc.moved} moved${fc.late ? "" : "; no local Japanese font to load late"})`);
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

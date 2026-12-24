@@ -3065,8 +3065,152 @@ function _needsLineFill(el, gSeg, range, isVertical) {
   });
 }
 
+/** Browsers that set a fallback font's glyphs on the first font's alphabetic baseline in vertical text. */
+function _alignsFallbackOnAlphabeticBaseline() {
+  // Gecko centres every font on the column by itself; the other engines need `font-size-adjust` for the measurement.
+  if (typeof CSS === "undefined" || typeof CSS.supports !== "function") return false;
+  return !CSS.supports("-moz-orient", "inline") && CSS.supports("font-size-adjust", "0.5");
+}
+
+/**
+ * How far right of the column's centre the ideographs of a vertical block sit, in em (0 when they sit on it).
+ *
+ * With a Latin family first in `font-family`, the browser centres *that* font on the column and draws the ideographs
+ * of the Japanese font further down the list on its alphabetic baseline. The two centres then differ by the
+ * difference of the fonts' own (ascent - descent) / 2, and the figures, which come from the first font, look pushed
+ * to the left of the text above and below them.
+ *
+ * Everything is read from boxes, with no `<canvas>` and no font names:
+ *   - a listed family is available when its Latin text is as wide over a `serif` fallback as over `monospace`
+ *   - the family that draws ideographs is the first one whose own x-height explains how `font-size-adjust`
+ *     resizes an ideograph (a glyph from any other font is resized by that font's x-height instead)
+ *   - a font's centre above the baseline comes from the box of a span and a zero-size inline-block on its baseline
+ */
+function _ideographShiftEm(host, fontFamily, fontSizePx) {
+  const families = (fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) || []).map((f) => f.trim()).filter(Boolean);
+  const box = (family, html, px, adjust = "none") => {
+    host.style.fontFamily = family;
+    host.style.fontSize = `${px}px`;
+    host.style.setProperty("font-size-adjust", adjust);
+    host.innerHTML = html;
+    return host.firstChild.getBoundingClientRect();
+  };
+  const LATIN = "<span>mmmiiiWWW</span>";
+  const IDEOGRAPH = "<span>\u56fd</span>";
+  const centre = (family) => {
+    const r = box(family, '<span>x</span><i style="display:inline-block;width:0;height:0"></i>', fontSizePx);
+    return host.lastChild.getBoundingClientRect().bottom - (r.top + r.bottom) / 2;
+  };
+  const available = families.filter(
+    (f) => Math.abs(box(`${f}, monospace`, LATIN, 200).width - box(`${f}, serif`, LATIN, 200).width) < 0.5
+  );
+  const drawsIdeographs = available.find((f) => {
+    const xHeight = box(f, '<i style="display:inline-block;width:1ex"></i>', 200).width / 200;
+    if (!(xHeight > 0)) return false;
+    const expected = (box(f, IDEOGRAPH, 200).width * 0.5) / xHeight;
+    return Math.abs(box(f, IDEOGRAPH, 200, "0.5").width - expected) < expected * 0.005;
+  });
+  if (!drawsIdeographs || drawsIdeographs === available[0]) return 0;
+  const shift = (centre(drawsIdeographs) - centre(available[0])) / fontSizePx;
+  return Math.abs(shift) >= 0.01 && Math.abs(shift) < 0.5 ? shift : 0;
+}
+
+/**
+ * Chromium keeps a 縦中横 box laid out with the fallback font's metrics when a web font arrives after the first layout
+ * (the figures stay up to a quarter em off the column until something lays them out again). Lay them out once more.
+ */
+function _relayoutCombinedText(figures) {
+  if (!document.fonts || !document.fonts.size) return;
+  const combined = Array.from(figures).filter((el) => el.classList.contains("ed-tcy"));
+  if (!combined.length) return;
+  for (const el of combined) el.style.setProperty("text-combine-upright", "none");
+  void document.documentElement.offsetHeight;
+  for (const el of combined) {
+    el.style.removeProperty("text-combine-upright");
+    if (!el.getAttribute("style")) el.removeAttribute("style");
+  }
+}
+
+/**
+ * Vertical text: put upright figures (縦中横 `.ed-tcy`, one-digit-per-character `.ed-vnum`) on the centre line of the
+ * ideographs around them, by setting `--ed-vfig-shift` on each figure. The stylesheet applies it as a relative
+ * offset across the column, so no line, width or break changes. The property is removed where nothing is off centre.
+ * `fitProseParagraphs` and `hydrateOpticalElements` call this; `force` measures again (after web fonts load).
+ *
+ * @returns {number} figures whose offset changed
+ */
+export function alignVerticalFigures(root = typeof document !== "undefined" ? document : null, opts = {}) {
+  if (!root || typeof document === "undefined" || !root.querySelectorAll) return 0;
+  const figures = root.querySelectorAll(".ed-tcy, .ed-latin.ed-vnum");
+  if (!figures.length || !_alignsFallbackOnAlphabeticBaseline()) return 0;
+
+  const todo = [];
+  for (const el of figures) {
+    if (!el.parentElement) continue;
+    const cs = getComputedStyle(el.parentElement);
+    const lang = el.closest("[lang]")?.getAttribute("lang") || "";
+    const key = cs.writingMode.startsWith("vertical")
+      ? `${cs.fontFamily}|${cs.fontSize}|${cs.fontWeight}|${cs.fontStyle}|${cs.fontStretch}|${lang}`
+      : "";
+    if (!opts.force && el._edVfigKey === key) continue;
+    todo.push({
+      el,
+      key,
+      lang,
+      family: cs.fontFamily,
+      px: parseFloat(cs.fontSize),
+      weight: cs.fontWeight,
+      style: cs.fontStyle,
+      stretch: cs.fontStretch,
+    });
+  }
+  if (!todo.length) return 0;
+  if (opts.force) _relayoutCombinedText(figures);
+
+  // Outside <body>, so an observer of the page's content does not see the measurement
+  const host = document.createElement("div");
+  host.setAttribute("aria-hidden", "true");
+  host.style.cssText =
+    "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;writing-mode:horizontal-tb;" +
+    "line-height:normal;letter-spacing:0;text-transform:none;font-feature-settings:normal;font-variant:normal";
+  const shifts = new Map([["", 0]]);
+  document.documentElement.appendChild(host);
+  try {
+    for (const { key, lang, family, px, weight, style, stretch } of todo) {
+      if (shifts.has(key)) continue;
+      host.lang = lang;
+      host.style.fontWeight = weight;
+      host.style.fontStyle = style;
+      host.style.fontStretch = stretch;
+      shifts.set(key, px > 0 ? _ideographShiftEm(host, family, px) : 0);
+    }
+  } finally {
+    host.remove();
+  }
+
+  let changed = 0;
+  for (const { el, key } of todo) {
+    const shift = shifts.get(key);
+    const next = shift ? `${Number(shift.toFixed(4))}em` : "";
+    el._edVfigKey = key;
+    if (el.style.getPropertyValue("--ed-vfig-shift") === next) continue;
+    if (next) el.style.setProperty("--ed-vfig-shift", next);
+    else {
+      el.style.removeProperty("--ed-vfig-shift");
+      if (!el.getAttribute("style")) el.removeAttribute("style");
+    }
+    changed++;
+  }
+  // A web font served in slices may still be loading the one the measurement needs: measure once more when it is in
+  if (!opts.settled && document.fonts && document.fonts.status === "loading") {
+    document.fonts.ready.then(() => alignVerticalFigures(root, { force: true, settled: true }));
+  }
+  return changed;
+}
+
 export function fitProseParagraphs(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined") return 0;
+  alignVerticalFigures(root, { force: Boolean(opts.force) });
   const sel = typeof opts.selector === "string" && opts.selector ? opts.selector : _DEFAULT_SELECTOR;
   const blocks = root.querySelectorAll ? Array.from(root.querySelectorAll(sel)) : [];
   if (!blocks.length) return 0;

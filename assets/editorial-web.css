@@ -641,6 +641,18 @@ u .ed-latin,
   letter-spacing: calc(var(--ed-latin-tracking, 0em) * (1 - var(--ed-vfig-up, 0)) + var(--ed-opt-track, 0em) * var(--ed-vfig-up, 0)) !important;
 }
 
+/* Upright figures on the centre line of the ideographs. Behind a Latin first font, browsers other than Firefox set the
+   Japanese font's glyphs off the column's centre; `alignVerticalFigures` measures by how much. A relative offset
+   across the column moves the glyphs only, never a line or a break. Sideways numbers keep the Latin baseline. */
+.ed-vertical .ed-tcy {
+  position: relative;
+  left: var(--ed-vfig-shift, 0em);
+}
+.ed-vertical .ed-latin.ed-vnum {
+  position: relative;
+  left: calc(var(--ed-vfig-shift, 0em) * var(--ed-vfig-up, 0));
+}
+
 .ed-tcy {
   text-combine-upright: all;
   -webkit-text-combine: horizontal;

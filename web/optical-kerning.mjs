@@ -50,6 +50,7 @@ import {
   unwrapSoftFolds,
   computeLineOpenings,
   measureLineOpenings,
+  alignVerticalFigures,
   fitProseParagraphs,
   observeProseHakogumi,
 } from "./core/hakogumi-fit.mjs";
@@ -99,6 +100,7 @@ export {
   unwrapSoftFolds,
   computeLineOpenings,
   measureLineOpenings,
+  alignVerticalFigures,
   fitProseParagraphs,
   observeProseHakogumi,
 };
@@ -1325,6 +1327,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
       updated--;
     }
   }
+  alignVerticalFigures(root, { force: true });
   return updated;
 }
 
