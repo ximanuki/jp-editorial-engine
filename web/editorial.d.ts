@@ -74,6 +74,7 @@ export {
   computeLineOpenings,
   measureLineOpenings,
   alignVerticalFigures,
+  settleEmphasisMarks,
   fitProseParagraphs,
   observeProseHakogumi,
   isCursiveFontFamily,

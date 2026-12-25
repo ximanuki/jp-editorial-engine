@@ -51,6 +51,7 @@ import {
   computeLineOpenings,
   measureLineOpenings,
   alignVerticalFigures,
+  settleEmphasisMarks,
   fitProseParagraphs,
   observeProseHakogumi,
 } from "./core/hakogumi-fit.mjs";
@@ -101,6 +102,7 @@ export {
   computeLineOpenings,
   measureLineOpenings,
   alignVerticalFigures,
+  settleEmphasisMarks,
   fitProseParagraphs,
   observeProseHakogumi,
 };
@@ -1341,6 +1343,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     }
   }
   alignVerticalFigures(root, { force: true });
+  settleEmphasisMarks(root);
   return updated;
 }
 

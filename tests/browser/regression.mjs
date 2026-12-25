@@ -12,8 +12,12 @@
  *   1. kinsoku   — no line ever starts with a JLREQ line-start-prohibited character, `——`/`……` and numbers
  *                  never split, across column widths 10ic…30ic (step 0.25ic)
  *   2. integrity — no U+2060 in the text; an optical heading's textContent equals its source exactly once
- *   3. emphasis  — `em` shows sesame dots (text-emphasis) and keeps the paragraph's line pitch (±1.5px; WebKit ±0.5px),
- *                  horizontal and vertical
+ *   3. emphasis  — `em` shows sesame dots (text-emphasis) in body text and leads of the four presets for reading, and
+ *                  keeps the paragraph's line pitch (±1.5px; WebKit ±0.5px), horizontal and vertical. In headings and
+ *                  the other five presets it is plain text, set as the same text without `<em>`. WebKit sets no dots
+ *                  before scripts run, nor with a tall first font; a paragraph with a `line-height` in its `style` has
+ *                  none before scripts run in any browser, and none after where the lines are tight (below 1.75). `--ed-em-mark` sets them everywhere but in headings,
+ *                  `--ed-heading-em-mark` there; `data-ed-em` goes before both
  *   4. ruby      — lines with ruby keep the paragraph's line pitch (±1.5px)
  *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
  *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
@@ -130,6 +134,37 @@ const PAGES = {
     `<script>window.__cls=0;try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__cls+=e.value}).observe({type:"layout-shift",buffered:true});window.__clsSupported=true}catch(e){window.__clsSupported=false}</script>`
   ),
 };
+
+// Emphasis: each text twice, with `<em>` and with `<span data-word>` in its place
+const EM_PRESETS = ["", "editorial", "magazine", "book", "luxury", "ui", "slide", "lp", "docs", "poster"];
+const EM_TEXTS = {
+  prose: "駅前の古い喫茶店では、朝の七時から<em>焼きたて</em>のパンが並びます。昼を過ぎると席が空くので、本を読むなら<em>雨の<span>午後</span></em>がいちばんよい時間です。",
+  heading: "川ぞいの町で見つけた、<em>小さな</em>本屋と<em>灯り</em>のこと",
+};
+const emSection = (key, attrs, css = "") =>
+  ["horizontal", "vertical"]
+    .map((direction) => {
+      const cls = direction === "vertical" ? " ed-vertical" : "";
+      const size = direction === "vertical" ? "height" : "width";
+      const pair = (tag, kind, t, css) =>
+        ["em", "span"]
+          .map((w) => `<${tag} class="${kind}${cls}" data-as="${w}" style="${size}:14em;${css}">${formatEditorialHtml(w === "em" ? t : t.replaceAll("<em>", "<span data-word>").replaceAll("</em>", "</span>"), { direction })}</${tag}>`)
+          .join("");
+      return `<section data-em="${key} ${direction}" ${attrs}${direction === "vertical" ? ' style="writing-mode:vertical-rl"' : ""}>${pair("p", "ed-prose", EM_TEXTS.prose, css)}${pair("p", "ed-lead", EM_TEXTS.prose, css)}${pair("h2", "ed-heading", EM_TEXTS.heading, "font-size:28px")}</section>`;
+    })
+    .join("\n");
+PAGES["emphasis.html"] = page(
+  "emphasis",
+  [
+    ...EM_PRESETS.map((p) => emSection(p || "no preset", p ? `data-ed-preset="${p}"` : "")),
+    emSection("tall font", 'data-ed-preset="book" class="em-tall"'),
+    emSection("own tight", 'data-ed-preset="editorial"', "line-height:1.5"),
+    emSection("own loose", 'data-ed-preset="editorial"', "line-height:2"),
+    `<div style="--ed-em-mark:filled dot">${emSection("asked", 'data-ed-preset="docs"')}${emSection("asked, tall font", 'data-ed-preset="book" class="em-tall"')}${emSection("bold", 'data-ed-preset="book" data-ed-em="bold"')}${emSection("plain", 'data-ed-preset="book" data-ed-em="none"')}</div>`,
+    `<div style="--ed-heading-em-mark:filled dot">${emSection("asked for headings", 'data-ed-preset="ui"')}</div>`,
+  ].join("\n") + `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = () => m.fitProseParagraphs(document, { force: true }); window.__ready = true;</script>`,
+  `<style>@font-face{font-family:TallFirst;src:url(/tests/fixtures/box-latin.ttf)} .em-tall :is(p,h2){font-family:TallFirst,"Noto Sans CJK JP","Noto Sans JP","Hiragino Sans",sans-serif !important}</style>`
+);
 
 const JUSTIFY_PROSE = [
   "XBRは、問い合わせフォームの「お問い合わせください」を、その場で金額が出るQuote Simulatorに置き換えます。導入は最短2週間、初期費用は30万円から。SlackやGoogle Sheets、kintoneともつながり、月120件の見積もりを8割ほど自動化した例もあります。",
@@ -578,8 +613,9 @@ for (const name of BROWSERS) {
   else pass("integrity: no U+2060");
   if (f.heading !== "和文組版の新しい基準とAI") fail(name, "integrity", `heading textContent is ${JSON.stringify(f.heading)}`);
   else pass("integrity: heading text once");
-  if (!/sesame|dot|circle/.test(f.emMark) && Number(f.emWeight) < 600) fail(name, "emphasis", `em has no mark (${f.emMark}) and weight ${f.emWeight}`);
-  else pass("emphasis visible", f.emMark);
+  // This page runs no script: WebKit sets no marks until one has looked at the font
+  if (/sesame|dot|circle/.test(f.emMark) !== (name !== "webkit")) fail(name, "emphasis", `marks without scripts: ${f.emMark}`);
+  else pass("emphasis without scripts", f.emMark);
   if (f.emPitch.max - f.emPitch.min > (name === "webkit" ? 0.5 : 1.5)) fail(name, "emphasis", `line pitch ${f.emPitch.min}–${f.emPitch.max}px`);
   else pass("emphasis keeps line pitch", `${f.emPitch.min.toFixed(1)}–${f.emPitch.max.toFixed(1)}px`);
   if (!(f.emPitchV.n > 1) || f.emPitchV.max - f.emPitchV.min > (name === "webkit" ? 0.5 : 1.5)) fail(name, "emphasis", `vertical: line pitch ${f.emPitchV.min}–${f.emPitchV.max}px`);
@@ -591,6 +627,101 @@ for (const name of BROWSERS) {
   if (f.punctEngine > f.punctRaw + 1) fail(name, "punct", `engine ${f.punctEngine}px wider than plain ${f.punctRaw}px`);
   else pass("punctuation spacing", `engine ${f.punctEngine.toFixed(1)}px, plain ${f.punctRaw.toFixed(1)}px`);
   await tab.screenshot({ path: path.join(OUT, `${name}-features.png`), fullPage: true });
+
+  // 3. emphasis, by preset
+  await tab.goto(`${BASE}/emphasis.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const eg = await tab.evaluate((webkit) => {
+    const out = { issues: [], total: 0, dotted: 0 };
+    const range = document.createRange();
+    // Where every character of a paragraph stands, and the centre of each line from those outside the emphasis
+    const read = (el, vertical) => {
+      const box = el.getBoundingClientRect();
+      const places = [];
+      const lines = [];
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        for (let i = 0; i < n.nodeValue.length; i++) {
+          if (!/[ぁ-んァ-ヶ一-龠]/.test(n.nodeValue[i])) continue;
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          const b = range.getBoundingClientRect();
+          const at = vertical ? box.right - (b.left + b.right) / 2 : (b.top + b.bottom) / 2 - box.top;
+          places.push([at, vertical ? b.top - box.top : b.left - box.left]);
+          if (n.parentElement.closest("em, [data-word]")) continue;
+          if (!lines.length || at - lines[lines.length - 1] > (vertical ? b.width : b.height) * 0.6) lines.push(at);
+        }
+      }
+      const steps = lines.slice(1).map((x, i) => x - lines[i]);
+      return { places, spread: Math.max(...steps) - Math.min(...steps), lines: lines.length };
+    };
+    const markOf = (el) => {
+      const cs = getComputedStyle(el);
+      return cs.textEmphasisStyle || cs.webkitTextEmphasisStyle || "none";
+    };
+    // How far the first font of the list reaches above the baseline
+    const tall = (el) => {
+      const probe = document.createElement("div");
+      probe.style.cssText = `position:absolute;visibility:hidden;writing-mode:horizontal-tb;line-height:normal;font:100px ${getComputedStyle(el).fontFamily}`;
+      probe.innerHTML = '<span>国</span><i style="display:inline-block"></i>';
+      document.body.appendChild(probe);
+      const up = (probe.lastChild.getBoundingClientRect().bottom - probe.firstChild.getBoundingClientRect().top) / 100;
+      probe.remove();
+      return up;
+    };
+    const check = (when) => {
+      for (const sec of document.querySelectorAll("[data-em]")) {
+        const [, key, direction] = sec.dataset.em.match(/^(.*) (\w+)$/);
+        const vertical = direction === "vertical";
+        const reading = /^(no preset|editorial|magazine|book|luxury|tall font|own tight|own loose)$/.test(key);
+        for (const el of sec.querySelectorAll('[data-as="em"]')) {
+          const heading = el.classList.contains("ed-heading");
+          const id = `${when} ${key} ${direction} ${el.className.split(" ")[0]}`;
+          const em = el.querySelector("em");
+          const mark = markOf(em);
+          const dotted = mark !== "none";
+          const cs = getComputedStyle(em);
+          const own = getComputedStyle(el);
+          const leading = parseFloat(own.lineHeight) / parseFloat(own.fontSize);
+          let want = heading ? key === "asked for headings" : reading || /^asked(, tall font)?$/.test(key);
+          if (reading && want) {
+            // A line height in the `style` of the paragraph: no dots until the script has seen it
+            if (leading < 1.749 || (when === "before" && key.startsWith("own"))) want = false;
+            if (webkit) {
+              const up = tall(el);
+              if (when === "before" || up > 1.05) want = false;
+              // In between, whether the dots stand nearer to their own word decides
+              else if (up > 0.95 || leading < 1.8) want = dotted;
+            }
+          }
+          out.total++;
+          if (dotted) out.dotted++;
+          if (dotted !== want) out.issues.push(`${id}: ${mark}`);
+          if (dotted && /^asked/.test(key) && !/dot/.test(mark)) out.issues.push(`${id}: ${mark} for a filled dot`);
+          if (cs.fontStyle !== "normal") out.issues.push(`${id}: ${cs.fontStyle}`);
+          const weight = key === "bold" ? "700" : own.fontWeight;
+          if (cs.fontWeight !== weight) out.issues.push(`${id}: weight ${cs.fontWeight}, not ${weight}`);
+          // Asked for between lines set tight: the room there is the author's to give
+          if (dotted && want && leading < 1.749) continue;
+          const a = read(el, vertical);
+          const b = read(el.nextElementSibling, vertical);
+          if (a.lines < 2) out.issues.push(`${id}: ${a.lines} line`);
+          if (!heading && a.spread > (webkit ? 0.5 : 1.5)) out.issues.push(`${id}: line pitch varies by ${a.spread.toFixed(2)}px`);
+          const off = Math.max(...a.places.map((p, i) => Math.max(Math.abs(p[0] - b.places[i][0]), Math.abs(p[1] - b.places[i][1]))));
+          if (key !== "bold" && off > (dotted ? 1.5 : 0.1)) out.issues.push(`${id}: ${off.toFixed(2)}px from the text without em`);
+        }
+      }
+    };
+    check("before");
+    window.__fit();
+    check("after");
+    return out;
+  }, name === "webkit");
+  await tab.screenshot({ path: path.join(OUT, `${name}-emphasis.png`) });
+  if (eg.issues.length) fail(name, "emphasis", `${eg.issues.length} of ${eg.total}, e.g. ${eg.issues.slice(0, 6).join("; ")}`);
+  else pass("emphasis by preset", `${eg.dotted} of ${eg.total} words marked, the others set as without em`);
 
   // 8–9. justify + words
   await tab.setViewportSize({ width: 1000, height: 1400 });

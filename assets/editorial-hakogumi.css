@@ -53,7 +53,8 @@ body {
 }
 
 /* Prevent browser synthetic oblique shearing on Japanese glyphs: emphasis is set with sesame dots (圏点),
-   matching editorial-web.css. Set `--ed-em-mark: none` to get plain text back. */
+   like body text in editorial-web.css. Set `--ed-em-mark: none` to get plain text back. Headings are set too tight
+   for the dots and go without (`--ed-heading-em-mark` sets them there). */
 em {
     font-style: normal;
     -webkit-text-emphasis: var(--ed-em-mark, filled sesame);
@@ -61,6 +62,11 @@ em {
     -webkit-text-emphasis-position: over right;
     text-emphasis-position: over right;
     text-box: trim-both cap alphabetic;
+}
+
+:is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {
+    -webkit-text-emphasis: var(--ed-heading-em-mark, none);
+    text-emphasis: var(--ed-heading-em-mark, none);
 }
 
 ruby {

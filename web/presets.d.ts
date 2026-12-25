@@ -57,6 +57,8 @@ export interface MediumPreset {
     lineHeight: number;
     /** Line-break level of body text: book, magazine, docs `char`; editorial, lp, luxury `word`; ui, slide, poster `phrase`. */
     breakLevel: BreakLevelName;
+    /** 圏点 (sesame dots) on `<em>` in body text and leads: editorial, magazine, book, luxury. */
+    emphasisDots: boolean;
     /** A number of three or more digits in vertical text: `upright` (全角で一字ずつ) for the book standard, else `sideways`. */
     verticalFigures: VerticalFigures;
     justify: boolean;

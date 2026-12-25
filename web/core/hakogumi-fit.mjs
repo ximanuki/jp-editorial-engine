@@ -3757,9 +3757,98 @@ export function alignVerticalFigures(root = typeof document !== "undefined" ? do
   return changed;
 }
 
+/** Here the stylesheet sets no dots by itself, in any browser. */
+const _EM_WAITING_SEL = ':is(.ed-prose, .ed-lead)[style*="line-height:"]';
+const _EM_HEADING_SEL = "h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical";
+/** Leading (line height over font size) the dots of 圏点 need between two lines. */
+const _EM_MIN_LEADING = 1.75;
+/**
+ * Safari draws the dots at the top of the first font of the list, whatever draws the character. That font may reach up
+ * to 1.05em above the baseline; in a taller one the dots stand by the line before.
+ */
+const _EM_MAX_ASCENT = 1.05;
+
+/**
+ * 圏点 on `<em>` where they fit, by the custom property `--ed-em-fits` on the element (`editorial-web.css` reads it).
+ *
+ * In every browser a line set tighter than 1.75 has no room for them; a paragraph with a `line-height` in its `style` gets
+ * them here, where there is room, and not from the stylesheet. In Safari the stylesheet sets none by itself: here
+ * the height of the first font is read from a box (no `<canvas>`, no font names), and the dots are set where they come
+ * out nearer to their own character than to the line before. The line pitch is the same with and without them.
+ * `--ed-em-mark` and `data-ed-em` go before all of this. `fitProseParagraphs` and `hydrateOpticalElements` call it.
+ *
+ * @returns {number} `<em>` elements whose setting changed
+ */
+export function settleEmphasisMarks(root = typeof document !== "undefined" ? document : null, opts = {}) {
+  if (!root || typeof document === "undefined" || !root.querySelectorAll) return 0;
+  const words = Array.from(root.querySelectorAll("em")).filter((em) => em.closest(".ed-prose, .ed-lead, .ed-container") && !em.closest(_EM_HEADING_SEL));
+  if (!words.length) return 0;
+  const safari = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("hanging-punctuation", "first");
+  const jobs = words.map((em) => {
+    const own = getComputedStyle(em);
+    // In Safari the stylesheet takes the line height of `em` itself away
+    let around = em.parentElement;
+    while (around.closest("em")) around = around.closest("em").parentElement;
+    return {
+      em,
+      waiting: Boolean(em.closest(_EM_WAITING_SEL)),
+      asked: own.getPropertyValue("--ed-em-mark").trim() !== "" || Boolean(em.closest("[data-ed-em]")),
+      mark: own.getPropertyValue("--ed-em-auto").trim() || "filled sesame",
+      font: own.fontFamily,
+      weight: own.fontWeight,
+      lang: em.closest("[lang]")?.getAttribute("lang") || "",
+      leading: parseFloat(getComputedStyle(around).lineHeight) / parseFloat(own.fontSize),
+    };
+  });
+
+  const ascents = new Map();
+  const fontOf = (j) => `${j.font}|${j.weight}|${j.lang}`;
+  if (safari) {
+    const host = document.createElement("div");
+    host.setAttribute("aria-hidden", "true");
+    host.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;writing-mode:horizontal-tb;line-height:normal;font-size:100px";
+    host.innerHTML = '<span>\u56fd</span><i style="display:inline-block;width:0;height:0"></i>';
+    document.documentElement.appendChild(host);
+    try {
+      for (const j of jobs) {
+        if (ascents.has(fontOf(j))) continue;
+        host.lang = j.lang;
+        host.style.fontFamily = j.font;
+        host.style.fontWeight = j.weight;
+        ascents.set(fontOf(j), (host.lastChild.getBoundingClientRect().bottom - host.firstChild.getBoundingClientRect().top) / 100);
+      }
+    } finally {
+      host.remove();
+    }
+  }
+
+  let changed = 0;
+  for (const j of jobs) {
+    const roomy = j.leading >= _EM_MIN_LEADING - 1e-3;
+    let next = j.asked ? "" : !roomy ? "none" : j.waiting && j.mark !== "none" ? j.mark : "";
+    if (safari && !j.asked) {
+      // The dot stands (ascent - 0.63em) off its own character and (leading - ascent - 0.56em) off the line before
+      const ascent = ascents.get(fontOf(j));
+      next = roomy && j.mark !== "none" && ascent > 0 && ascent <= Math.min(_EM_MAX_ASCENT, j.leading / 2 + 0.035) ? j.mark : "";
+    }
+    if (j.em.style.getPropertyValue("--ed-em-fits").trim() === next) continue;
+    if (next) j.em.style.setProperty("--ed-em-fits", next);
+    else {
+      j.em.style.removeProperty("--ed-em-fits");
+      if (!j.em.getAttribute("style")) j.em.removeAttribute("style");
+    }
+    changed++;
+  }
+  if (safari && !opts.settled && document.fonts && document.fonts.status === "loading") {
+    document.fonts.ready.then(() => settleEmphasisMarks(root, { settled: true }));
+  }
+  return changed;
+}
+
 export function fitProseParagraphs(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined") return 0;
   alignVerticalFigures(root, { force: Boolean(opts.force) });
+  settleEmphasisMarks(root);
   const sel = typeof opts.selector === "string" && opts.selector ? opts.selector : _DEFAULT_SELECTOR;
   const chosen = root.querySelectorAll ? Array.from(root.querySelectorAll(sel)) : [];
   if (!chosen.length) return 0;

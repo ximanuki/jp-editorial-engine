@@ -636,6 +636,12 @@ export declare function hydrateOpticalElements(
  * call it. Returns the number of figures whose offset changed.
  */
 export declare function alignVerticalFigures(root?: ParentNode | null, opts?: { force?: boolean }): number;
+/**
+ * 圏点 on `<em>`: sets `--ed-em-fits` where the dots have room between the lines and, in Safari, where the first font of
+ * the list puts them next to their own word. The line pitch does not change. `fitProseParagraphs` and
+ * `hydrateOpticalElements` call it. Returns the number of `<em>` elements whose setting changed.
+ */
+export declare function settleEmphasisMarks(root?: ParentNode | null): number;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
 export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 

@@ -77,6 +77,7 @@
   --ed-measure-min: 28ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
+  --ed-em-auto: none;
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
@@ -96,6 +97,7 @@
   --ed-measure-min: 30ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.4;
+  --ed-em-auto: none;
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
@@ -116,6 +118,7 @@
   --ed-measure-min: 32ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: filled sesame;
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
@@ -136,6 +139,7 @@
   --ed-measure-min: 32ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: filled sesame;
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
@@ -156,6 +160,7 @@
   --ed-measure-min: 22ic;
   --ed-measure-max: 34ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: filled sesame;
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
@@ -176,6 +181,7 @@
   --ed-measure-min: 24ic;
   --ed-measure-max: 36ic;
   --ed-caps-tracking-ratio: 0.55;
+  --ed-em-auto: filled sesame;
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
@@ -196,6 +202,7 @@
   --ed-measure-min: 20ic;
   --ed-measure-max: 32ic;
   --ed-caps-tracking-ratio: 0.6;
+  --ed-em-auto: none;
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
@@ -215,6 +222,7 @@
   --ed-measure-min: 36ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
+  --ed-em-auto: none;
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
@@ -235,6 +243,7 @@
   --ed-measure-min: 18ic;
   --ed-measure-max: 30ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: none;
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
@@ -721,40 +730,72 @@ u .ed-latin,
   --ed-split-ws: var(--ed-break-split, normal);
 }
 
-/* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em`
-   gets sesame dots instead and `strong` keeps its weight: the two stay distinguishable.
-   - `--ed-em-mark` picks the mark (`filled sesame` default, `filled dot`, `open sesame`, `none`).
-   - `[data-ed-em="bold"]` on any ancestor switches `em` to bold, `[data-ed-em="none"]` to plain text.
-   - `text-box` trims the emphasised box to its cap height so WebKit, which otherwise adds the mark's height
-     to that one line, keeps the paragraph's line pitch (Chromium already sets the mark in the leading). */
+/* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em` is upright,
+   and in text meant for reading it gets sesame dots; `strong` keeps its weight, so the two stay distinguishable.
+   - Dots stand in the leading, so they are set only where they fit: in body text and leads of `editorial`, `magazine`,
+     `book` and `luxury`, and without a preset. `em` is plain text in the tighter presets and in headings.
+   - Safari puts them as far from the word as the first font of the list is tall, over some fonts next to the line
+     before. `settleEmphasisMarks` (run by `fitProseParagraphs` and `hydrateOpticalElements`) sets them there
+     (`--ed-em-fits`) once it has seen that they stand by their own word; until then, and without scripts, there are none.
+     A paragraph with a `line-height` of its own in its `style` waits for that in every browser: set tight, it has no
+     room for dots, and taking them away again would move the text below.
+   - `--ed-em-mark` picks the mark for body text (`filled sesame`, `filled dot`, `open sesame`, `none`) and sets it at
+     every preset and in Safari too. `--ed-heading-em-mark` does it for headings, which need a loose line height for it.
+   - `[data-ed-em="bold"]` on any ancestor switches `em` to bold, `[data-ed-em="none"]` to plain text. */
 .ed-prose em,
 .ed-lead em,
 .ed-heading em,
 .ed-container em {
   font-style: normal;
-  -webkit-text-emphasis: var(--ed-em-mark, filled sesame);
-  text-emphasis: var(--ed-em-mark, filled sesame);
+  -webkit-text-emphasis: var(--ed-em-mark, var(--ed-em-fits, var(--ed-em-auto, filled sesame)));
+  text-emphasis: var(--ed-em-mark, var(--ed-em-fits, var(--ed-em-auto, filled sesame)));
   -webkit-text-emphasis-position: over right;
   text-emphasis-position: over right;
-  text-box: trim-both cap alphabetic;
 }
-/* WebKit (the one engine with `hanging-punctuation`) still adds up to 2.2px where the font's cap height leaves no
-   room for the mark, so there the box is trimmed to the x-height. `line-height: 0` does nothing for it, and in
-   Firefox it widens the line; Chromium would round some marks 1px higher with `ex`. */
+:is(.ed-prose, .ed-lead)[style*="line-height:"] em {
+  --ed-em-fits: none;
+}
+/* WebKit (the one engine with `hanging-punctuation`) adds the height of the marks to the line, up to 9px. The word and
+   the boxes in it are trimmed to the x-height, take no line height, and, where there are marks (`--ed-em-drop: 1`), hang
+   lower on the line: the marks find room in the leading, and the offset draws all of it back where it belongs. */
 @supports (hanging-punctuation: first) {
   .ed-prose em,
   .ed-lead em,
   .ed-heading em,
   .ed-container em {
-    text-box-edge: ex alphabetic;
-  }
-  /* In vertical text Safari (27) trims nothing on the side of the marks, and the line grows by 3 to 4px. There the word is
-     hung lower on the line, where the marks find room in the leading, and drawn back where it belongs. */
-  .ed-vertical em {
+    -webkit-text-emphasis: var(--ed-em-mark, var(--ed-em-fits, none));
+    text-emphasis: var(--ed-em-mark, var(--ed-em-fits, none));
     line-height: 0;
-    vertical-align: -0.3em;
+    vertical-align: calc(var(--ed-em-drop, 0) * -0.2em);
     position: relative;
-    left: 0.3em;
+    top: calc(var(--ed-em-drop, 0) * -0.2em);
+  }
+  .ed-vertical em {
+    vertical-align: calc(var(--ed-em-drop, 0) * -0.45em);
+    top: 0;
+    left: calc(var(--ed-em-drop, 0) * 0.45em);
+  }
+  :is(.ed-prose, .ed-lead, .ed-heading, .ed-container) :is(em, em :not(code, kbd, samp, mark, rt)) {
+    text-box: trim-both ex alphabetic;
+  }
+  em[style*="--ed-em-fits:"],
+  em[style*="--ed-em-mark:"] {
+    --ed-em-drop: 1;
+  }
+  @container style(--ed-em-mark) and (not style(--ed-em-mark: none)) {
+    em:not([style*="--ed-em-mark:"]) {
+      --ed-em-drop: 1;
+    }
+  }
+}
+:is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {
+  -webkit-text-emphasis: var(--ed-heading-em-mark, none);
+  text-emphasis: var(--ed-heading-em-mark, none);
+  --ed-em-drop: 0;
+}
+@container style(--ed-heading-em-mark) and (not style(--ed-heading-em-mark: none)) {
+  :is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {
+    --ed-em-drop: 1;
   }
 }
 /* Dots over Latin words read as noise: Latin inside `em` is set in the font's real italic instead. */
@@ -765,16 +806,24 @@ u .ed-latin,
   text-emphasis: none;
   font-style: italic;
 }
+.ed-prose em :is(code, kbd, samp),
+.ed-lead em :is(code, kbd, samp),
+.ed-container em :is(code, kbd, samp) {
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+}
 [data-ed-em="bold"] em,
 em[data-ed-em="bold"] {
   -webkit-text-emphasis: none;
   text-emphasis: none;
+  --ed-em-drop: 0;
   font-weight: 700;
 }
 [data-ed-em="none"] em,
 em[data-ed-em="none"] {
   -webkit-text-emphasis: none;
   text-emphasis: none;
+  --ed-em-drop: 0;
 }
 
 /* 8. Ruby (JLREQ §3.3). Mono/group ruby set over (right in vertical), half size, untracked.

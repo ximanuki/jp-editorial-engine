@@ -363,8 +363,12 @@ test("editorial-web.css sets the measure in ic and keeps every preset in sync wi
     assert.ok(block, name);
     assert.ok(block[0].includes(`--ed-measure-max: ${p.prose.measureIc[1]}ic;`), `${name} measure max`);
     assert.ok(block[0].includes(`--ed-measure-min: ${p.prose.measureIc[0]}ic;`), `${name} measure min`);
+    const dots = `--ed-em-auto: ${p.prose.emphasisDots ? "filled sesame" : "none"};`;
+    assert.ok(block[0].includes(dots) && presetsMod.formatPresetCss(name).includes(dots), `${name} emphasis`);
   }
   assert.ok(css.includes("max-inline-size: var(--ed-measure-max, 40ic)"));
+  const dotted = presetsMod.MEDIUM_PRESET_NAMES.filter((name) => presetsMod.getMediumPreset(name).prose.emphasisDots);
+  assert.deepEqual([...dotted].sort(), ["book", "editorial", "luxury", "magazine"], "圏点 only where text is set for reading");
 });
 
 test("preset, orthogonal tracking, and numeric tone emit consistent attributes in HTML and Rehype", () => {

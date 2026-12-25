@@ -19,6 +19,9 @@
  *   - `phrase` ui, slide, poster — left-aligned, breaks at phrase boundaries only
  * The stylesheet carries the same choice per `[data-ed-preset]`; the markup is identical at every level.
  *
+ * Emphasis: `prose.emphasisDots` says whether `<em>` gets 圏点 in body text and leads. They stand in the leading, so
+ * only the presets made for reading have them.
+ *
  * Vertical figures: `prose.verticalFigures` says how a number of three or more digits stands in vertical text:
  * `upright` (全角で一字ずつ, the book standard) or `sideways` (横倒し). One- and two-digit numbers are always
  * 縦中横; a number joined by symbols (`10:30`, `¥12,800`) always lies sideways as one group.
@@ -61,7 +64,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.85, trackingEm: 0, lineHeight: 1.28 },
     lead: { trackingEm: 0.005, lineHeight: 1.6 },
-    prose: { trackingEm: 0.005, lineHeight: 1.65, breakLevel: "phrase", verticalFigures: "sideways", justify: false, measureCh: [28, 42], measureIc: [28, 40] },
+    prose: { trackingEm: 0.005, lineHeight: 1.65, breakLevel: "phrase", emphasisDots: false, verticalFigures: "sideways", justify: false, measureCh: [28, 42], measureIc: [28, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 3,
     tcy: true,
@@ -79,7 +82,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: -0.01, lineHeight: 1.16 },
     lead: { trackingEm: 0.015, lineHeight: 1.7 },
-    prose: { trackingEm: 0.015, lineHeight: 1.78, breakLevel: "word", verticalFigures: "sideways", justify: true, measureCh: [30, 40], measureIc: [30, 40] },
+    prose: { trackingEm: 0.015, lineHeight: 1.78, breakLevel: "word", emphasisDots: false, verticalFigures: "sideways", justify: true, measureCh: [30, 40], measureIc: [30, 40] },
     caps: { trackingRatio: 0.4 },
     minTailChars: 4,
     tcy: true,
@@ -97,7 +100,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.8, trackingEm: 0.01, lineHeight: 1.3 },
     lead: { trackingEm: 0.018, lineHeight: 1.78 },
-    prose: { trackingEm: 0.018, lineHeight: 1.85, breakLevel: "word", verticalFigures: "sideways", justify: true, measureCh: [32, 42], measureIc: [32, 40] },
+    prose: { trackingEm: 0.018, lineHeight: 1.85, breakLevel: "word", emphasisDots: true, verticalFigures: "sideways", justify: true, measureCh: [32, 42], measureIc: [32, 40] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -115,7 +118,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.55, trackingEm: 0.035, lineHeight: 1.42 },
     lead: { trackingEm: 0.028, lineHeight: 1.88 },
-    prose: { trackingEm: 0.028, lineHeight: 1.95, breakLevel: "char", verticalFigures: "upright", justify: true, measureCh: [32, 40], measureIc: [32, 40] },
+    prose: { trackingEm: 0.028, lineHeight: 1.95, breakLevel: "char", emphasisDots: true, verticalFigures: "upright", justify: true, measureCh: [32, 40], measureIc: [32, 40] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -133,7 +136,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.045, lineHeight: 1.24 },
     lead: { trackingEm: 0.025, lineHeight: 1.78 },
-    prose: { trackingEm: 0.02, lineHeight: 1.82, breakLevel: "char", verticalFigures: "upright", justify: true, measureCh: [22, 34], measureIc: [22, 34] },
+    prose: { trackingEm: 0.02, lineHeight: 1.82, breakLevel: "char", emphasisDots: true, verticalFigures: "upright", justify: true, measureCh: [22, 34], measureIc: [22, 34] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -151,7 +154,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.14, lineHeight: 1.45 },
     lead: { trackingEm: 0.06, lineHeight: 1.95 },
-    prose: { trackingEm: 0.045, lineHeight: 2.05, breakLevel: "word", verticalFigures: "sideways", justify: true, measureCh: [24, 36], measureIc: [24, 36] },
+    prose: { trackingEm: 0.045, lineHeight: 2.05, breakLevel: "word", emphasisDots: true, verticalFigures: "sideways", justify: true, measureCh: [24, 36], measureIc: [24, 36] },
     caps: { trackingRatio: 0.55 },
     minTailChars: 5,
     tcy: true,
@@ -169,7 +172,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 1.0, trackingEm: 0.18, lineHeight: 1.18 },
     lead: { trackingEm: 0.08, lineHeight: 1.72 },
-    prose: { trackingEm: 0.03, lineHeight: 1.75, breakLevel: "phrase", verticalFigures: "sideways", justify: false, measureCh: [20, 32], measureIc: [20, 32] },
+    prose: { trackingEm: 0.03, lineHeight: 1.75, breakLevel: "phrase", emphasisDots: false, verticalFigures: "sideways", justify: false, measureCh: [20, 32], measureIc: [20, 32] },
     caps: { trackingRatio: 0.6 },
     minTailChars: 4,
     tcy: true,
@@ -187,7 +190,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.7, trackingEm: 0.005, lineHeight: 1.34 },
     lead: { trackingEm: 0.012, lineHeight: 1.7 },
-    prose: { trackingEm: 0.012, lineHeight: 1.76, breakLevel: "char", verticalFigures: "upright", justify: true, measureCh: [38, 48], measureIc: [36, 40] },
+    prose: { trackingEm: 0.012, lineHeight: 1.76, breakLevel: "char", emphasisDots: false, verticalFigures: "upright", justify: true, measureCh: [38, 48], measureIc: [36, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 4,
     tcy: true,
@@ -205,7 +208,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: 0.02, lineHeight: 1.22 },
     lead: { trackingEm: 0.02, lineHeight: 1.55 },
-    prose: { trackingEm: 0.015, lineHeight: 1.6, breakLevel: "phrase", verticalFigures: "sideways", justify: false, measureCh: [18, 30], measureIc: [18, 30] },
+    prose: { trackingEm: 0.015, lineHeight: 1.6, breakLevel: "phrase", emphasisDots: false, verticalFigures: "sideways", justify: false, measureCh: [18, 30], measureIc: [18, 30] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -407,6 +410,7 @@ export function formatPresetCss(name, options = {}) {
     `  --ed-measure-min: ${preset.prose.measureIc[0]}ic;`,
     `  --ed-measure-max: ${preset.prose.measureIc[1]}ic;`,
     `  --ed-caps-tracking-ratio: ${preset.caps.trackingRatio};`,
+    `  --ed-em-auto: ${preset.prose.emphasisDots ? "filled sesame" : "none"};`,
     ...formatBreakLevelCss(levelId),
     `}`,
   ].join("\n");

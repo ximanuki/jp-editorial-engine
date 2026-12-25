@@ -638,18 +638,24 @@ test("vertical figures: body and heading markup keep the source text; the styles
   assert.equal(estimateNaturalEm("2026年版", true, { uprightFigures: true }), 6);
 });
 
-test("vertical emphasis in Safari: the word is hung lower on its line and drawn back by the same amount", () => {
+test("emphasis in Safari: a word with marks is hung lower on its line and drawn back by the same amount", () => {
   // Playwright's WebKit does not widen the line, so the browser regression would not miss this rule
   const css = readRel("../assets/editorial-web.css");
-  const from = css.indexOf(".ed-vertical em {");
-  assert.ok(from > 0);
-  const rule = css.slice(from, css.indexOf("}", from));
-  const em = (prop) => Number(rule.match(new RegExp(`\\b${prop}: (-?[\\d.]+)`))[1]);
-  assert.equal(em("line-height"), 0);
-  assert.ok(em("vertical-align") < 0, rule);
-  assert.equal(em("vertical-align") + em("left"), 0, rule);
-  const before = css.slice(0, from);
-  assert.ok(before.lastIndexOf("@supports (hanging-punctuation: first)") > before.lastIndexOf("\n}"), "for Safari alone");
+  const block = css.slice(css.indexOf("@supports (hanging-punctuation: first)", css.indexOf("\n.ed-prose em,")));
+  const safari = block.slice(0, block.indexOf("\n}"));
+  const ruleOf = (sel) => safari.slice(safari.indexOf(sel), safari.indexOf("}", safari.indexOf(sel)));
+  const shift = (rule, prop) => Number(rule.match(new RegExp(`\\b${prop}: calc\\(var\\(--ed-em-drop, 0\\) \\* (-?[\\d.]+)em\\)`))[1]);
+  const across = ruleOf(".ed-prose em,");
+  const down = ruleOf(".ed-vertical em {");
+  assert.match(across, /line-height: 0;/);
+  assert.ok(shift(across, "vertical-align") < 0, across);
+  assert.equal(shift(across, "vertical-align"), shift(across, "top"), across);
+  assert.ok(shift(down, "vertical-align") < 0, down);
+  assert.equal(shift(down, "vertical-align") + shift(down, "left"), 0, down);
+  assert.match(down, /\btop: 0;/);
+  // Only with marks: without them the word stays where plain text stands, to the pixel
+  assert.match(ruleOf('em[style*="--ed-em-fits:"]'), /--ed-em-drop: 1/);
+  assert.match(css, /:is\(h1[^{]*\) em \{[^}]*--ed-em-drop: 0/);
 });
 
 let hasChrome = false;
