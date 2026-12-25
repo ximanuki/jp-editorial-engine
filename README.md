@@ -213,6 +213,25 @@ const { preset } = recommendMediumPreset("京都の老舗旅館のティザーLP
 console.log(formatPresetCss(preset.id));
 ```
 
+#### 名前付きフォント組み合わせ（`jp-editorial-engine/pairings`）
+
+和欧の大きさは `autoCalibrateWao()` がどの組み合わせでも実測で解きますが、見本で目で詰めて決めた組み合わせは、その値のまま呼び出せるよう名前付きで登録しています。使うかどうかは任意で、エンジンや媒体プリセットの既定値は変わりません。フォント本体は同梱せず、それぞれの配布元（Google Fonts / npm）から読み込みます（どちらも SIL OFL 1.1）。
+
+| `pairing` | 和文 | 欧文 | `size-adjust` | 太さ（`font-weight` → 和文） | 光学サイズ | 可変軸 | 向く媒体 |
+| :--- | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
+| `line-seed-allo` | LINE Seed JP | Allo 1.2.5（Inter 4.1 ベース） | `98%` | `150→100` / `400` / `700` / `900→800` | `none` | `ROND 50` | `ui`・`lp`・`slide` |
+
+- `98%` は LINE Seed JP 純正欧文との x ハイト合わせ（`92.7%`）と大文字合わせ（`102.7%`）の中間です。`computeWaoHarmonyFromMetrics()` に同じ実測値を入れても約 `97.9%` になります。
+- 大きさは欧文の `@font-face { size-adjust }` で 1 回だけ掛けるため、出力 CSS は `--ed-latin-scale: 1` / `--ed-latin-shift: 0em` に固定します。同じ範囲で `autoCalibrateWao()` は併用しないでください。
+- 欧文の `unicode-range` はラテン文字（`U+0020-007E, U+00A0-00FF, U+0100-017F`）だけなので、ダッシュ `——`・三点リーダー `…`・引用符は和文の全角字形のままです。
+
+```js
+import { formatFontPairingCss } from "jp-editorial-engine/pairings";
+// npm i allo-font → fonts/webfonts/AlloVariable.woff2 を配信して src に指定
+const css = formatFontPairingCss("line-seed-allo", { selector: ":root", latinSrc: "/fonts/AlloVariable.woff2" });
+// 太さは --ed-font-weight-thin / -regular / -bold / -extrabold を使う（LINE Seed JP 側は 100/400/700/800 に自動で寄る）
+```
+
 ---
 
 <a id="performance--usage-guide"></a>
@@ -332,8 +351,10 @@ jp-editorial-engine/
 │   │   ├── optical-model.mjs        # Pure-math ASCII-only 2D pairwise contour gap model (zero DOM / zero tables)
 │   │   ├── hakogumi-fit.mjs         # Stage 1 pitch-dispersion fitter + Stage 2 zero-<br> Knuth-Plass composer (0 canvas)
 │   │   ├── presets.mjs              # 9 agent-ready medium presets, `recommendMediumPreset()`, `formatPresetCss()`
+│   │   ├── font-pairings.mjs        # Named eye-tuned (JP, Latin) pairings (`line-seed-allo`), `formatFontPairingCss()`
 │   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner, `strength` & `tone`/`tracking` resolvers
 │   ├── presets.d.ts                 # TypeScript declarations for `jp-editorial-engine/presets`
+│   ├── font-pairings.d.ts           # TypeScript declarations for `jp-editorial-engine/pairings`
 │   ├── editorial.mjs (.d.ts)        # Intl.Segmenter + compound/suffix/UAX#14 merger + 3-tier formatters + ruby guard
 │   ├── optical-kerning.mjs (.d.ts)  # Horizontal & vertical 2D <canvas> HTLS facade + `hydrateOpticalElements`
 │   ├── client.mjs (.d.ts)           # <EditorialClientHydrator> (MutationObserver SPA tracking + ResizeObserver)
@@ -344,6 +365,7 @@ jp-editorial-engine/
 │   ├── invariants.test.mjs          # Full-module ASCII pure-math / zero-table / GPOS / 0-canvas prose tests
 │   ├── optical-model.test.mjs       # 2D contour envelope, bypass, Euclidean stop & symmetry unit tests
 │   ├── wao-calibrate.test.mjs       # Companion-Latin scaling, baseline shift & word-space clamp tests
+│   ├── font-pairings.test.mjs       # Named pairing values, CSS weight matching, solver agreement & emitted CSS tests
 │   ├── hakogumi-audit.test.mjs      # Stage 1 dispersion, Stage 2 Knuth-Plass, React guard, code mitigation & prekern tests
 │   └── editorial-api.test.mjs       # API parity, `tcy: false`, `strength`, `kerningMap`, `<ruby>`, CLI parser tests
 ├── scripts/
