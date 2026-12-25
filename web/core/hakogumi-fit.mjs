@@ -752,14 +752,20 @@ export function unwrapParagraphBalance(el, opts = {}) {
   return count;
 }
 
-function _appendRectSegment(lines, text, r, fs, isVertical, chunkMeta = null) {
+function _appendRectSegment(lines, text, r, fs, isVertical, frames, chunkMeta = null) {
   const prev = lines[lines.length - 1];
-  const isNew = isVertical
-    ? !prev || Math.abs((r.left + r.right) * 0.5 - prev.cx) > fs * 0.85
-    : !prev || Math.abs((r.top + r.bottom) * 0.5 - prev.midY) > Math.max(4, fs * 0.45);
+  const frame = _frameAt(frames, isVertical ? r.top : r.left);
+  const isNew =
+    !prev ||
+    prev.frame !== frame ||
+    (prev.boxOnly
+      ? !_besideBox(prev, r, isVertical)
+      : isVertical
+        ? Math.abs((r.left + r.right) * 0.5 - prev.cx) > fs * 0.85
+        : Math.abs((r.top + r.bottom) * 0.5 - prev.midY) > Math.max(4, fs * 0.45));
   if (isNew) {
     const line = isVertical
-      ? { text, start: r.top, end: r.bottom, cx: (r.left + r.right) * 0.5, chunks: [] }
+      ? { text, start: r.top, end: r.bottom, cx: (r.left + r.right) * 0.5, frame, chunks: [] }
       : {
           text,
           start: r.left,
@@ -767,11 +773,13 @@ function _appendRectSegment(lines, text, r, fs, isVertical, chunkMeta = null) {
           top: r.top,
           midY: (r.top + r.bottom) * 0.5,
           height: r.height || fs,
+          frame,
           chunks: [],
         };
     if (chunkMeta) line.chunks.push(chunkMeta);
     lines.push(line);
   } else {
+    if (prev.boxOnly) _settleOnText(prev, r, fs, isVertical);
     prev.text += text;
     prev.start = Math.min(prev.start, isVertical ? r.top : r.left);
     prev.end = Math.max(prev.end, isVertical ? r.bottom : r.right);
@@ -790,6 +798,85 @@ function _appendRectSegment(lines, text, r, fs, isVertical, chunkMeta = null) {
       }
     }
   }
+}
+
+/** Does `r` stand on the line of the box that `line` begins with (no text on it yet)? */
+function _besideBox(line, r, isVertical) {
+  const [lo, hi, start] = isVertical ? [r.left, r.right, r.top] : [r.top, r.bottom, r.left];
+  return start >= line.end - 1 && lo < line.boxHi - 2 && hi > line.boxLo + 2;
+}
+
+function _settleOnText(line, r, fs, isVertical) {
+  line.boxOnly = false;
+  line.cx = (r.left + r.right) * 0.5;
+  line.midY = (r.top + r.bottom) * 0.5;
+  line.top = r.top;
+  line.height = (isVertical ? r.width : r.height) || fs;
+}
+
+/** Set an atomic inline box (an icon, an `inline-block`) on its line. Returns the line. */
+function _appendBox(lines, r, fs, isVertical, frames) {
+  const [lo, hi, start, end] = isVertical ? [r.left, r.right, r.top, r.bottom] : [r.top, r.bottom, r.left, r.right];
+  const frame = _frameAt(frames, start);
+  const prev = lines[lines.length - 1];
+  const mid = prev && (isVertical ? prev.cx : prev.midY);
+  if (prev && prev.frame === frame && start >= prev.end - 1 && (prev.boxOnly ? _besideBox(prev, r, isVertical) : mid > lo - fs * 0.4 && mid < hi + fs * 0.4)) {
+    prev.end = Math.max(prev.end, end);
+    return prev;
+  }
+  const line = { text: "", start, end, top: r.top, midY: (r.top + r.bottom) * 0.5, cx: (r.left + r.right) * 0.5, height: hi - lo, frame, boxOnly: true, boxLo: lo, boxHi: hi, chunks: [], chars: [] };
+  lines.push(line);
+  return line;
+}
+
+/**
+ * Where the lines of `el` run: `{ lo, hi }`, the two ends of its content on the inline axis, one for each column or page
+ * it is set across (`getBoundingClientRect` spans all of them). `outer`: with padding and border.
+ */
+function _framesOf(el, isVertical, cs = null) {
+  const { before, after, width, count, gap } = _measured && _measured.el === el ? (_measured.insets ||= _insetsOf(el, isVertical, cs)) : _insetsOf(el, isVertical, cs);
+  const rects = Array.from(el.getClientRects());
+  if (!rects.length) rects.push(el.getBoundingClientRect());
+  const frames = [];
+  for (const r of rects) {
+    const [a, b] = isVertical ? [r.top, r.bottom] : [r.left, r.right];
+    if (!frames.some((f) => Math.abs(f.lo - before - a) < 1)) frames.push({ lo: a + before, hi: b - after, outer: b - a });
+  }
+  if (frames.length === 1 && (width > 0 || count > 1)) {
+    // Columns of its own
+    const [{ lo, hi }] = frames;
+    const room = width > 0 ? Math.max(1, Math.floor((hi - lo + gap + 0.01) / (width + gap))) : Infinity;
+    const n = Math.min(room, count > 0 ? count : Infinity);
+    const size = (hi - lo - gap * (n - 1)) / n;
+    return Array.from({ length: n }, (_, i) => ({ lo: lo + i * (size + gap), hi: lo + i * (size + gap) + size, outer: size }));
+  }
+  return frames.sort((a, b) => a.lo - b.lo);
+}
+
+function _insetsOf(el, isVertical, cs) {
+  cs ||= getComputedStyle(el);
+  const px = (v) => parseFloat(v) || 0;
+  return {
+    before: isVertical ? px(cs.paddingTop) + px(cs.borderTopWidth) : px(cs.paddingLeft) + px(cs.borderLeftWidth),
+    after: isVertical ? px(cs.paddingBottom) + px(cs.borderBottomWidth) : px(cs.paddingRight) + px(cs.borderRightWidth),
+    width: parseFloat(cs.columnWidth),
+    count: parseInt(cs.columnCount, 10),
+    gap: cs.columnGap === "normal" ? px(cs.fontSize) : px(cs.columnGap),
+  };
+}
+
+/** The column a glyph that starts at `at` stands in. */
+function _frameAt(frames, at) {
+  let i = 0;
+  while (i < frames.length - 1 && at > (frames[i].hi + frames[i + 1].lo) / 2) i++;
+  return i;
+}
+
+/** How far `el` reaches on the block axis, all its columns put together. */
+function _blockSizeOf(el, isVertical) {
+  let size = 0;
+  for (const r of el.getClientRects()) size += isVertical ? r.width : r.height;
+  return size;
 }
 
 /**
@@ -811,10 +898,10 @@ const _ATOMIC_TAG_RE = /^(IMG|SVG|CANVAS|VIDEO|INPUT|BUTTON|SELECT|TEXTAREA|IFRA
 /**
  * What stands in `el` besides its own running text.
  * `blocks`: the blocks inside it (a nested list, a `<footer>`): their text is theirs, set to their own width.
- * `aside`: those of them that are out of the flow (floats, positioned boxes) and so end no line.
- * `preserve`: line feeds in the text break the line (`white-space: pre-line` and the like).
- * `breaks`: a line of `el` can end at a `<br>`, a line feed or a block; `hard`: one does, with text after it.
- * `tails`: inline boxes that can reach past the last glyph of a line (an icon, a padded or `::after` box).
+ * `boxes`: atomic inline boxes (an icon, a button, an `inline-block`): each is one thing on its line, and the text in it,
+ * if it holds any (`words`), is never opened or closed.
+ * `tails`: inline boxes that can reach past the last glyph of a line (a padded or `::after` box, an icon with a margin).
+ * `starts`: where the text begins a new line by itself, as the places of these characters among those `_ownText` counts.
  */
 function _flowOf(el) {
   if (_measured && _measured.el === el) return (_measured.flow ||= _readFlow(el));
@@ -823,22 +910,22 @@ function _flowOf(el) {
 
 function _readFlow(el) {
   const blocks = new Set();
-  const aside = new Set();
+  const boxes = new Map();
   const tails = [];
-  let br = false;
+  let box = null;
+  let plain = true;
   for (const n of el.getElementsByTagName("*")) {
     // The engine's own spans are inline, and there are many of them
-    if (n.tagName === "WBR" || _RUBY_TAG_RE.test(n.tagName)) continue;
-    if (n.tagName === "SPAN" && (/(^|\s)ed-/.test(n.className) || n.getAttributeNames().some((a) => a.startsWith("data-ed-")))) continue;
-    if (n.tagName === "BR") {
-      br = true;
-      continue;
-    }
+    if (n.tagName === "WBR") continue;
+    if (n.tagName === "BR") plain = false;
+    if (n.tagName === "BR" || _RUBY_TAG_RE.test(n.tagName)) continue;
+    if (n.tagName === "SPAN" && (/(^|\s)ed-/.test(n.className) || n.getAttributeNames().some((a) => a.startsWith("data-ed-") && a !== "data-ed-box"))) continue;
+    plain = false;
+    if (box && box.contains(n)) continue;
     const cs = getComputedStyle(n);
     if (cs.display === "none") continue;
     if (/^(block|flow-root|flex|grid|list-item|table)/.test(cs.display)) {
       blocks.add(n);
-      if (cs.float !== "none" || /^(absolute|fixed)$/.test(cs.position)) aside.add(n);
       continue;
     }
     const vertical = cs.writingMode.startsWith("vertical");
@@ -846,33 +933,119 @@ function _readFlow(el) {
     const pad = (parseFloat(vertical ? cs.paddingBottom : cs.paddingRight) || 0) + (parseFloat(vertical ? cs.borderBottomWidth : cs.borderRightWidth) || 0);
     const after = getComputedStyle(n, "::after").content;
     const atomic = _ATOMIC_TAG_RE.test(n.tagName);
-    if (margin > 0 || pad > 0 || atomic || /^inline-/.test(cs.display) || (after && !/^(none|normal|""|'')$/.test(after))) tails.push({ el: n, margin, atomic });
-  }
-  const preserve = /^(pre|pre-wrap|pre-line|break-spaces)$/.test(getComputedStyle(el).whiteSpace) && /\n/.test(el.textContent || "");
-  const flow = { blocks, aside, tails: tails.filter((t) => _blockAround(t.el, el, blocks) === el), preserve, breaks: br || preserve || blocks.size > 0, hard: false };
-  if (flow.breaks) {
-    let seen = false;
-    let fed = false;
-    for (const { node, broken } of _ownText(el, flow)) {
-      const text = node.nodeValue || "";
-      const lines = preserve ? text.split("\n") : [text];
-      const has = lines.map((t) => /[^\s\u200b\u2060]/.test(t));
-      if (seen && (broken || fed) && has.includes(true)) flow.hard = true;
-      if (has.indexOf(true) !== has.lastIndexOf(true) || (seen && has.indexOf(true) > 0)) flow.hard = true;
-      if (has.includes(true)) {
-        seen = true;
-        fed = !has[has.length - 1];
-      } else if (lines.length > 1) fed = true;
+    if (atomic || /^inline-/.test(cs.display)) {
+      box = n;
+      boxes.set(n, { margin, words: /\S/.test(n.textContent || "") && !/^(svg|select|textarea|math)$/i.test(n.tagName) });
     }
+    if (margin > 0 || pad > 0 || atomic || boxes.has(n) || (after && !/^(none|normal|""|'')$/.test(after))) tails.push({ el: n, margin, atomic });
   }
-  return flow;
+  return {
+    blocks,
+    boxes,
+    tails: tails.filter((t) => _blockAround(t.el, el, blocks) === el),
+    get starts() {
+      const value = plain && _nothingEnds(el) ? [] : _startsOf(el, this);
+      Object.defineProperty(this, "starts", { value });
+      return value;
+    },
+  };
+}
+
+/** Can no line of `el` end by itself? For a paragraph that holds nothing but text and the engine's own marks. */
+function _nothingEnds(el) {
+  const text = el.textContent || "";
+  if (/[\u2028\u2029\u0085\v\f]/.test(text)) return false;
+  if (/\n/.test(text) && !/^(normal|nowrap)$/.test(getComputedStyle(el).whiteSpace)) return false;
+  return ["::before", "::after"].every((which) => /^(none|normal|""|'')$/.test(getComputedStyle(el, which).content || "none"));
+}
+
+/**
+ * The places in the text of `el` where a new line begins whatever the width: at a `<br>`, a line feed that is kept
+ * (`white-space: pre-line` on any element, `content: "\A"`), U+2028 in Safari, a block in between.
+ *
+ * No list of these is kept. The paragraph is set for a moment as wide as its text asks for: every line that was only
+ * wrapped is gone then, the engine's own folds and those of `text-wrap: pretty` with it, and what still begins a line
+ * was put there by the text.
+ */
+function _startsOf(el, flow) {
+  const cs = getComputedStyle(el);
+  const isVertical = cs.writingMode.startsWith("vertical");
+  const px = (v) => parseFloat(v) || 0;
+  const fs = px(cs.fontSize) || 16;
+  const leading = px(cs.lineHeight);
+  const own = el.getAttribute("style");
+  const starts = [];
+  try {
+    // Out of the flow, or a table cell and a grid item would keep the width of their column
+    const wide = { position: "absolute", float: "none", "inline-size": "max-content", "min-inline-size": "0", "max-inline-size": "none", "block-size": "auto", "min-block-size": "0", "max-block-size": "none", columns: "auto", "text-align": "start", transition: "none" };
+    for (const k in wide) el.style.setProperty(k, wide[k], "important");
+    const box = el.getBoundingClientRect();
+    const size = isVertical
+      ? box.width - px(cs.paddingLeft) - px(cs.paddingRight) - px(cs.borderLeftWidth) - px(cs.borderRightWidth)
+      : box.height - px(cs.paddingTop) - px(cs.paddingBottom) - px(cs.borderTopWidth) - px(cs.borderBottomWidth);
+    // One line: nothing ends by itself (nearly every paragraph)
+    if (leading > 0 && size < leading * 1.9) return starts;
+
+    const range = document.createRange();
+    let prev = null;
+    const place = (r, at) => {
+      const [mid, start, end] = isVertical ? [(r.left + r.right) / 2, r.top, r.bottom] : [(r.top + r.bottom) / 2, r.left, r.right];
+      if (prev && Math.abs(mid - prev.mid) > (leading || fs * 1.2) * 0.55 && start < prev.end - fs * 0.4) starts.push(at);
+      prev = { mid, end };
+    };
+    for (const { node, box: atom, at } of _ownText(el, flow, true)) {
+      if (atom) {
+        const r = atom.getBoundingClientRect();
+        if (r.width || r.height) place(r, at);
+        continue;
+      }
+      if (node.parentElement.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) continue;
+      const text = node.nodeValue || "";
+      if (!_VISIBLE_RE.test(text)) continue;
+      range.selectNodeContents(node);
+      const whole = range.getClientRects();
+      if (whole.length === 1) {
+        place(whole[0], at);
+        continue;
+      }
+      let k = at;
+      for (let i = 0; i < text.length; ) {
+        const ch = String.fromCodePoint(text.codePointAt(i));
+        if (_VISIBLE_RE.test(ch)) {
+          range.setStart(node, i);
+          range.setEnd(node, i + ch.length);
+          const r = Array.from(range.getClientRects())
+            .filter((b) => b.width > 0.1 || b.height > 0.1)
+            .pop();
+          if (r) place(r, k);
+          k += ch.length;
+        }
+        i += ch.length;
+      }
+    }
+    return starts;
+  } finally {
+    if (own === null) el.removeAttribute("style");
+    else el.setAttribute("style", own);
+  }
+}
+
+/** `(k) => boolean`, asked with the places of the characters of `el` in order: does a line begin by itself up to `k`? */
+function _startsAt(flow) {
+  const { starts } = flow;
+  let i = 0;
+  return (k) => {
+    const from = i;
+    while (i < starts.length && starts[i] <= k) i++;
+    return i > from;
+  };
 }
 
 /** How many icons of `el` have dropped to the line after the character they stand behind (browsers break there). */
 function _looseBoxes(el, flow, range, isVertical) {
   const boxes = flow.tails.filter((t) => t.atomic);
   if (!boxes.length) return 0;
-  const texts = Array.from(_ownText(el, flow), (t) => t.node).filter((n) => /\S/.test(n.nodeValue));
+  const texts = Array.from(_ownText(el, flow), (t) => t.node).filter((n) => n && /\S/.test(n.nodeValue));
   return boxes.filter(({ el: box }) => {
     const before = texts.filter((n) => box.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING).pop();
     if (!before) return false;
@@ -891,26 +1064,43 @@ function _blockAround(node, el, blocks) {
   return el;
 }
 
-/** The text nodes `el` sets itself, in order; `broken`: a `<br>` or a block stands before this one. */
-function* _ownText(el, flow = _flowOf(el)) {
-  if (!flow.breaks) {
+const _VISIBLE_RE = /[^\s\u200b\u2060\ufeff\u00ad]/;
+/** How many visible characters `text` holds (code units). */
+const _visibleIn = (text) => text.replace(/[\s\u200b\u2060\ufeff\u00ad]+/g, "").length;
+
+/**
+ * What `el` sets itself, in order: its text nodes (`node`) and its atomic inline boxes (`box`), not what is in its blocks.
+ * `at`: how many visible characters come before (a box is one), where `counted` or a line of `el` begins by itself.
+ * Joins, folds and spacing leave that number as it is.
+ */
+function* _ownText(el, flow = _flowOf(el), counted = flow.starts.length > 0) {
+  let at = 0;
+  if (!flow.blocks.size && !flow.boxes.size) {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    while (w.nextNode()) yield { node: w.currentNode, broken: false };
+    while (w.nextNode()) {
+      yield { node: w.currentNode, at };
+      if (counted) at += _visibleIn(w.currentNode.nodeValue || "");
+    }
     return;
   }
-  let broken = false;
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(n) {
-      if (n.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
-      if (n.tagName === "BR") broken = true;
-      if (!flow.blocks.has(n)) return NodeFilter.FILTER_SKIP;
-      if (!flow.aside.has(n)) broken = true;
-      return NodeFilter.FILTER_REJECT;
+      if (n.nodeType === 3 || flow.boxes.has(n)) return NodeFilter.FILTER_ACCEPT;
+      return flow.blocks.has(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
     },
   });
+  let inside = null;
   while (w.nextNode()) {
-    yield { node: w.currentNode, broken };
-    if ((w.currentNode.nodeValue || "").trim()) broken = false;
+    const n = w.currentNode;
+    if (inside && inside.contains(n)) continue;
+    if (n.nodeType === 1) {
+      inside = n;
+      yield { box: n, at };
+      at++;
+      continue;
+    }
+    yield { node: n, at };
+    if (counted) at += _visibleIn(n.nodeValue || "");
   }
 }
 
@@ -923,26 +1113,33 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
   const fs = parseFloat(cs.fontSize) || 16;
   const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
   const lsTotalEm = lsPx / fs;
-  const box = el.getBoundingClientRect();
-  const padStart = parseFloat(isVertical ? cs.paddingTop : cs.paddingLeft) || 0;
-  const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
-  const contentDimPx = (isVertical ? box.height : box.width) - padStart - padEnd;
+  const frames = _framesOf(el, isVertical, cs);
+  const contentDimPx = frames[0].hi - frames[0].lo;
 
   const flow = _flowOf(el);
+  const ends = flow.starts.length > 0;
+  const startsAt = _startsAt(flow);
   const lines = [];
   const endLine = () => {
     if (lines.length) lines[lines.length - 1].hard = true;
   };
-  for (const { node: tNode, broken } of _ownText(el, flow)) {
+  for (const { node: tNode, box, at } of _ownText(el, flow)) {
+    if (box) {
+      const r = box.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (startsAt(at)) endLine();
+      const line = _appendBox(lines, r, fs, isVertical, frames);
+      if (flow.boxes.get(box).words) {
+        line.text += "\ufffc";
+        line.chunks.push({ node: null, startU16: 0, endU16: 1, raw: "\ufffc", inCode: false });
+      }
+      continue;
+    }
     if (tNode.parentElement?.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) continue;
-    if (broken) endLine();
     const str = tNode.nodeValue || "";
     if (!str) continue;
     const stripped = str.replace(/[\u2060\u200b\r\n]+/g, "");
-    if (!stripped) {
-      if (flow.preserve && str.includes("\n")) endLine();
-      continue;
-    }
+    if (!stripped) continue;
     const pEl = tNode.parentElement;
     const inCode = Boolean(pEl && pEl.closest("code"));
 
@@ -950,11 +1147,12 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
     // record it in 1 `getClientRects()` call instead of probing every grapheme individually.
     range.selectNodeContents(tNode);
     const wholeRects = range.getClientRects();
-    if (wholeRects.length === 1 && !(flow.preserve && str.includes("\n"))) {
+    if (wholeRects.length === 1) {
       const r = wholeRects[0];
       const span = isVertical ? r.height : r.width;
       if (!(span === 0 && /^\s+$/.test(stripped))) {
-        _appendRectSegment(lines, stripped, r, fs, isVertical, {
+        if (ends && _VISIBLE_RE.test(stripped) && startsAt(at)) endLine();
+        _appendRectSegment(lines, stripped, r, fs, isVertical, frames, {
           node: tNode,
           startU16: 0,
           endU16: str.length,
@@ -967,17 +1165,21 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
 
     const gs = gSeg ? Array.from(gSeg.segment(str), (s) => s.segment) : Array.from(str);
     let u16 = 0;
+    let k = at;
     for (const ch of gs) {
       const len16 = ch.length;
-      if (flow.preserve && /\n/.test(ch)) endLine();
       if (ch !== "\u2060" && ch !== "\u200b" && ch !== "\r" && ch !== "\n") {
         range.setStart(tNode, u16);
         range.setEnd(tNode, u16 + len16);
         const rects = range.getClientRects();
+        if (ends && _VISIBLE_RE.test(ch)) {
+          if (startsAt(k)) endLine();
+          k += _visibleIn(ch);
+        }
         if (rects.length) {
           const r = rects[rects.length - 1];
           if (!((isVertical ? r.height : r.width) === 0 && /\s/.test(ch))) {
-            _appendRectSegment(lines, ch, r, fs, isVertical, {
+            _appendRectSegment(lines, ch, r, fs, isVertical, frames, {
               node: tNode,
               startU16: u16,
               endU16: u16 + len16,
@@ -1056,8 +1258,8 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
   // natural geometry (justification off) says how far each line really has to open.
   let naturalOpenings = null;
   if (fillsLater && contentDimPx > 0) {
-    const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
-    if (geo.lines.length === visLines.length) naturalOpenings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+    const { fill } = _naturalLines(el, gSeg, range, isVertical);
+    if (fill.length === visLines.length) naturalOpenings = fill;
   }
 
   for (let i = 0; i < visLines.length - 1; i++) {
@@ -1208,7 +1410,7 @@ function _isElementHidden(el) {
 function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0, extractOpts = {}) {
   if (el.querySelector(_KP_SKIP_BLOCK_DESC_SEL)) return null;
   const flow = _flowOf(el);
-  if (flow.hard) return null;
+  if (flow.starts.length) return null;
   // A soft fold (`<wbr data-ed-soft>`) is a boundary only while it is live: not dormant at this level, not taken back.
   // An inner fold (`<wbr data-ed-inner>`) is one only once it is on, or while the composer is asked to consider them.
   const softLive = _softFoldsLive(el);
@@ -1313,6 +1515,17 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         }
         if (_isElementHidden(child)) continue;
         if (flow.blocks.has(child)) continue;
+        if (flow.boxes.has(child)) {
+          // One thing on the line, and nothing in it to widen
+          const seg = ensureSeg();
+          seg.parts.push({ el: child, box: true, inCode, inProtected: true });
+          seg.visLen++;
+          seg.coreLen++;
+          seg.allCode = false;
+          seg.hasInlineEl = true;
+          seg.rawText += "\ufffc";
+          continue;
+        }
 
         const childInCode = inCode || child.tagName === "CODE";
         const isProtectedInline = child.matches(_KP_PROTECTED_INLINE_SEL);
@@ -1805,9 +2018,7 @@ function _wantsInnerFolds(el, gSeg, range, isVertical, metrics, opts) {
   if (!el.querySelector("wbr[data-ed-inner]") || !_softFoldsLive(el)) return false;
   const allowance = _stretchAllowanceEm(el, opts);
   if (!(metrics.maxStretch > allowance - 0.06)) return false;
-  const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
-  const openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
-  return openings.some((v) => v > allowance + 1e-3);
+  return _naturalLines(el, gSeg, range, isVertical).fill.some((v) => v > allowance + 1e-3);
 }
 
 /**
@@ -1918,7 +2129,12 @@ function _countSegmentGaps(segs, gSeg, el, fs) {
       }
     };
     for (const part of seg.parts) {
-      if (part.el) {
+      if (part.box) {
+        if (prev === null) seg.firstUnit = false;
+        prev = "other";
+        seg.lastUnit = false;
+        lastNode = null;
+      } else if (part.el) {
         const w = document.createTreeWalker(part.el, NodeFilter.SHOW_TEXT);
         while (w.nextNode()) add(w.currentNode, 0, w.currentNode.nodeValue.length);
       } else add(part.node, part.startU16, part.endU16);
@@ -1937,31 +2153,65 @@ function _currentOpenings(el, gSeg, range, isVertical, offsetEm = 0) {
   return _measuredOnce(el, `openings ${offsetEm}`, () => _openingsNow(el, gSeg, range, isVertical, offsetEm));
 }
 
+/**
+ * The lines as they are set now with justification off, in numbers (no DOM nodes, so that one reading serves every
+ * stage). `fill`: `computeLineOpenings` of them.
+ */
+function _naturalLines(el, gSeg, range, isVertical) {
+  return _measuredOnce(el, "natural lines", () => {
+    const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+    const lines = geo.lines.map((L) => {
+      let seams = 0;
+      let places = L.spaces.length;
+      const spaced = new Set(L.spaces.map((sp) => sp.after));
+      for (let k = 1; k < L.items.length; k++) {
+        if (spaced.has(k)) continue;
+        const [a, b] = [L.items[k - 1], L.items[k]];
+        if (b.unit && !a.unit) seams++;
+        if (a.unit || b.unit || a.box || b.box) places++;
+      }
+      const { hard, endPx, edgePx, hungFromPx, units, endsWithUnit } = L;
+      const tracked = L.items.filter((x) => !x.node.parentElement.closest(_OWN_TRACKING_SEL)).length;
+      return { hard, endPx, edgePx, hungFromPx, units, endsWithUnit, seams, places, spaces: L.spaces.length, tracked };
+    });
+    const { fontSizePx } = geo;
+    return {
+      lines,
+      fontSizePx,
+      fill: computeLineOpenings(geo.lines, geo.edge, fontSizePx),
+      lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
+    };
+  });
+}
+
 function _openingsNow(el, gSeg, range, isVertical, offsetEm) {
-  const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+  const { lines: set, fontSizePx, lastCore } = _naturalLines(el, gSeg, range, isVertical);
   const hangs = /end/.test(getComputedStyle(el).hangingPunctuation || "");
   const afterUnitsOnly = _ideographJustifyCache === false;
-  const lines = geo.lines.map((L, i) => {
-    if (i === geo.lines.length - 1 || L.hard) return { openEm: 0, peakEm: 0 };
-    let seams = 0;
-    for (let k = 1; k < L.items.length; k++) {
-      if (L.items[k].unit && !L.items[k - 1].unit && !L.spaces.some((sp) => sp.after === k)) seams++;
-    }
-    const tracked = offsetEm ? L.items.filter((x) => !x.node.parentElement.closest(_OWN_TRACKING_SEL)).length : 0;
-    const offsetPx = offsetEm * geo.fontSizePx;
-    const slackPx = geo.edge - L.endPx + offsetPx * tracked;
-    const line = { slackPx, units: L.units, endsWithUnit: L.endsWithUnit, seams, spaces: L.spaces.length, tracked };
-    return _openingWithOffset(line, geo.fontSizePx, offsetPx, { afterUnitsOnly });
+  const offsetPx = offsetEm * fontSizePx;
+  const lines = set.map((L, i) => {
+    if (i === set.length - 1 || L.hard) return { openEm: 0, peakEm: 0, spreadEm: 0, shortEm: 0 };
+    const line = { ...L, slackPx: L.edgePx - L.endPx + offsetPx * L.tracked };
+    const slackEm = Math.max(0, line.slackPx) / fontSizePx;
+    return {
+      ..._openingWithOffset(line, fontSizePx, offsetPx, { afterUnitsOnly }),
+      spreadEm: L.places ? slackEm / L.places : 0,
+      shortEm: L.places ? 0 : slackEm,
+    };
   });
   return {
     lines,
     maxOpenEm: Math.max(0, ...lines.map((l) => l.openEm)),
     maxPeakEm: Math.max(0, ...lines.map((l) => l.peakEm)),
-    fits: geo.lines.every((L) => L.endPx <= geo.edge + 0.5),
+    // Shared out over every place between two things on the line, whether this browser widens there or not
+    maxSpreadEm: Math.max(0, ...lines.map((l) => l.spreadEm)),
+    // A line with no such place (a piece of a URL) does not open: it ends short of the edge
+    maxShortEm: Math.max(0, ...lines.map((l) => l.shortEm)),
+    fits: set.every((L) => L.endPx <= L.edgePx + 0.5),
     // The same with ぶら下げ (`hanging-punctuation`): a 、 or 。 set outside the edge is where it belongs. Safari puts the
     // glyph before it on a whole pixel
-    fitsHanging: geo.lines.every((L) => L.endPx <= geo.edge + 0.5 || (hangs && L.hungFromPx <= geo.edge + 1)),
-    lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
+    fitsHanging: set.every((L) => L.endPx <= L.edgePx + 0.5 || (hangs && L.hungFromPx <= L.edgePx + 1)),
+    lastCore,
   };
 }
 
@@ -2374,7 +2624,7 @@ function _passDownToStub(el, gSeg, range, isVertical, opts) {
       const from = above && !above.hard && above.items[above.items.length - (k === 0 ? take : 1)];
       // The closing punctuation after the last character never starts a line, so the run need not reach over it
       // (`<strong>お願いします</strong>。`)
-      const to = line && (k === 0 ? line.items.find((it) => _stripCorePunct(it.node.nodeValue.slice(it.start, it.end))) : line.items[0]);
+      const to = line && (k === 0 ? line.items.find((it) => _stripCorePunct(_itemText(it))) : line.items[0]);
       if (from && to) undo.push(_joinRun(el, from, to));
       else joined = false;
     }
@@ -2384,7 +2634,7 @@ function _passDownToStub(el, gSeg, range, isVertical, opts) {
       if (
         after.lines.length === N &&
         coreOf(after.lines[N - 1]) > 1 &&
-        after.lines.every((L) => L.endPx <= after.edge + 0.5) &&
+        after.lines.every((L) => L.endPx <= L.edgePx + 0.5) &&
         open.every((v, i) => v <= limit + 1e-3 || v <= before[i] + 1e-3)
       ) {
         return true;
@@ -2534,13 +2784,23 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
   const fs = parseFloat(cs.fontSize) || 16;
   const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
   const flow = _flowOf(el);
+  const frames = _framesOf(el, isVertical, cs);
+  const ends = flow.starts.length > 0;
+  const startsAt = _startsAt(flow);
   const lines = [];
   const endLine = () => {
     if (lines.length) lines[lines.length - 1].hard = true;
   };
-  for (const { node: tNode, broken } of _ownText(el, flow)) {
+  for (const { node: tNode, box, at } of _ownText(el, flow)) {
+    if (box) {
+      const r = box.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (startsAt(at)) endLine();
+      const line = _appendBox(lines, r, fs, isVertical, frames);
+      if (flow.boxes.get(box).words) line.chars.push({ ch: "\ufffc", node: null, startU16: 0, endU16: 1, spanPx: 0, inCode: false, isProtected: true, isSpace: false });
+      continue;
+    }
     if (tNode.parentElement?.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) continue;
-    if (broken) endLine();
     const str = tNode.nodeValue || "";
     if (!str) continue;
     const pEl = tNode.parentElement;
@@ -2548,9 +2808,13 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
     const isProtected = Boolean(pEl && pEl.closest(_LAST_LINE_SKIP_ANCESTOR_SEL));
     const gs = gSeg ? Array.from(gSeg.segment(str), (s) => s.segment) : Array.from(str);
     let u16 = 0;
+    let k = at;
     for (const ch of gs) {
       const len16 = ch.length;
-      if (flow.preserve && /\n/.test(ch)) endLine();
+      if (ends && _VISIBLE_RE.test(ch)) {
+        if (startsAt(k)) endLine();
+        k += _visibleIn(ch);
+      }
       if (ch !== "\u2060" && ch !== "\u200b" && ch !== "\r" && ch !== "\n") {
         range.setStart(tNode, u16);
         range.setEnd(tNode, u16 + len16);
@@ -2564,9 +2828,11 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
             const midY = (r.top + r.bottom) * 0.5;
             const cx = (r.left + r.right) * 0.5;
             const prev = lines[lines.length - 1];
-            const isNewLine = isVertical
-              ? !prev || Math.abs(cx - prev.cx) > fs * 0.85
-              : !prev || Math.abs(midY - prev.midY) > Math.max(4, fs * 0.45);
+            const frame = _frameAt(frames, startCoord);
+            const isNewLine =
+              !prev ||
+              prev.frame !== frame ||
+              (prev.boxOnly ? !_besideBox(prev, r, isVertical) : isVertical ? Math.abs(cx - prev.cx) > fs * 0.85 : Math.abs(midY - prev.midY) > Math.max(4, fs * 0.45));
             if (isNewLine) {
               lines.push({
                 start: startCoord,
@@ -2575,9 +2841,11 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
                 midY,
                 cx,
                 height: r.height || fs,
+                frame,
                 chars: [],
               });
             } else {
+              if (prev.boxOnly) _settleOnText(prev, r, fs, isVertical);
               prev.start = Math.min(prev.start, startCoord);
               prev.end = Math.max(prev.end, endCoord);
             }
@@ -2724,10 +2992,8 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
   if (lastLn.vis.length < 3) return false;
 
   const cs = getComputedStyle(el);
-  const box = el.getBoundingClientRect();
-  const padStart = parseFloat(isVertical ? cs.paddingTop : cs.paddingLeft) || 0;
-  const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
-  const contentDimPx = (isVertical ? box.height : box.width) - padStart - padEnd;
+  const [frame] = _framesOf(el, isVertical, cs);
+  const contentDimPx = frame.hi - frame.lo;
   if (contentDimPx < 120) return false;
 
   const lsTotalEm = lsPx / fs;
@@ -2823,7 +3089,8 @@ const _FILL_SAFETY_PX = 0.3;
 
 /**
  * Pure planner: how much extra spacing each gap of each line gets.
- * @param {{ endPx: number, units: number, endsWithUnit: boolean }[]} lines all lines of the block, in order
+ * @param {{ endPx: number, units: number, endsWithUnit: boolean, edgePx?: number }[]} lines all lines of the block, in
+ *        order; `edgePx`: where this line ends, if not where the others do (columns)
  * @param {number} edgePx content edge (inline end) of the block
  * @param {{ minPx?: number, safetyPx?: number, maxPerGapEm?: number, fontSizePx?: number }} [opts]
  * @returns {number[]} extra px per gap for each line (0 = left alone; the last line is always 0)
@@ -2834,7 +3101,7 @@ export function planLineFill(lines, edgePx, opts = {}) {
   const maxPer = Number.isFinite(opts.maxPerGapEm) && Number.isFinite(opts.fontSizePx) ? opts.maxPerGapEm * opts.fontSizePx : Infinity;
   return lines.map((L, i) => {
     if (i === lines.length - 1 || L.hard) return 0;
-    const slack = edgePx - L.endPx - safety;
+    const slack = (L.edgePx ?? edgePx) - L.endPx - safety;
     const gaps = L.units - (L.endsWithUnit ? 1 : 0);
     if (!(slack > minPx - safety) || gaps <= 0) return 0;
     return Math.min(maxPer, slack / gaps);
@@ -2878,15 +3145,33 @@ export function unwrapLineFill(el) {
 
 function _lineFillGeometry(el, gSeg, range, isVertical) {
   const cs = getComputedStyle(el);
-  const box = el.getBoundingClientRect();
-  const edge = isVertical
-    ? box.bottom - parseFloat(cs.paddingBottom || "0") - parseFloat(cs.borderBottomWidth || "0")
-    : box.right - parseFloat(cs.paddingRight || "0") - parseFloat(cs.borderRightWidth || "0");
+  const frames = _framesOf(el, isVertical, cs);
   const flow = _flowOf(el);
+  const ends = flow.starts.length > 0;
+  const startsAt = _startsAt(flow);
   const items = [];
   let glyph = null;
-  for (const { node, broken } of _ownText(el, flow)) {
-    if (broken && glyph) glyph.hard = true;
+  for (const { node, box: atom, at } of _ownText(el, flow)) {
+    if (atom) {
+      const r = atom.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (startsAt(at) && glyph) glyph.hard = true;
+      const { margin, words } = flow.boxes.get(atom);
+      glyph = {
+        node: atom,
+        box: true,
+        words,
+        start: 0,
+        end: 0,
+        at: isVertical ? r.top : r.left,
+        lo: isVertical ? r.left : r.top,
+        hi: isVertical ? r.right : r.bottom,
+        endPx: (isVertical ? r.bottom : r.right) + margin,
+        unit: false,
+      };
+      items.push(glyph);
+      continue;
+    }
     const text = node.nodeValue || "";
     if (!text) continue;
     const parent = node.parentElement;
@@ -2905,6 +3190,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
       if (boxes.length === 1 && (boxes[0].width > 0.1 || boxes[0].height > 0.1)) whole = boxes[0];
     }
     let off = 0;
+    let k = at;
     const graphemes = gSeg ? Array.from(gSeg.segment(text), (g) => g.segment) : Array.from(text);
     for (const g of graphemes) {
       const start = off;
@@ -2915,9 +3201,10 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         if (!verbatim) items.push({ node, start, end: off, space: true });
         continue;
       }
-      if (/^\s+$/.test(g)) {
-        if (flow.preserve && glyph && /\n/.test(g)) glyph.hard = true;
-        continue;
+      if (/^\s+$/.test(g)) continue;
+      if (ends) {
+        if (startsAt(k) && glyph) glyph.hard = true;
+        k += _visibleIn(g);
       }
       let r = whole;
       if (!r) {
@@ -2931,6 +3218,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         node,
         start,
         end: off,
+        at: isVertical ? (box || r).top : r.left,
         lo: isVertical ? (box || r).left : r.top,
         hi: isVertical ? (box || r).right : r.bottom,
         // of the glyph, or of the box it ends in (`boxed`)
@@ -2949,16 +3237,17 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
       continue;
     }
     const L = lines[lines.length - 1];
-    if (L && it.lo < L.hi - 2 && it.hi > L.lo + 2) {
+    const frame = _frameAt(frames, it.at);
+    if (L && L.frame === frame && it.lo < L.hi - 2 && it.hi > L.lo + 2) {
       L.items.push(it);
       L.lo = Math.min(L.lo, it.lo);
       L.hi = Math.max(L.hi, it.hi);
     } else {
-      lines.push({ lo: it.lo, hi: it.hi, items: [it] });
+      lines.push({ lo: it.lo, hi: it.hi, frame, edgePx: frames[frame].hi, items: [it] });
     }
   }
   for (const L of lines) {
-    // It ends at a `<br>`, a line feed or a block: like the last line, it is not set to the edge
+    // The text ends it there: like the last line, it is not set to the edge
     L.hard = L.items.some((it) => it.hard);
     // only spaces between two glyphs of the line count (a trailing space hangs at the break)
     L.spaces = (L.spaces || []).filter((sp) => sp.after < L.items.length);
@@ -2976,7 +3265,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     }
     L.endPx = Math.max(...L.items.map((x) => x.endPx));
     // Where a 、 or 。 that ends past the edge begins (it may be hanging there)
-    if (L.endPx > edge + 0.5 && /^[、。，．]$/.test(last.node.nodeValue.slice(last.start, last.end))) {
+    if (L.endPx > L.edgePx + 0.5 && /^[、。，．]$/.test(_itemText(last))) {
       range.setStart(last.node, last.start);
       range.setEnd(last.node, last.end);
       const r = range.getBoundingClientRect();
@@ -2984,15 +3273,17 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     }
   }
   for (const { el: box, margin } of flow.tails) {
+    if (flow.boxes.has(box)) continue;
     for (const r of box.getClientRects()) {
       const at = isVertical ? (r.left + r.right) / 2 : (r.top + r.bottom) / 2;
-      const L = lines.find((x) => at > x.lo && at < x.hi);
+      const frame = _frameAt(frames, isVertical ? r.top : r.left);
+      const L = lines.find((x) => x.frame === frame && at > x.lo && at < x.hi);
       if (!L) continue;
       L.endPx = Math.max(L.endPx, (isVertical ? r.bottom : r.right) + margin);
       L.boxes = (L.boxes || 0) + 1;
     }
   }
-  return { edge, lines, fontSizePx: parseFloat(cs.fontSize) || 16 };
+  return { edge: frames[0].hi, lines, fontSizePx: parseFloat(cs.fontSize) || 16 };
 }
 
 /** The `.ed-as-e` box a line ends with, if it still carries its 1/8 em 和欧アキ there (not trimmed by `data-ed-as-edge`). */
@@ -3027,13 +3318,16 @@ function _wholeNodeTargets(targets) {
   return out;
 }
 
+/** The character of a geometry item; a box with text in it stands for one. */
+const _itemText = (it) => (it.box ? (it.words ? "\ufffc" : "") : it.node.nodeValue.slice(it.start, it.end));
+
 function _lineText(L) {
-  return L.items.map((it) => it.node.nodeValue.slice(it.start, it.end)).join("");
+  return L.items.map(_itemText).join("");
 }
 
 /** What stands on a line: its text and how many inline boxes (an icon that drops to the next line changes this one). */
 function _lineHolds(L) {
-  return `${_lineText(L)}${"\ufffc".repeat(L.boxes || 0)}`;
+  return `${_lineText(L)}${"\ufffc".repeat((L.boxes || 0) + L.items.filter((it) => it.box && !it.words).length)}`;
 }
 
 /** Wrap the given graphemes of one line in `span[data-ed-line-fill]` runs (one span per contiguous run per text node). */
@@ -3099,7 +3393,7 @@ function _fillSpaces(el, gSeg, range, isVertical, i, L, restPx, text) {
   for (let step = 0; step < 6 && add > 0.05; step++) {
     for (const span of spans) span.style.wordSpacing = `${(span._edWordBase + add).toFixed(3)}px`;
     const g = _lineFillGeometry(el, gSeg, range, isVertical);
-    if (g.lines[i] && _lineText(g.lines[i]) === text && g.lines[i].endPx <= g.edge + 0.5) return true;
+    if (g.lines[i] && _lineText(g.lines[i]) === text && g.lines[i].endPx <= g.lines[i].edgePx + 0.5) return true;
     add *= 0.8;
   }
   _dropFillSpans(spans);
@@ -3137,13 +3431,13 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
   }
   const maxPer = (Number.isFinite(opts.lineFillMaxEm) ? opts.lineFillMaxEm : 1) * geo.fontSizePx;
   const texts = geo.lines.map(_lineHolds);
-  const blockBefore = isVertical ? el.getBoundingClientRect().width : el.getBoundingClientRect().height;
+  const blockBefore = _blockSizeOf(el, isVertical);
   let filled = 0;
 
   for (let i = 0; i < geo.lines.length - 1; i++) {
     const L = geo.lines[i];
     if (L.hard) continue;
-    const slack0 = geo.edge - L.endPx - _FILL_SAFETY_PX;
+    const slack0 = L.edgePx - L.endPx - _FILL_SAFETY_PX;
     if (!(slack0 > _FILL_MIN_PX - _FILL_SAFETY_PX)) continue;
     const fillTargets = (line) => {
       const lastIdx = line.items.length - 1;
@@ -3165,7 +3459,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
         geo = _lineFillGeometry(el, gSeg, range, isVertical);
         const now = geo.lines[i];
         const intact = now && _lineHolds(now) === texts[i] && geo.lines.length === texts.length;
-        if (!intact || now.endPx > geo.edge + 0.5) {
+        if (!intact || now.endPx > now.edgePx + 0.5) {
           // The line rewrapped: WebKit's line breaker can need a few px more than the glyph boxes show
           bad = per;
           per = (good + bad) / 2;
@@ -3178,7 +3472,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
           break;
         }
         good = per;
-        const rest = geo.edge - now.endPx - _FILL_SAFETY_PX;
+        const rest = now.edgePx - now.endPx - _FILL_SAFETY_PX;
         if (Math.abs(rest) <= 0.35 || per >= maxPer) break;
         let next = added > 0.01 ? per * (slack0 / added) : per + rest / targets.length;
         next = Math.min(maxPer, next);
@@ -3213,11 +3507,11 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
       // A line end that kept its 1/8 em 和欧アキ (dropping it would have pulled the next word up): now that the line
       // is full the next word no longer fits, so the アキ goes and its width is spread over the line as well.
       if (tailHost && good < maxPer) {
-        const holds = (g) => g.lines.length === texts.length && g.lines[i] && _lineHolds(g.lines[i]) === texts[i] && g.lines[i].endPx <= g.edge + 0.5;
+        const holds = (g) => g.lines.length === texts.length && g.lines[i] && _lineHolds(g.lines[i]) === texts[i] && g.lines[i].endPx <= g.lines[i].edgePx + 0.5;
         tailHost.setAttribute("data-ed-as-edge", "1");
         let g2 = _lineFillGeometry(el, gSeg, range, isVertical);
         if (holds(g2)) {
-          const rest2 = g2.edge - g2.lines[i].endPx - _FILL_SAFETY_PX;
+          const rest2 = g2.lines[i].edgePx - g2.lines[i].endPx - _FILL_SAFETY_PX;
           for (const share of [1, 0.6]) {
             if (!(rest2 > 0.35)) break;
             const per2 = Math.min(maxPer, good + (rest2 * share) / targets.length);
@@ -3236,7 +3530,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
       }
       // A loose line with few Japanese gaps: once they reach the cap, the rest goes to its word spaces
       const nowL = geo.lines[i];
-      const restPx = nowL ? geo.edge - nowL.endPx - _FILL_SAFETY_PX : 0;
+      const restPx = nowL ? nowL.edgePx - nowL.endPx - _FILL_SAFETY_PX : 0;
       if (good >= maxPer - 1e-6 && restPx > _FILL_MIN_PX && nowL.spaces && nowL.spaces.length) {
         _fillSpaces(el, gSeg, range, isVertical, i, nowL, restPx, texts[i]);
         geo = _lineFillGeometry(el, gSeg, range, isVertical);
@@ -3252,7 +3546,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
 
   // Breaks must not move: same lines, same text on each, same block size
   const after = _lineFillGeometry(el, gSeg, range, isVertical);
-  const blockAfter = isVertical ? el.getBoundingClientRect().width : el.getBoundingClientRect().height;
+  const blockAfter = _blockSizeOf(el, isVertical);
   const moved = after.lines.length !== texts.length || after.lines.some((Lx, k) => _lineHolds(Lx) !== texts[k]);
   if (moved || Math.abs(blockAfter - blockBefore) > 0.5) {
     unwrapLineFill(el);
@@ -3370,6 +3664,37 @@ export function unwrapSoftFolds(el) {
   return offs.length;
 }
 
+/**
+ * The text in an `inline-block` is not the paragraph's to space: what the fit sets on the paragraph or around the box is
+ * kept out of it. Returns how many boxes were changed.
+ */
+function _shieldBoxes(el, flow) {
+  let n = 0;
+  for (const [box, { words }] of flow.boxes) {
+    if (!words || box.hasAttribute("data-ed-box")) continue;
+    const cs = getComputedStyle(box);
+    const own = [];
+    for (const k of ["letterSpacing", "whiteSpace", "wordBreak"]) {
+      own.push(box.style[k]);
+      box.style[k] = cs[k];
+    }
+    box.setAttribute("data-ed-box", own.join("|"));
+    n++;
+  }
+  return n;
+}
+
+function _unshieldBoxes(el) {
+  const boxes = Array.from(el.querySelectorAll("[data-ed-box]"));
+  for (const box of boxes) {
+    const own = box.getAttribute("data-ed-box").split("|");
+    ["letterSpacing", "whiteSpace", "wordBreak"].forEach((k, i) => (box.style[k] = own[i] || ""));
+    box.removeAttribute("data-ed-box");
+    if (!box.getAttribute("style")?.trim()) box.removeAttribute("style");
+  }
+  return boxes.length;
+}
+
 /** Line geometry with justification switched off, so each line shows its natural end. */
 function _naturalLineGeometry(el, gSeg, range, isVertical) {
   const prev = el.style.getPropertyValue("text-align");
@@ -3387,7 +3712,7 @@ function _naturalLineGeometry(el, gSeg, range, isVertical) {
 /**
  * Pure helper: how far each non-final line has to open to reach the edge, in em per gap (a gap = the space after a
  * Japanese character, or a word space). The last line is `0`, and so is a `hard` one (it ends at a `<br>`).
- * @param {{ endPx: number, units: number, endsWithUnit: boolean, spaces?: unknown[], hard?: boolean }[]} lines
+ * @param {{ endPx: number, units: number, endsWithUnit: boolean, spaces?: unknown[], hard?: boolean, edgePx?: number }[]} lines
  * @param {number} edgePx
  * @param {number} fontSizePx
  * @returns {number[]}
@@ -3396,7 +3721,7 @@ export function computeLineOpenings(lines, edgePx, fontSizePx) {
   const fs = fontSizePx > 0 ? fontSizePx : 16;
   return lines.map((L, i) => {
     if (i === lines.length - 1 || L.hard) return 0;
-    const slack = edgePx - L.endPx;
+    const slack = (L.edgePx ?? edgePx) - L.endPx;
     if (!(slack > 0)) return 0;
     const gaps = L.units - (L.endsWithUnit ? 1 : 0) + (Array.isArray(L.spaces) ? L.spaces.length : 0);
     return slack / Math.max(1, gaps) / fs;
@@ -3438,7 +3763,7 @@ function _preferPhraseBreaks(el, gSeg, range, isVertical, allowanceEm) {
     const nextOpen = computeLineOpenings(next.lines, next.edge, next.fontSizePx);
     const nowFirst = next.lines[i] && next.lines[i].items[0];
     const moved = Boolean(nowFirst) && !(nowFirst.node === first.node && nowFirst.start === first.start);
-    const fits = next.lines.every((L) => L.endPx <= next.edge + 0.5);
+    const fits = next.lines.every((L) => L.endPx <= L.edgePx + 0.5);
     const within = nextOpen.every((v, k) => v <= allowanceEm + 1e-3 || v <= (openings[k] || 0) + 1e-3);
     if (moved && fits && within && next.lines.length === geo.lines.length) {
       geo = next;
@@ -3556,7 +3881,7 @@ function _needsLineFill(el, gSeg, range, isVertical) {
   const geo = _lineFillGeometry(el, gSeg, range, isVertical);
   return geo.lines.slice(0, -1).some((L) => {
     if (L.hard) return false;
-    const short = geo.edge - L.endPx;
+    const short = L.edgePx - L.endPx;
     if (!(short > _FILL_MIN_PX) || L.units - (L.endsWithUnit ? 1 : 0) <= 0) return false;
     // a line that only keeps its 1/8 em 和欧アキ before Latin (see _trimAutospaceAtLineEdges) is justified already
     const last = L.items[L.items.length - 1];
@@ -3893,8 +4218,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     if (cs.display === "none" || cs.visibility === "hidden" || !justified) continue;
     const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
 
-    const rect = el.getBoundingClientRect();
-    const dim = Math.round(isVertical ? rect.height : rect.width);
+    const dim = Math.round(_framesOf(el, isVertical, cs)[0].outer);
     if (dim < 120) continue;
 
     const baseTrack = `${cs.getPropertyValue("--ed-tracking")}|${cs.getPropertyValue("--ed-prose-tracking")}|${cs.getPropertyValue("--ed-tone-offset")}|${cs.getPropertyValue("--ed-irradiation-offset")}`;
@@ -3906,15 +4230,39 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     // natural setting at this width: that is what the reader saw before any refinement (SSR / first paint).
     // The offset an earlier fit chose is part of that fit too: left in place, the reference could sit a line off the
     // natural setting and every fit at the new width would be taken back.
-    const hadOffset = allowFitOffset && el.style.getPropertyValue("--ed-fit-offset") !== "";
-    if (hadOffset) el.style.removeProperty("--ed-fit-offset");
-    const hadRuntime = unwrapLineFill(el) + unwrapLastLineSpans(el) + unwrapParagraphBalance(el) + unwrapSoftFolds(el) > 0 || hadOffset;
-    const shownRect = hadRuntime ? el.getBoundingClientRect() : rect;
-    const shownBlockPx = isVertical ? shownRect.width : shownRect.height;
+    if (allowFitOffset) el.style.removeProperty("--ed-fit-offset");
+    unwrapLineFill(el);
+    unwrapLastLineSpans(el);
+    unwrapParagraphBalance(el);
+    unwrapSoftFolds(el);
+    _unshieldBoxes(el);
+    const shownBlockPx = _blockSizeOf(el, isVertical);
 
     const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom") || owners.get(el).hasAttribute("data-ed-static-dom");
     _measured = { el, values: new Map() };
-    for (const b of _flowOf(el).blocks) b._edFitKey = null;
+    const flow = _flowOf(el);
+    for (const b of flow.blocks) b._edFitKey = null;
+    // What the reader saw before, to be held against what comes out
+    let natural = null;
+    const allowance = _stretchAllowanceEm(el, opts);
+    const seen = (metrics) => {
+      // (a paragraph well inside the allowance is asked only if it leaves it)
+      if (metrics.maxStretch > allowance - 0.1 || metrics.minNonFinalFillRatio < 0.85) natural = _currentOpenings(el, _GRAPHEME_SEG, range, isVertical);
+      return metrics;
+    };
+    const inlineSizes = () =>
+      [el, el.parentElement].map((x) => {
+        const r = x ? x.getBoundingClientRect() : null;
+        return r ? (isVertical ? r.height : r.width) : 0;
+      });
+    const shownInline = inlineSizes();
+    _shieldBoxes(el, flow);
+    const asServed = () => {
+      unwrapLineFill(el);
+      unwrapLastLineSpans(el);
+      unwrapParagraphBalance(el);
+      if (allowFitOffset) el.style.removeProperty("--ed-fit-offset");
+    };
     let bestDelta = 0;
     let changed = false;
     let rawBaseMetrics = null;
@@ -3927,7 +4275,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
 
     if (allowFitOffset) {
       el.style.removeProperty("--ed-fit-offset");
-      let base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+      let base = seen(_measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical));
       // MF-1: mitigate severe pre-code rivers caused by oversized inline `<code>` identifiers before Stage 1 scoring
       const mitigated = _mitigateOversizedCodeRivers(
         el,
@@ -4002,7 +4350,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         }
       }
     } else {
-      const base = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+      const base = seen(_measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical));
       const mitigated = _mitigateOversizedCodeRivers(
         el,
         _GRAPHEME_SEG,
@@ -4154,6 +4502,21 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       }
     }
 
+    // Whatever stands in the paragraph, setting it anew must not open a line wider than the browser had it, past the
+    // allowance of its preset: every stage weighs its own work, and this one looks at what they left together
+    const settled = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
+    const wider = (now) => ["maxOpenEm", "maxSpreadEm", "maxShortEm"].some((k) => now[k] > Math.max(allowance, natural ? natural[k] : 0) + 0.01);
+    if (changed && wider(_currentOpenings(el, _GRAPHEME_SEG, range, isVertical, settled))) {
+      asServed();
+      bestDelta = 0;
+      changed = false;
+      const offsets = allowFitOffset ? [0, 0.008, 0.016].filter((d) => d <= fitCap + 1e-9) : [];
+      if (canBalanceParagraph && _breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts, offsets)) {
+        bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
+        changed = true;
+      }
+    }
+
     const canWrapLastLine =
       matchLastLineOpt === "force" || (matchLastLineOpt !== false && isNonReactOrOptIn);
     if (canWrapLastLine) {
@@ -4178,8 +4541,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       // from 3px on
       const room = el.querySelector("code") ? 2.9 : 0.5;
       const moved = () => {
-        const r = el.getBoundingClientRect();
-        return Math.abs((isVertical ? r.width : r.height) - shownBlockPx) > room;
+        return Math.abs(_blockSizeOf(el, isVertical) - shownBlockPx) > room;
       };
       if (moved()) {
         // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out
@@ -4207,6 +4569,19 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       }
     }
 
+    // A box that takes its width from the text in it (a table cell, an `auto` column of a grid, `fit-content`) would take
+    // a new one from what the fit adds, and the text beside it would move
+    const resized = () => inlineSizes().some((x, i) => Math.abs(x - shownInline[i]) > 1);
+    if (resized()) {
+      asServed();
+      changed = canFillLines && !_browserJustifiesIdeographs() && _applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts);
+      if (changed && resized()) {
+        unwrapLineFill(el);
+        changed = false;
+      }
+    }
+
+    if (!changed) _unshieldBoxes(el);
     _measured = null;
     if (changed) adjusted++;
     el._edFitDim = dim;

@@ -54,10 +54,18 @@
  *                  the list in WebKit. The digits of an upright `2026` stand clear of each other and of the text
  *  17. hanging   — a phrase that ends in a hanging 、 or 。 is drawn once, as served and after the fit
  *  18. ends      — horizontal and vertical, web and book text: a line that ends at a `<br>` or at a newline of
- *                  `white-space: pre-line`, and the last line of a block inside the paragraph or list item, keep the
- *                  pitch they had before `fitProseParagraphs`; an icon after a word stays on the line of the word
+ *                  `white-space: pre-line` (on the paragraph or on an element in it), at an `\A` of `::before` or
+ *                  `::after` or at a U+2028 (WebKit), and the last line of a block inside the paragraph or list item,
+ *                  keep the pitch they had before `fitProseParagraphs`; an icon after a word stays on the line of the word
  *  19. headings  — across column widths, `hydrateOpticalElements` kerns every heading, also where that changes the line
  *                  count; with `allowReflow: false` such a heading stays as served and no heading changes its size
+ *  20. columns   — paragraphs in two and three columns, with borders and padding, 12–32 characters per column, horizontal
+ *                  and vertical, web and book text: no line passes the edge of its own column by more than 1px
+ *  21. openings  — the same settings, for text with URLs, file names, code, ruby, form controls and `inline-block`s: after
+ *                  the fit the widest line opens no further than the allowance of the preset (0.25em or 0.3em) or than
+ *                  the browser set it, whichever is wider (+0.02em). A line opens by the room it has left over the
+ *                  number of places that can take it. The text inside an `inline-block` keeps its pitch
+ *  22. parents   — a table cell, a grid or flex item or a `fit-content` box around a paragraph keeps its width (±2px)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -379,7 +387,18 @@ const endsCases = (direction) => {
     return hastHtml(tree);
   };
   const address = ["神奈川県横浜市中区海岸通", "電話は平日の9時から17時まで", "くわしいことは窓口でおたずねください。"];
+  const kept = (tag, t) => `<${tag} style="white-space:pre-line">${t}</${tag}>`;
+  const lines = address.join("\n");
   return {
+    ...Object.fromEntries(["span", "strong", "a", "em"].map((tag) => [`newlines in ${tag}`, `<p class="${cls}">${f(kept(tag, lines))}</p>`])),
+    "newlines in nested tags": `<p class="${cls}">${f(kept("span", `<strong>${address[0]}\n</strong>${address[1]}\n<a href="#"><b>${address[2]}</b></a>`))}</p>`,
+    "newlines in a part": `<p class="${cls}">${f(`${kept("span", `${address[0]}\n${address[1]}\n`)}${address[2]}`)}</p>`,
+    "newlines in span, li": `<ul><li class="${cls}">${f(kept("span", lines))}</li></ul>`,
+    "newlines in span, td": `<table><tr><td class="${cls}">${f(kept("span", lines))}</td></tr></table>`,
+    "newlines in span, div": `<div class="${cls}"><p>${f(kept("span", lines))}</p></div>`,
+    "::after": `<p class="${cls}">${f(address.map((t) => `<span class="break-after">${t}</span>`).join(""))}</p>`,
+    "::before": `<p class="${cls}">${f(address.map((t, i) => (i ? `<span class="break-before">${t}</span>` : t)).join(""))}</p>`,
+    "U+2028": `<p class="${cls}">${f(address.join("\u2028"))}</p>`,
     "p with br": `<p class="${cls}">${f(address.join("<br>"))}</p>`,
     "p with newlines": `<p class="${cls}" style="white-space:pre-line">${f(address.join("\n"))}</p>`,
     "markdown br": md(hast("p", "受け付けは朝の9時からです。", hast("br"), "雨の日は体育館で行います。上履きと飲み物を持って、始まる15分前までに集まってください。", hast("br"), "自転車では来られません。")),
@@ -408,7 +427,65 @@ PAGES["ends.html"] = page(
     )
     .join("\n") +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
-  `<style>.ends{font-size:17px} .ends.vertical{writing-mode:vertical-rl} .ends ul,.ends ol{margin:0;padding-inline-start:1.4em} .ends blockquote{margin:0} .ends table{border-collapse:collapse;inline-size:100%} .ends td{border:1px solid #bbb;padding:4px 8px;vertical-align:top}</style>`
+  `<style>.ends{font-size:17px} .ends.vertical{writing-mode:vertical-rl} .ends ul,.ends ol{margin:0;padding-inline-start:1.4em} .ends blockquote{margin:0} .ends table{border-collapse:collapse;inline-size:100%} .ends td{border:1px solid #bbb;padding:4px 8px;vertical-align:top} .break-after::after,.break-before::before{content:"\\A";white-space:pre}</style>`
+);
+
+// What surrounds a paragraph, and what stands in it, in forms the fit has no rule for
+const GUARD_TEXTS = [
+  "図書館の入口は建物の北側にあります。開館は平日の9時から19時まで、土曜と日曜は17時までです。はじめての方は、受付で利用カードを作ってください。",
+  "本は1人10冊まで、2週間借りられます。返す日を過ぎると、次の本が借りられません。延長は1回だけ、Webの画面からも申し込めます。",
+  "朝の散歩は川ぞいの道を選ぶ。橋を渡ると、古い町の屋根が続き、魚を焼くにおいがどこからか流れてくる。角の豆腐屋はもう店を開けていた。",
+];
+const guardBoxes = (display, phrases) => phrases.map((t) => `<span style="display:${display}">${t}</span>`).join("");
+const GUARD_COLUMNS = {
+  // [columns, style of the box with the columns, style of the paragraph, px of border and padding in a column]
+  "2 columns": [2, "columns:2"],
+  "3 columns": [3, "columns:3"],
+  "2 columns, border and padding": [2, "columns:2", "border:10px solid #999;padding:0;padding-inline:12px;box-sizing:border-box", 44],
+  "2 columns in the paragraph": [2, "", "columns:2;column-gap:34px"],
+};
+const GUARD_INLINE = {
+  URL: "申し込みは https://example.com/events/2026/winter/entry/form から受け付けます。定員になりしだい締め切ります。",
+  "long URL": "くわしくは https://example.com/library/guide/opening-hours/2026/december をご覧ください。開館は平日の9時から19時まで、土曜と日曜は17時までです。",
+  "URL and mail": "ブラウザーの設定は https://github.com/example/very-long-repository-name から取れます。更新は月に1回です。困ったときは support@example.co.jp へ送ってください。",
+  "file name": "設定は ~/Library/Application Support/example/config.json に保存されます。消すと最初の状態に戻ります。ログは /var/log/example/2026-12-25.log にあります。",
+  "inline-block phrases": guardBoxes("inline-block", ["図書館の入口は", "建物の", "北側に", "あります。", "開館は", "平日の", "9時から", "19時まで、", "土曜と", "日曜は", "17時までです。"]),
+  "inline-block words": `図書館の入口は${guardBoxes("inline-block", ["建物の北側"])}にあります。開館は${guardBoxes("inline-block", ["平日の9時から"])}19時まで、土曜と日曜は17時までです。はじめての方は、受付で利用カードを作ってください。`,
+  "inline-flex": `図書館の入口は${guardBoxes("inline-flex", ["建物の北側"])}にあります。開館は平日の9時から19時まで、土曜と日曜は17時までです。`,
+  ruby: "<ruby>図書館<rt>としょかん</rt></ruby>の<ruby>入口<rt>いりぐち</rt></ruby>は建物の<ruby>北側<rt>きたがわ</rt></ruby>にあります。開館は平日の9時から19時まで、<ruby>土曜<rt>どよう</rt></ruby>と日曜は17時までです。",
+  "sup and sub": "水は H<sub>2</sub>O、面積は 10m<sup>2</sup>です。図書館の入口は建物の北側にあります。開館は平日の9時から19時まで、土曜と日曜は17時までです。",
+  code: "まず <code>git switch -c feature/login</code> で枝を作ります。次に<code>npm install --save-dev playwright</code>を動かし、終わるまで待ちます。",
+};
+const GUARD_PARENTS = {
+  "grid auto auto": (p, q) => `<div style="display:grid;grid-template-columns:auto auto;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
+  "flex": (p, q) => `<div style="display:flex;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
+  "table": (p, q) => `<table style="border-collapse:collapse;inline-size:calc(var(--ic) * 34px + 68px)"><tr><td>項目の名前</td><td style="padding:0">${p}</td><td style="padding:0">${q}</td></tr></table>`,
+  "fit-content": (p) => `<div style="inline-size:calc(var(--ic) * 17px + 60px)"><div style="inline-size:fit-content;max-inline-size:calc(var(--ic) * 17px)">${p}</div></div>`,
+};
+PAGES["guards.html"] = page(
+  "guards",
+  ["horizontal", "vertical"]
+    .flatMap((direction) => {
+      const p = (t, style = "") => `<p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" style="font-size:17px;${style}">${formatEditorialHtml(t, { direction })}</p>`;
+      const own = "inline-size:calc(var(--ic) * 17px)";
+      const cells = [
+        ...Object.entries(GUARD_COLUMNS).map(([k, [n, box, style = "", pad = 0]]) => {
+          const inline = `inline-size:calc((var(--ic) * 17px + ${pad}px) * ${n} + ${(n - 1) * 34}px)`;
+          const text = GUARD_TEXTS.slice(0, n).join("");
+          return ["columns", k, box ? `<div style="${box};column-gap:34px;${inline}">${p(text, style)}</div>` : p(text, `${style};${inline}`)];
+        }),
+        ...Object.entries({ plain: GUARD_TEXTS[0], ...GUARD_INLINE }).map(([k, t]) => ["openings", k, p(t, own)]),
+        ["openings", "10px border", p(GUARD_TEXTS[0], "border:10px solid #999;box-sizing:content-box;" + own)],
+        ...Object.entries(GUARD_PARENTS).map(([k, wrap]) => ["parents", k, wrap(p(GUARD_TEXTS[0]), p(GUARD_TEXTS[1]))]),
+      ];
+      return ["editorial", "book"].flatMap((preset) =>
+        cells.map(([check, k, html]) => `<section class="guard ${direction}" data-ed-preset="${preset}" data-gu="${check}" data-gk="${direction} ${preset} ${k}">${html}</section>`)
+      );
+    })
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
+  // Each on its own, so that fitting one lays out one
+  `<style>.guard{contain:strict;overflow:hidden;font-size:17px;inline-size:1900px;block-size:900px} .guard.vertical{writing-mode:vertical-rl} .guard table{font-size:17px}</style>`
 );
 
 // Headings that come to take a line more or fewer once kerned, at some of the widths
@@ -1352,7 +1429,7 @@ for (const name of BROWSERS) {
   await tab.goto(`${BASE}/ends.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
-  const en = await tab.evaluate(() => {
+  const en = await tab.evaluate((webkit) => {
     const JA = /[ぁ-んァ-ヶ一-龠]/;
     const out = { issues: [], total: 0, icons: 0 };
     const all = [...document.querySelectorAll("[data-en]")];
@@ -1371,7 +1448,7 @@ for (const name of BROWSERS) {
           const keeps = /^(pre|break)/.test(getComputedStyle(node.parentElement).whiteSpace);
           for (let i = 0; i < node.nodeValue.length; i++) {
             const ch = node.nodeValue[i];
-            if (keeps && ch === "\n") cut();
+            if ((keeps && ch === "\n") || (webkit && ch === "\u2028")) cut();
             if (/[\s\u2060\u200b]/.test(ch)) continue;
             range.setStart(node, i);
             range.setEnd(node, i + 1);
@@ -1391,7 +1468,9 @@ for (const name of BROWSERS) {
           pieces[pieces.length - 1].first = true;
         };
         edge();
+        if (node.classList.contains("break-before")) cut();
         node.childNodes.forEach(walk);
+        if (node.classList.contains("break-after")) cut();
         edge();
       };
       walk(el);
@@ -1451,7 +1530,7 @@ for (const name of BROWSERS) {
       });
     }
     return out;
-  });
+  }, name === "webkit");
   await tab.screenshot({ path: path.join(OUT, `${name}-ends.png`) });
   if (en.issues.length) fail(name, "ends", `${en.issues.length} of ${en.total} line ends and ${en.icons} icons, e.g. ${en.issues.slice(0, 6).join("; ")}`);
   else pass("ends", `${en.total} lines that end by themselves keep their pitch, ${en.icons} icons stay with their word`);
@@ -1493,6 +1572,135 @@ for (const name of BROWSERS) {
   });
   if (hd.issues.length || !hd.reflow) fail(name, "headings", `${hd.issues.length} issue(s) in ${hd.total} settings (${hd.reflow} change their lines), e.g. ${hd.issues.slice(0, 6).join("; ")}`);
   else pass("headings", `${hd.total} kerned, ${hd.reflow} of them with other lines; those ${hd.kept} stay as served with allowReflow: false`);
+
+  // 20–22. columns, openings, parents: what stands around a paragraph and in it
+  await tab.goto(`${BASE}/guards.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const gu = await tab.evaluate(() => {
+    const JA = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff60々〆]/;
+    const FS = 17;
+    const range = document.createRange();
+    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, parents: { issues: [], total: 0 } };
+    const all = [...document.querySelectorAll("[data-gu]")];
+    const html = all.map((el) => el.innerHTML);
+    const upright = (el) => el.classList.contains("vertical");
+    const chars = (el) => {
+      const v = upright(el);
+      const list = [];
+      const w = document.createTreeWalker(el.querySelector(".ed-prose"), NodeFilter.SHOW_TEXT);
+      let space = false;
+      for (let n; (n = w.nextNode()); ) {
+        const host = n.parentElement;
+        if (host.closest("rt")) continue;
+        const box = host.closest('[style*="display:inline-"],[style*="display: inline-"]');
+        const tcy = v && host.closest(".ed-tcy");
+        const verbatim = Boolean(host.closest("code"));
+        for (let i = 0; i < n.nodeValue.length; i++) {
+          const ch = n.nodeValue[i];
+          if (/[\u2060\u200b\n]/.test(ch)) continue;
+          if (/\s/.test(ch)) {
+            space = !verbatim;
+            continue;
+          }
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          const b = tcy ? tcy.getBoundingClientRect() : [...range.getClientRects()].filter((r) => r.width > 0.01 || r.height > 0.01).pop() || range.getBoundingClientRect();
+          list.push({ ch, a: v ? b.top : b.left, z: v ? b.bottom : b.right, mid: v ? (b.left + b.right) / 2 : (b.top + b.bottom) / 2, space, box, ja: JA.test(ch) && !host.closest(".ed-tcy, .ed-latin, code") });
+          space = false;
+        }
+      }
+      return list;
+    };
+    // [index of the first, index of the last] character of each line; a column begins further on, but as high as the last
+    const linesOf = (cs, width) => {
+      const lines = [];
+      cs.forEach((c, i) => {
+        const line = lines[lines.length - 1];
+        const q = line && cs[line[1]];
+        if (q && c.a >= q.a - 2 && c.a <= cs[line[0]].a + width + 12 && Math.abs(q.mid - c.mid) < 13) line[1] = i;
+        else lines.push([i, i]);
+      });
+      return lines;
+    };
+    const reset = (ic) =>
+      all.forEach((el, i) => {
+        el.innerHTML = html[i];
+        el.style.setProperty("--ic", ic);
+      });
+    // Set on one line, each character has its natural place
+    reset(12);
+    const nat = all.map((el) => {
+      if (el.dataset.gu !== "openings") return null;
+      const p = el.querySelector(".ed-prose");
+      for (const [k, x] of [["position", "absolute"], ["inline-size", "max-content"], ["max-inline-size", "none"], ["text-align", "start"], ["white-space", "nowrap"]]) p.style.setProperty(k, x, "important");
+      return chars(el);
+    });
+    const widest = (cs, N, width) =>
+      Math.max(
+        0,
+        ...linesOf(cs, width)
+          .slice(0, -1)
+          .map(([from, to]) => {
+            let places = 0;
+            for (let j = from; j < to; j++) if (!(N[j].box && N[j].box === N[j + 1].box) && (N[j + 1].space || N[j].ja || N[j + 1].ja)) places++;
+            return places ? (width - (N[to].z - N[from].a)) / places / FS : 0;
+          })
+      );
+    const inner = (el) => {
+      const v = upright(el);
+      return [...el.querySelectorAll(".ed-prose, td, div")].map((x) => x.getBoundingClientRect()[v ? "height" : "width"]);
+    };
+    for (const ic of [12, 14, 16, 18, 20, 25, 32]) {
+      reset(ic);
+      const width = ic * FS;
+      const before = all.map((el, i) => (el.dataset.gu === "parents" ? inner(el) : el.dataset.gu === "openings" ? widest(chars(el), nat[i], width) : null));
+      all.forEach((el, i) => {
+        const o = out[el.dataset.gu];
+        const tag = `${el.dataset.gk}@${ic}ic`;
+        o.total++;
+        try {
+          window.__fit(el);
+        } catch (e) {
+          return void o.issues.push(`${tag}: ${e.message}`);
+        }
+        if (el.dataset.gu === "parents") {
+          const d = Math.max(...inner(el).map((x, k) => Math.abs(x - before[i][k])));
+          if (d > 2) o.issues.push(`${tag}: a width changed by ${d.toFixed(1)}px`);
+          return;
+        }
+        const cs = chars(el);
+        if (el.dataset.gu === "columns") {
+          for (const [from, to] of linesOf(cs, width)) {
+            // A hanging 、 or 。 stands outside
+            const end = /[、。]/.test(cs[to].ch) && cs[to].a - cs[from].a <= width + 1 ? cs[to].a : cs[to].z;
+            const past = end - cs[from].a - width;
+            if (past > 1) o.issues.push(`${tag}: ${cs.slice(from, to + 1).map((c) => c.ch).join("")} passes its column by ${past.toFixed(1)}px`);
+          }
+          return;
+        }
+        const N = nat[i];
+        const open = widest(cs, N, width);
+        const limit = Math.max(el.dataset.edPreset === "book" ? 0.25 : 0.3, before[i]);
+        if (open > limit + 0.02) o.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${before[i].toFixed(2)}em before`);
+        // Box by box and line by line, since WebKit gives the places of characters in whole pixels
+        const runs = new Map();
+        for (let j = 0; j + 1 < cs.length; j++) {
+          if (!cs[j].box || cs[j].box !== cs[j + 1].box || cs[j + 1].a < cs[j].a) continue;
+          const r = runs.get(cs[j].box) || [0, 0];
+          runs.set(cs[j].box, [r[0] + (cs[j + 1].a - cs[j].a) - (N[j + 1].a - N[j].a), r[1] + 1]);
+        }
+        for (const [sum, n] of runs.values()) if (Math.abs(sum) / n / FS > 0.02 && Math.abs(sum) > 1.01) o.issues.push(`${tag}: the text in a box is set ${(sum / n / FS).toFixed(2)}em wider`);
+      });
+    }
+    return out;
+  });
+  await tab.screenshot({ path: path.join(OUT, `${name}-guards.png`) });
+  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["parents", "boxes keep their width"]]) {
+    const { issues, total } = gu[check];
+    if (issues.length || !total) fail(name, check, `${issues.length} issue(s) in ${total} settings, e.g. ${issues.slice(0, 6).join("; ")}`);
+    else pass(check, `${total} ${what}`);
+  }
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

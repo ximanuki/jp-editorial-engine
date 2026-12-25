@@ -30,6 +30,18 @@ test("a line that ends at a <br> or a block is not set to the edge, nor counted 
   assert.deepEqual([...computeLineOpenings(lines, 1000, 10)], [0.25, 0, 0.25, 0]);
 });
 
+test("a line that ends at a <br> or a block is not set to the edge, nor counted as open", () => {
+  const lines = [
+    { endPx: 950, units: 21, endsWithUnit: true },
+    { endPx: 300, units: 6, endsWithUnit: true, hard: true },
+    { endPx: 950, units: 21, endsWithUnit: true },
+    { endPx: 600, units: 12, endsWithUnit: true },
+  ];
+  const plan = planLineFill(lines, 1000, { safetyPx: 0 });
+  assert.deepEqual(plan, [2.5, 0, 2.5, 0]);
+  assert.deepEqual([...computeLineOpenings(lines, 1000, 10)], [0.25, 0, 0.25, 0]);
+});
+
 test("planLineFill: a line ending in Latin uses all its Japanese gaps; the cap holds", () => {
   const [a] = planLineFill([{ endPx: 900, units: 10, endsWithUnit: false }, { endPx: 0, units: 1, endsWithUnit: true }], 1000, { safetyPx: 0 });
   assert.equal(a, 10);

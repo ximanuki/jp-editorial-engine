@@ -547,8 +547,10 @@ export interface LineFillLine {
   units: number;
   /** Whether the line ends with such a character (its trailing spacing is not counted). */
   endsWithUnit: boolean;
-  /** The line ends at a `<br>`, a line feed or a block: like the last line, it is not set to the edge. */
+  /** The line ends by itself (a `<br>`, a kept line feed, a block): like the last line, it is not set to the edge. */
   hard?: boolean;
+  /** Where this line ends (px), if not at the edge the others do: in columns, the edge of its own column. */
+  edgePx?: number;
 }
 /** Pure planner for the Stage 4 line fill: extra px per gap for each line (`0` for the last line and for `hard` ones). */
 export declare function planLineFill(
