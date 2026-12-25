@@ -46,7 +46,7 @@
  *                  where every one keeps its height. The page works the least out itself from the plain setting, so no list of
  *                  expected breaks is kept. A `<code>` folds at its spaces, and they do not count as places that open.
  *                  At 12–32 characters, the offset a paragraph is given stays within ±0.016em (tighter at `editorial`,
- *                  -0.018em, and `magazine`, -0.02em, which is solid setting), and within
+ *                  -0.018em, `magazine`, -0.02em, and `book`, -0.028em, which is solid setting), and within
  *                  `fitOffsetMaxEm` where that is set
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
  *                  line of one character (`す。`); the line count stays (or falls, by the default), no line opens past 四分 to get there, and a
@@ -92,8 +92,10 @@
  *  27. reflow    — web body text at 18–22 characters per line: by the default some paragraphs come out a line shorter and
  *                  their lines closer, none more open than with its lines kept; with `allowReflow: false` every one keeps its height. Another width and back
  *                  gives the same lines, and `observeProseHakogumi` writes nothing once they stand
- *  28. solid     — `editorial` text of Japanese characters alone in lines of exactly 20em, horizontal and vertical: each
- *                  line holds the 20 characters written for it
+ *  28. solid     — `editorial` and `book` text of Japanese characters alone in lines of exactly 20em, horizontal and
+ *                  vertical: each line holds the 20 characters written for it
+ *  29. dark fit  — the same text on a dark background (the system setting, `.dark`, `data-theme="dark"`): the tracking
+ *                  added there is not taken away, no paragraph is tightened by more than 0.016em
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -378,7 +380,7 @@ const SOLID_LINES = ["古い町並みの残る通りの奥でやっと見つけ�
 const SOLID_PROSE = SOLID_LINES.join("");
 PAGES["solid.html"] = page(
   "solid",
-  ["editorial", "magazine"]
+  ["editorial", "magazine", "book"]
     .flatMap((preset) =>
       ["horizontal", "vertical"].map(
         (direction) =>
@@ -387,6 +389,19 @@ PAGES["solid.html"] = page(
     )
     .join("\n") +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
+);
+PAGES["darkfit.html"] = page(
+  "dark fit",
+  [["system", ""], ["class", ' class="dark"'], ["data", ' data-theme="dark"']]
+    .flatMap(([id, host]) =>
+      ["", "docs", "ui", "book"].flatMap((preset) =>
+        ["horizontal", "vertical"].map(
+          (direction) =>
+            `<section${host}${preset ? ` data-ed-preset="${preset}"` : ""}><p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" data-df="${id} ${preset || "none"} ${direction}" style="font-size:16px;margin:0 0 16px;${direction === "vertical" ? "height" : "width"}:320px">${formatEditorialHtml(esc(SOLID_PROSE), { direction })}</p></section>`
+        )
+      )
+    )
+    .join("\n") + `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`
 );
 
 const LAST_LINE_PROSE = [
@@ -1406,7 +1421,7 @@ for (const name of BROWSERS) {
           out.total++;
           if (offset) out.used++;
           // `editorial` may be tightened as far as solid setting
-          if (offset > cap + 1e-6 || -offset > (cap === 0.016 && p.dataset.al.includes("editorial") ? 0.018 : cap) + 1e-6) out.over.push(`${p.dataset.al}@${ic}ic: ${offset}em over ±${cap}em`);
+          if (offset > cap + 1e-6 || -offset > (cap === 0.016 && p.dataset.al.includes("editorial") ? 0.0182 : cap) + 1e-6) out.over.push(`${p.dataset.al}@${ic}ic: ${offset}em over ±${cap}em`);
         }
       }
     }
@@ -1483,14 +1498,15 @@ for (const name of BROWSERS) {
   await tab.evaluate(() => document.fonts.ready);
   const so = await tab.evaluate(() => {
     const issues = [];
-    const LIMIT = { editorial: 0.018, magazine: 0.02 };
+    // Solid setting, and the 0.0002em that Chromium's rounding of widths needs
+    const LIMIT = { editorial: 0.0182, magazine: 0.0202, book: 0.0282 };
     const all = [...document.querySelectorAll("[data-so]")];
     const offset = (p) => parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0;
     window.__fit();
     for (const p of all) {
       const [preset] = p.dataset.so.split(" ");
       const lines = window.__open(p).lines.slice(0, -1).map((l) => l.text.replace(/[\s\u2060\u200b]/g, ""));
-      if (preset === "editorial" && lines.some((l) => l.length !== 20)) issues.push(`${p.dataset.so}: lines of ${lines.map((l) => l.length).join(", ")} characters in 20em (${lines.join("／")}; ${offset(p)}em)`);
+      if (preset !== "magazine" && lines.some((l) => l.length !== 20)) issues.push(`${p.dataset.so}: lines of ${lines.map((l) => l.length).join(", ")} characters in 20em (${lines.join("／")}; ${offset(p)}em)`);
       if (offset(p) < -LIMIT[preset] - 1e-6 || offset(p) > 0.016 + 1e-6) issues.push(`${p.dataset.so} takes ${offset(p)}em`);
     }
     window.__fit({ fitOffsetMaxEm: 0.016 });
@@ -1498,7 +1514,34 @@ for (const name of BROWSERS) {
     return issues;
   });
   if (so.length) fail(name, "solid", so.join("; "));
-  else pass("solid", "20 characters stand in a line of 20em at editorial, horizontal and vertical");
+  else pass("solid", "20 characters stand in a line of 20em at editorial and book, horizontal and vertical");
+
+  // 29. dark fit: the tracking added on a dark background stays
+  const df = [];
+  for (const scheme of ["dark", "light"]) {
+    await tab.emulateMedia({ colorScheme: scheme });
+    await tab.goto(`${BASE}/darkfit.html`);
+    await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+    await tab.evaluate(() => document.fonts.ready);
+    df.push(
+      ...(await tab.evaluate((scheme) => {
+        const issues = [];
+        window.__fit();
+        for (const p of document.querySelectorAll("[data-df]")) {
+          const dark = scheme === "dark" || !p.dataset.df.startsWith("system");
+          if (!dark) continue;
+          const at = `${p.dataset.df} (${scheme} system setting)`;
+          if (!(parseFloat(getComputedStyle(p).getPropertyValue("--ed-irradiation-offset")) > 0)) issues.push(`${at} is not on a dark background`);
+          const offset = parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0;
+          if (offset < -0.016 - 1e-6) issues.push(`${at} takes ${offset}em`);
+        }
+        return issues;
+      }, scheme))
+    );
+  }
+  await tab.emulateMedia({ colorScheme: "light" });
+  if (df.length) fail(name, "dark fit", `${df.length} issue(s), e.g. ${df.slice(0, 8).join("; ")}`);
+  else pass("dark fit", "no preset, docs, ui and book are tightened by 0.016em at the most: system setting, .dark and data-theme");
 
   // 15. last line
   await tab.goto(`${BASE}/last-line.html`);

@@ -488,8 +488,8 @@ export interface HakogumiFitOptions {
   fitOffset?: boolean;
   /**
    * Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). By
-   * default `editorial` and `magazine` may be tightened as far as solid setting (`-0.018em`, `-0.02em`), so that a line of
-   * N em holds N characters.
+   * default `editorial`, `magazine` and `book` may be tightened as far as solid setting (`-0.018em`, `-0.02em`, `-0.028em`),
+   * so that a line of N em holds N characters; not where a dark background or a tone brings the tracking past `0.02em`.
    */
   fitOffsetMaxEm?: number;
   /**

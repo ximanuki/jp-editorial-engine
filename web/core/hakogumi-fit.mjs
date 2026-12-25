@@ -23,7 +23,12 @@ const _LAST_LINE_SKIP_ANCESTOR_SEL =
 /** Default cap for the per-paragraph Stage 1 tracking offset (`--ed-fit-offset`), in em. */
 export const FIT_OFFSET_MAX_EM = 0.016;
 /** Tracking up to this much may be taken away whole, though it is more than `FIT_OFFSET_MAX_EM` (see `_withSolidOffset`). */
-const SOLID_OFFSET_MAX_EM = 0.02;
+const SOLID_OFFSET_MAX_EM = 0.028;
+/** The same, where a dark background or a tone has added to the tracking. */
+const SOLID_OFFSET_MAX_EM_ADDED = 0.02;
+/** Taken away on top of the tracking for solid setting. Chromium rounds the width of every run of text (between two `<wbr>`,
+ * or in a `<span>`) up to 1/64px, so at a tracking of exactly 0 a line of N characters can come out wider than N em. */
+const SOLID_OFFSET_SPARE_EM = 0.0002;
 
 const _KP_OPAQUE_SEL = "code, .ed-tcy, .ed-nowrap, .nowrap, ruby";
 const _KP_PROTECTED_INLINE_SEL =
@@ -3144,7 +3149,7 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
 /**
  * W3C JLReq-compliant responsive Hakogumi micro-fitter (both horizontal-tb AND vertical-rl!):
  * - Stage 1 (zero DOM mutation, safe everywhere incl. React): pitch-dispersion-aware `--ed-fit-offset`
- *   micro-fitting capped at `±FIT_OFFSET_MAX_EM` (0.016em, and down to solid setting at `editorial` and `magazine`;
+ *   micro-fitting capped at `±FIT_OFFSET_MAX_EM` (0.016em, and down to solid setting at `editorial`, `magazine` and `book`;
  *   `opts.fitOffsetMaxEm` to change) while `.ed-latin` and `.ed-tcy` remain locked at `0em`.
  * - Stage 2 (reversible DOM glue, auto-skipped on React-managed elements): Knuth-Plass paragraph line-break
  *   balancing preserving exact line count `N` with zero `<br>` and 100% native `text-align: justify`.
@@ -4263,15 +4268,20 @@ export function settleEmphasisMarks(root = typeof document !== "undefined" ? doc
 }
 
 /**
- * Where the tracking of a paragraph is a hair past `FIT_OFFSET_MAX_EM` (0.018em at `editorial`, 0.02em at `magazine`), the
- * offset that takes all of it away is offered too: set solid (ベタ組み), a line of N em holds N characters. At -0.016em the
- * 0.002em left on each would send the last one down. `cs` is read without an offset on the paragraph.
+ * Where the tracking of a paragraph is a little past `FIT_OFFSET_MAX_EM` (0.018em at `editorial`, 0.02em at `magazine`,
+ * 0.028em at `book`), the offset that takes all of it away is offered too: set solid (ベタ組み), a line of N em holds N
+ * characters. At -0.016em the 0.002em or 0.012em left on each would send the last one down. Where a dark background or a
+ * tone has added tracking the limit is lower, so that what it adds at the other presets stays. `cs` is read without an
+ * offset on the paragraph.
  */
 function _withSolidOffset(offsets, cs, opts) {
   if (Number.isFinite(opts.fitOffsetMaxEm)) return offsets;
   const tracking = Math.round(((parseFloat(cs.letterSpacing) || 0) / (parseFloat(cs.fontSize) || 16)) * 1e4) / 1e4;
-  if (!(tracking > FIT_OFFSET_MAX_EM && tracking <= SOLID_OFFSET_MAX_EM)) return offsets;
-  return [...offsets.filter((d) => d < 0), -tracking, ...offsets.filter((d) => d > 0)];
+  const added = (name) => !(parseFloat(cs.getPropertyValue(name) || "0") <= 0);
+  const max = added("--ed-irradiation-offset") || added("--ed-tone-offset") ? SOLID_OFFSET_MAX_EM_ADDED : SOLID_OFFSET_MAX_EM;
+  if (!(tracking > FIT_OFFSET_MAX_EM && tracking <= max)) return offsets;
+  const solid = -Math.round((tracking + SOLID_OFFSET_SPARE_EM) * 1e4) / 1e4;
+  return [...offsets.filter((d) => d < 0), solid, ...offsets.filter((d) => d > 0)];
 }
 
 /** Has the browser set the lines of `el` from scratch, and leaves its style as it was. */
