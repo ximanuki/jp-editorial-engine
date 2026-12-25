@@ -52,6 +52,8 @@
  *  18. ends      — horizontal and vertical, web and book text: a line that ends at a `<br>` or at a newline of
  *                  `white-space: pre-line`, and the last line of a block inside the paragraph or list item, keep the
  *                  pitch they had before `fitProseParagraphs`; an icon after a word stays on the line of the word
+ *  19. headings  — across column widths, `hydrateOpticalElements` kerns every heading, also where that changes the line
+ *                  count; with `allowReflow: false` such a heading stays as served and no heading changes its size
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -372,6 +374,21 @@ PAGES["ends.html"] = page(
     .join("\n") +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
   `<style>.ends{font-size:17px} .ends.vertical{writing-mode:vertical-rl} .ends ul,.ends ol{margin:0;padding-inline-start:1.4em} .ends blockquote{margin:0} .ends table{border-collapse:collapse;inline-size:100%} .ends td{border:1px solid #bbb;padding:4px 8px;vertical-align:top}</style>`
+);
+
+// Headings that come to take a line more or fewer once kerned, at some of the widths
+const HEADING_TEXTS = [
+  "雨の日の図書館で、静かに本を読む。",
+  "台所の道具を減らして、「使う」をふやす。",
+  "3つの町を歩いて見つけた、小さな本屋",
+  "Webで学ぶ、はじめてのデザイン",
+];
+PAGES["headings.html"] = page(
+  "headings",
+  ["horizontal", "vertical"]
+    .flatMap((direction) => HEADING_TEXTS.map((t, i) => `<h2 class="ed-heading${direction === "vertical" ? " ed-vertical" : ""}" data-hd="${direction} ${i}" style="font-size:32px;margin:0 0 12px">${formatOpticalHeadingHtml(t, { direction, fontSizePx: 32 })}</h2>`))
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__hydrate = (o) => m.hydrateOpticalElements(document, o); window.__ready = true;</script>`
 );
 
 // Phrases ending in 、 or 。 with a figure, a bracket or an acronym right after the fold
@@ -1307,6 +1324,44 @@ for (const name of BROWSERS) {
   await tab.screenshot({ path: path.join(OUT, `${name}-ends.png`) });
   if (en.issues.length) fail(name, "ends", `${en.issues.length} of ${en.total} line ends and ${en.icons} icons, e.g. ${en.issues.slice(0, 6).join("; ")}`);
   else pass("ends", `${en.total} lines that end by themselves keep their pitch, ${en.icons} icons stay with their word`);
+
+  // 19. headings: kerned at every width, unless `allowReflow: false` asks for the lines as served
+  await tab.goto(`${BASE}/headings.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const hd = await tab.evaluate(async () => {
+    const out = { issues: [], total: 0, reflow: 0, kept: 0 };
+    const all = [...document.querySelectorAll("[data-hd]")];
+    const html = all.map((h) => h.innerHTML);
+    const vertical = (h) => h.classList.contains("ed-vertical");
+    const size = (h) => h.getBoundingClientRect()[vertical(h) ? "width" : "height"];
+    const state = (h) => h.querySelector(".ed-optical").getAttribute("data-ed-hydrated");
+    for (let px = 200; px <= 640; px += 5) {
+      const run = async (opts) => {
+        all.forEach((h, i) => {
+          h.innerHTML = html[i];
+          h.style[vertical(h) ? "height" : "width"] = px + "px";
+        });
+        const served = all.map(size);
+        await window.__hydrate(opts);
+        return all.map((h, i) => ({ tag: `${h.dataset.hd}@${px}px`, state: state(h), moved: Math.abs(size(h) - served[i]) > 0.5 }));
+      };
+      const free = await run();
+      const still = await run({ allowReflow: false });
+      free.forEach((r, i) => {
+        out.total++;
+        if (!/^htls/.test(r.state)) out.issues.push(`${r.tag} is left as served (${r.state})`);
+        if (r.moved) out.reflow++;
+        const s = still[i];
+        if (s.moved) out.issues.push(`${s.tag} changed its size with allowReflow: false`);
+        if ((s.state === "kept-ssr") !== r.moved) out.issues.push(`${s.tag} is ${s.state} with allowReflow: false`);
+        if (s.state === "kept-ssr") out.kept++;
+      });
+    }
+    return out;
+  });
+  if (hd.issues.length || !hd.reflow) fail(name, "headings", `${hd.issues.length} issue(s) in ${hd.total} settings (${hd.reflow} change their lines), e.g. ${hd.issues.slice(0, 6).join("; ")}`);
+  else pass("headings", `${hd.total} kerned, ${hd.reflow} of them with other lines; those ${hd.kept} stay as served with allowReflow: false`);
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

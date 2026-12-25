@@ -441,7 +441,7 @@ test("hakogumi-fit exports stay in exact parity across editorial.mjs, optical-ke
   }
 });
 
-test("client.mjs exports hydrators and forwards hakogumiOptions into fitProseParagraphs and observeProseHakogumi", async () => {
+test("client.mjs exports hydrators and forwards allowReflow to the headings, hakogumiOptions to the body text", async () => {
   const fs = await import("node:fs");
   const { execFileSync } = await import("node:child_process");
   const clientPath = new URL("../web/client.mjs", import.meta.url);
@@ -458,7 +458,7 @@ test("client.mjs exports hydrators and forwards hakogumiOptions into fitProsePar
   const reactStub =
     'export function useEffect(fn){ const cleanup = fn(); if (typeof cleanup === "function") globalThis.__edCleanup = cleanup; }';
   const opticalStub =
-    'export async function hydrateOpticalElements(){ return 0; } export function fitProseParagraphs(r, o){ globalThis.__edFitCalls = (globalThis.__edFitCalls || []); globalThis.__edFitCalls.push(o); return 0; } export function observeProseHakogumi(r, o){ globalThis.__edObsCalls = (globalThis.__edObsCalls || []); globalThis.__edObsCalls.push(o); return () => {}; }';
+    'export async function hydrateOpticalElements(r, o){ (globalThis.__edHydCalls ||= []).push(o); return 0; } export function fitProseParagraphs(r, o){ globalThis.__edFitCalls = (globalThis.__edFitCalls || []); globalThis.__edFitCalls.push(o); return 0; } export function observeProseHakogumi(r, o){ globalThis.__edObsCalls = (globalThis.__edObsCalls || []); globalThis.__edObsCalls.push(o); return () => {}; }';
   const hookCode = `export async function resolve(s, c, n) {
     if (s === "react") return { shortCircuit: true, url: "data:text/javascript;base64,${Buffer.from(reactStub).toString("base64")}" };
     if (s === "./optical-kerning.mjs" && c.parentURL && c.parentURL.endsWith("/client.mjs")) return { shortCircuit: true, url: "data:text/javascript;base64,${Buffer.from(opticalStub).toString("base64")}" };
@@ -477,6 +477,7 @@ test("client.mjs exports hydrators and forwards hakogumiOptions into fitProsePar
       root: { nodeType: 1 },
       fitProse: true,
       observeMutations: false,
+      allowReflow: false,
       hakogumiOptions: opts,
     });
     if (res !== null) throw new Error("EditorialClientHydrator must return null");
@@ -486,6 +487,12 @@ test("client.mjs exports hydrators and forwards hakogumiOptions into fitProsePar
       throw new Error("observeProseHakogumi did not receive hakogumiOptions: " + JSON.stringify(obs));
     }
     if (typeof globalThis.__edCleanup === "function") globalThis.__edCleanup();
+    mod.EditorialClientHydrator({ root: { nodeType: 1 }, fitProse: false, observeMutations: false });
+    await new Promise((r) => setTimeout(r, 20));
+    const hyd = (globalThis.__edHydCalls || []).map((o) => o?.allowReflow);
+    if (hyd.length !== 2 || hyd[0] !== false || hyd[1] !== undefined) {
+      throw new Error("hydrateOpticalElements did not receive allowReflow: " + JSON.stringify(hyd));
+    }
     console.log("CLIENT_OK");
   `;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", probeScript], {

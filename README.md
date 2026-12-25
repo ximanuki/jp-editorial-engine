@@ -155,6 +155,8 @@ export default function FeatureSection() {
 
 見出しの読み上げ：見出しは字ごとの `<span>` に分かれるため、文字だけの見出しでは包みの `<span class="ed-optical">` に `role="text"` を付け、Safari（VoiceOver）で 1 つの見出しとして続けて読まれるようにしています。Chromium はこの指定を無視するので、読む単位は分かれたままです。リンクや `<code>`・`<strong>`・`<em>` を含む見出しには付けません（リンクとして選べなくなるため）。
 
+見出しの行数：字間は、画面に出たあとに実際の書体を測って整えます。その結果、幅によっては見出しの行数が 1 行変わり、下の内容が動くことがあります。動きを避けたいときは `<EditorialClientHydrator allowReflow={false} />`（Astro などで直接呼ぶときは `hydrateOpticalElements(document, { allowReflow: false })`）とすると、行数が変わる見出しだけは、サーバーが出したままの字間で残します。
+
 ### 2. Astro / Next.js MDX（Rehype プラグイン）＆ 静的 HTML ビルド時事前解決
 
 ```js

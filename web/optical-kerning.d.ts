@@ -488,7 +488,11 @@ export interface HakogumiFitOptions {
   fitOffset?: boolean;
   /** Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). */
   fitOffsetMaxEm?: number;
-  /** Allow fitting to change a paragraph's block size (line count). Default `false`: such a fit is reverted to avoid layout shift. */
+  /**
+   * Allow fitting to change a paragraph's block size (line count). Default `false`: such a fit is reverted to avoid
+   * layout shift. For body text only: the option of the same name of `hydrateOpticalElements` is for headings and is on by
+   * default.
+   */
   allowReflow?: boolean;
   /** Enable Stage 2 Knuth-Plass paragraph balancing (`"auto"` / `true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
   balanceParagraph?: boolean | "auto" | "force";
@@ -617,8 +621,9 @@ export declare function unwrapParagraphBalance(
 ): number;
 
 /**
- * Solve every `.ed-optical` heading on canvas, then apply all results in one pass. A heading whose line count
- * would change keeps its server-rendered spacing (`data-ed-hydrated="kept-ssr"`) unless `allowReflow` is set.
+ * Solve every `.ed-optical` heading on canvas, then apply all results in one pass. Every heading is kerned by default,
+ * even where that changes its line count. With `allowReflow: false` such a heading keeps its server-rendered spacing
+ * (`data-ed-hydrated="kept-ssr"`), so that the content below does not move.
  */
 export declare function hydrateOpticalElements(
   root?: ParentNode | Document | null,

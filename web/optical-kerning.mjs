@@ -1173,6 +1173,8 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
  *   - Upgrades CJK `[data-ed-u]` unit spans with exact DOM-attached `<canvas>` HTLS kerning.
  *   - Leaves `.ed-latin` mixed/lowercase words 100% unbroken (preserving native GPOS `kern` & `liga`).
  *   - Leaves `.ed-caps` and `.ed-tcy` intact, applying trailing boundary cushions via `--ed-wao-right` (`margin-inline-end`).
+ *   - `opts.allowReflow: false` leaves a heading as served where the kerning would change its line count (default: every
+ *     heading is kerned, and one may take a line more or fewer than the server rendered).
  */
 export async function hydrateOpticalElements(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined") return 0;
@@ -1271,7 +1273,10 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const r = el.getBoundingClientRect();
     return { w: r.width, h: r.height };
   };
-  const before = pending.map((p) => blockSize(p.host));
+  // `allowReflow: false`: a heading whose line count the measured kerning would change keeps its server-rendered spacing
+  // (`data-ed-hydrated="kept-ssr"`), so nothing below it moves. By default every heading is kerned.
+  const keepLines = opts.allowReflow === false;
+  const before = keepLines ? pending.map((p) => blockSize(p.host)) : [];
   const saved = [];
   for (const { optEl, unitEls, solved, isVertical } of pending) {
     saved.push(
@@ -1314,9 +1319,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     updated++;
   }
 
-  // Layout-shift guard: the measured kerning must not change a heading's line count. If it would, keep the
-  // server-rendered spacing for that heading (`data-ed-hydrated="kept-ssr"`); `opts.allowReflow` disables this.
-  if (!opts.allowReflow) {
+  if (keepLines) {
     for (let k = 0; k < pending.length; k++) {
       const { optEl, host, unitEls, isVertical } = pending[k];
       const now = blockSize(host);

@@ -37,6 +37,7 @@ export function useEditorialClient({
   fontSizePx,
   fitProse = true,
   observeMutations = true,
+  allowReflow,
   hakogumiOptions,
 } = {}) {
   const hakogumiKey = hakogumiOptions ? JSON.stringify(hakogumiOptions) : "";
@@ -61,7 +62,7 @@ export function useEditorialClient({
         }
         running = true;
         try {
-          await hydrateOpticalElements(targetRoot);
+          await hydrateOpticalElements(targetRoot, { allowReflow });
           if (!cancelled && fitProse) {
             fitProseParagraphs(targetRoot, hakogumiOpts);
           }
@@ -89,7 +90,7 @@ export function useEditorialClient({
         await autoCalibrateWao({ jpFont, latinFont, fontWeight, fontSizePx });
       }
       if (cancelled || !targetRoot) return;
-      await hydrateOpticalElements(targetRoot);
+      await hydrateOpticalElements(targetRoot, { allowReflow });
       if (cancelled) return;
       if (fitProse) {
         unobserveResize = observeProseHakogumi(targetRoot, hakogumiOpts);
@@ -122,7 +123,7 @@ export function useEditorialClient({
       if (mutationObserver) mutationObserver.disconnect();
       if (unobserveResize) unobserveResize();
     };
-  }, [root, jpFont, latinFont, fontWeight, fontSizePx, fitProse, observeMutations, hakogumiKey]);
+  }, [root, jpFont, latinFont, fontWeight, fontSizePx, fitProse, observeMutations, allowReflow, hakogumiKey]);
 }
 
 export function EditorialOpticalHydrator(props = {}) {
