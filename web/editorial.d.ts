@@ -68,6 +68,8 @@ export {
   isReactManagedElement,
   unwrapLastLineSpans,
   unwrapParagraphBalance,
+  unwrapLineFill,
+  planLineFill,
   fitProseParagraphs,
   observeProseHakogumi,
   isCursiveFontFamily,

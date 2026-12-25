@@ -32,6 +32,7 @@ LINE_END_PROHIBITED = set(OPENING_BRACKETS)
 _INVISIBLE = re.compile("[\u2060\u200b\u00ad\ufeff]")
 _DIGIT = re.compile(r"^[0-9０-９]$")
 _KANJI_DIGIT = set("〇一二三四五六七八九十百千万億兆")
+_KANJI_MAGNITUDE = set("十百千万億兆")
 _NUMERIC_SEPARATOR = set(",.:，．：")
 _PREFIX_EXTRA = set("#＃№±＋-－+")
 
@@ -82,6 +83,8 @@ def check_break(before: str, after: str) -> Dict[str, Optional[str]]:
     if _is_digit(a) and (_is_currency(b) or 0x3380 <= ord(b) <= 0x33FF):
         return {"allowed": False, "rule": "postfix-unit"}
     if _is_digit(a) and _is_ideograph(b):
+        return {"allowed": False, "rule": "number-counter"}
+    if a in _KANJI_MAGNITUDE and (_is_digit(p2) or p2 in _KANJI_DIGIT) and _is_ideograph(b) and b not in _KANJI_DIGIT:
         return {"allowed": False, "rule": "number-counter"}
     if a in _KANJI_DIGIT and b in _KANJI_DIGIT:
         return {"allowed": False, "rule": "kanji-number"}

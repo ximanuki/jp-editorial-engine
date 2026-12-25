@@ -494,7 +494,33 @@ export interface HakogumiFitOptions {
   lastLineBudgetRatio?: number;
   /** Bypass cached `fitKey` check and re-measure unconditionally. */
   force?: boolean;
+  /**
+   * Stage 4 line fill for browsers that do not widen the gaps between Japanese characters under `text-align: justify`
+   * (WebKit / Safari with `word-break: keep-all`): a non-final line that ends short of the edge gets its shortfall as
+   * `letter-spacing` on its Japanese text runs. Line breaks never change. `true` (default) skips React-owned elements,
+   * `"force"` fills them too, `false` disables. A no-op where the browser already justifies (Chromium, Firefox).
+   */
+  lineFill?: boolean | "force";
+  /** Largest extra spacing per gap the line fill may add, in `em` (default: `1`, about what native justify allows). */
+  lineFillMaxEm?: number;
 }
+
+export interface LineFillLine {
+  /** Inline-end coordinate (px) of the line's last glyph. */
+  endPx: number;
+  /** Japanese characters on the line that can take extra spacing. */
+  units: number;
+  /** Whether the line ends with such a character (its trailing spacing is not counted). */
+  endsWithUnit: boolean;
+}
+/** Pure planner for the Stage 4 line fill: extra px per gap for each line (the last line is always `0`). */
+export declare function planLineFill(
+  lines: LineFillLine[],
+  edgePx: number,
+  options?: { minPx?: number; safetyPx?: number; maxPerGapEm?: number; fontSizePx?: number }
+): number[];
+/** Remove the Stage 4 line-fill spans (`span[data-ed-line-fill]`) and restore plain text nodes. */
+export declare function unwrapLineFill(el: ParentNode | null): number;
 
 export declare function computePitchDispersion(lineExpansions: number[]): PitchDispersionStats;
 export declare function scoreHakogumiCandidate(

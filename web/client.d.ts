@@ -12,6 +12,9 @@ export declare function autoCalibrateWao(options?: {
   latinFont?: string;
   fontWeight?: number;
   fontSizePx?: number;
+  /** `"family"` (default): one Latin size per pair, measured at `scaleWeight` (default 400); `"per-weight"`: per weight. */
+  weightMode?: "family" | "per-weight";
+  scaleWeight?: number;
 }): Promise<WaoHarmonyResult | null>;
 
 export interface EditorialClientOptions {

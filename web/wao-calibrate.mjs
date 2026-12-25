@@ -21,7 +21,8 @@
  * Pure mathematical solver: derive optimal Wao-konshoku harmony parameters from measured normalized
  * `em` metrics of any `(jpMetrics, latinMetrics)` font pair.
  */
-export function computeWaoHarmonyFromMetrics(jpMetrics, latinMetrics, styleHint = "sans") {
+export function computeWaoHarmonyFromMetrics(jpMetrics, latinMetrics, styleHint = "sans", options = {}) {
+  const fixedScale = Number.isFinite(options.scale) && options.scale > 0 ? options.scale : null;
   const jpFaceH = jpMetrics.faceHeightEm || 0.90;
   const jpBottom = jpMetrics.bottomEm ?? -0.11; // alphabetic baseline = 0, below baseline < 0
   const capH = latinMetrics.capHeightEm || 0.71;
@@ -40,13 +41,13 @@ export function computeWaoHarmonyFromMetrics(jpMetrics, latinMetrics, styleHint 
     // The Japanese face's own Latin is the designer's statement of harmony: match its optical height,
     // and stand the foreign Latin on the same baseline the companion Latin stands on.
     const companionOpticalH = 0.45 * companionCapH + 0.55 * companionXH;
-    rawScale = companionOpticalH / Math.max(0.30, latinOpticalH);
+    rawScale = fixedScale ?? companionOpticalH / Math.max(0.30, latinOpticalH);
     const scale = Math.max(0.86, Math.min(1.18, rawScale));
     rawShift = (jpMetrics.companionBaselineEm || 0) - (latinMetrics.baselineEm || 0) * scale;
   } else {
     // No companion Latin: target optical ratio relative to the Japanese ideographic face height
     const targetRatio = styleHint === "serif" ? 0.642 : 0.662;
-    rawScale = (targetRatio * jpFaceH) / Math.max(0.30, latinOpticalH);
+    rawScale = fixedScale ?? (targetRatio * jpFaceH) / Math.max(0.30, latinOpticalH);
     const scale = Math.max(0.86, Math.min(1.18, rawScale));
     // Optical baseline alignment (Ch 6-2): Japanese visual center vs scaled Latin mixed-case mass center
     const jpVisualCenter = jpBottom + 0.48 * jpFaceH;
@@ -132,7 +133,18 @@ export function probeFontPairOnCanvas(jpFontFamily, latinFontFamily, fontWeight 
   if (typeof document === "undefined") {
     throw new Error("probeFontPairOnCanvas requires a browser or Headless Chrome DOM environment.");
   }
-  const { fontSizePx = 16 } = options;
+  const { fontSizePx = 16, weightMode = "family", scaleWeight = 400 } = options;
+  // One Latin size per font pair (`weightMode: "family"`, default): the size is measured at `scaleWeight` and kept at
+  // every weight, so a bold heading does not get a bigger Latin than the body. Japanese faces often grow their own
+  // Latin with weight (LINE Seed JP: x-height +10% from 400 to 800, glyphs reaching further below the baseline), and
+  // following that per weight measured Allo at 101.6% in the body but 111.8% in an ExtraBold heading. The baseline
+  // shift, word space and caps tracking are still measured at the real weight. `weightMode: "per-weight"` keeps the
+  // former behaviour (size measured at each weight).
+  if (weightMode !== "per-weight" && Number(fontWeight) !== Number(scaleWeight)) {
+    const ref = probeFontPairOnCanvas(jpFontFamily, latinFontFamily, scaleWeight, { ...options, weightMode: "per-weight" });
+    const own = probeFontPairOnCanvas(jpFontFamily, latinFontFamily, fontWeight, { ...options, weightMode: "per-weight", _fixedScale: ref.scale });
+    return { ...own, scaleWeight: Number(scaleWeight), scaleAtWeight: own._measuredScale };
+  }
   const resolvedJpFamily = resolveCssFontFamily(jpFontFamily);
   const resolvedLatinFamily = resolveCssFontFamily(latinFontFamily);
   const S = 120;
@@ -227,24 +239,27 @@ export function probeFontPairOnCanvas(jpFontFamily, latinFontFamily, fontWeight 
       `${resolvedJpFamily} ${resolvedLatinFamily}`
     );
 
-    return computeWaoHarmonyFromMetrics(
-      {
+    const jpM = {
         faceHeightEm: jpBox.heightEm,
         bottomEm: jpBox.bottomEm,
         companionCapHeightEm: companionCap ? companionCap.heightEm : 0,
         companionXHeightEm: companionX ? companionX.heightEm : 0,
         companionBaselineEm: companionCap ? companionCap.bottomEm : 0,
         sideGapEm: jpSideGapEm,
-      },
-      {
+      };
+    const latM = {
         capHeightEm: capBox.heightEm,
         xHeightEm: xBox.heightEm,
         baselineEm: capBox.bottomEm,
         spaceAdvanceEm: spaceAdvEm,
         capSideGapEm,
-      },
-      isSerif ? "serif" : "sans"
-    );
+      };
+    const style = isSerif ? "serif" : "sans";
+    const harmony = computeWaoHarmonyFromMetrics(jpM, latM, style, { scale: options._fixedScale });
+    if (options._fixedScale) {
+      Object.defineProperty(harmony, "_measuredScale", { value: computeWaoHarmonyFromMetrics(jpM, latM, style).scale, enumerable: false });
+    }
+    return harmony;
   } finally {
     canvas.remove();
   }
@@ -264,6 +279,8 @@ export async function autoCalibrateWao(options = {}) {
     latinFont,
     fontWeight = 400,
     fontSizePx,
+    weightMode = "family",
+    scaleWeight = 400,
   } = options;
 
   if (document.fonts && document.fonts.ready) {
@@ -281,6 +298,8 @@ export async function autoCalibrateWao(options = {}) {
       await Promise.all([
         document.fonts.load(`${fontWeight} 16px ${resolveCssFontFamily(resolvedJp)}`, "国東永あHIExzv"),
         document.fonts.load(`${fontWeight} 16px ${resolveCssFontFamily(resolvedLatin)}`, "HIExzv "),
+        document.fonts.load(`${scaleWeight} 16px ${resolveCssFontFamily(resolvedJp)}`, "国東永あHIExzv"),
+        document.fonts.load(`${scaleWeight} 16px ${resolveCssFontFamily(resolvedLatin)}`, "HIExzv "),
       ]);
     } catch {
       // Nothing to wait for
@@ -288,7 +307,7 @@ export async function autoCalibrateWao(options = {}) {
   }
 
   const opticalSizePx = fontSizePx || parseFloat(getComputedStyle(target).fontSize) || 16;
-  const harmony = probeFontPairOnCanvas(resolvedJp, resolvedLatin, fontWeight, { fontSizePx: opticalSizePx });
+  const harmony = probeFontPairOnCanvas(resolvedJp, resolvedLatin, fontWeight, { fontSizePx: opticalSizePx, weightMode, scaleWeight });
   target.style.setProperty("--ed-latin-scale", String(harmony.scale));
   target.style.setProperty("--ed-latin-shift", `${harmony.baselineShiftEm}em`);
   target.style.setProperty("--ed-latin-word-space", `${harmony.wordSpaceAdjustEm}em`);

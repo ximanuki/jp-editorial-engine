@@ -32,6 +32,8 @@ export {
   isReactManagedElement,
   unwrapLastLineSpans,
   unwrapParagraphBalance,
+  unwrapLineFill,
+  planLineFill,
   fitProseParagraphs,
   observeProseHakogumi,
   isCursiveFontFamily,
@@ -99,6 +101,7 @@ import {
   splitGraphemes,
 } from "./optical-kerning.mjs";
 import { tokenizeWaoSegment, computeOpticalWbrIndices } from "./core/wao-tokens.mjs";
+import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, planRunSpacing, cutWraps } from "./core/run-spacing.mjs";
 
@@ -293,7 +296,7 @@ export function segmentJapaneseWords(rawText, options = {}) {
     ) {
       const nextS = m1[i + 1].s;
       const isPrefix = PREFIX_SET.has(cur.s);
-      const prevEndsWithParticle = m2.length === 0 || /[はがをにでとのへやも、。）」』】]$/.test(m2[m2.length - 1].s);
+      const prevEndsWithParticle = m2.length === 0 || /[はがをにでとのへやも、。）」』】\s]$/.test(m2[m2.length - 1].s);
       const isSingleKanjiHead =
         cur.s.length === 1 &&
         KANJI_ONLY_RE.test(cur.s) &&
@@ -409,6 +412,21 @@ export function segmentJapaneseWords(rawText, options = {}) {
   }
   m4.length = 0;
   m4.push(...m45);
+
+  // Pass 4.6 (語中分割ゼロ): ICU's dictionary cuts inside inflected words (`くだ|さい`, `細か|く`, `置き|換えます`,
+  // `確か|め|ています`), and every token boundary becomes a `<wbr>`. Close each boundary that sits inside a word.
+  const m46 = [];
+  for (const cur of m4) {
+    const prev = m46.length ? m46[m46.length - 1] : null;
+    if (prev && !prev.protected && !cur.protected && !/^\s+$/.test(prev.s) && !/^\s+$/.test(cur.s) && isWordGlued(prev.s, cur.s)) {
+      prev.s += cur.s;
+      prev.wordLike = prev.wordLike || cur.wordLike;
+      continue;
+    }
+    m46.push(cur);
+  }
+  m4.length = 0;
+  m4.push(...m46);
 
   // Pass 5 (Responsive Web Block-Tail Anti-Widow Lock):
   // Ensure only paragraph/block-ending tokens (final token or immediately before an explicit newline,
