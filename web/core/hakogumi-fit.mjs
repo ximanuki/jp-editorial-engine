@@ -22,6 +22,8 @@ const _LAST_LINE_SKIP_ANCESTOR_SEL =
 
 /** Default cap for the per-paragraph Stage 1 tracking offset (`--ed-fit-offset`), in em. */
 export const FIT_OFFSET_MAX_EM = 0.016;
+/** Tracking up to this much may be taken away whole, though it is more than `FIT_OFFSET_MAX_EM` (see `_withSolidOffset`). */
+const SOLID_OFFSET_MAX_EM = 0.02;
 
 const _KP_OPAQUE_SEL = "code, .ed-tcy, .ed-nowrap, .nowrap, ruby";
 const _KP_PROTECTED_INLINE_SEL =
@@ -3142,8 +3144,8 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
 /**
  * W3C JLReq-compliant responsive Hakogumi micro-fitter (both horizontal-tb AND vertical-rl!):
  * - Stage 1 (zero DOM mutation, safe everywhere incl. React): pitch-dispersion-aware `--ed-fit-offset`
- *   micro-fitting capped at `±FIT_OFFSET_MAX_EM` (0.016em; `opts.fitOffsetMaxEm` to change) while `.ed-latin`
- *   and `.ed-tcy` remain locked at `0em`.
+ *   micro-fitting capped at `±FIT_OFFSET_MAX_EM` (0.016em, and down to solid setting at `editorial` and `magazine`;
+ *   `opts.fitOffsetMaxEm` to change) while `.ed-latin` and `.ed-tcy` remain locked at `0em`.
  * - Stage 2 (reversible DOM glue, auto-skipped on React-managed elements): Knuth-Plass paragraph line-break
  *   balancing preserving exact line count `N` with zero `<br>` and 100% native `text-align: justify`.
  * - Last-line average-pitch matching: harmonizes the final line with the newly balanced preceding lines.
@@ -4260,6 +4262,18 @@ export function settleEmphasisMarks(root = typeof document !== "undefined" ? doc
   return changed;
 }
 
+/**
+ * Where the tracking of a paragraph is a hair past `FIT_OFFSET_MAX_EM` (0.018em at `editorial`, 0.02em at `magazine`), the
+ * offset that takes all of it away is offered too: set solid (ベタ組み), a line of N em holds N characters. At -0.016em the
+ * 0.002em left on each would send the last one down. `cs` is read without an offset on the paragraph.
+ */
+function _withSolidOffset(offsets, cs, opts) {
+  if (Number.isFinite(opts.fitOffsetMaxEm)) return offsets;
+  const tracking = Math.round(((parseFloat(cs.letterSpacing) || 0) / (parseFloat(cs.fontSize) || 16)) * 1e4) / 1e4;
+  if (!(tracking > FIT_OFFSET_MAX_EM && tracking <= SOLID_OFFSET_MAX_EM)) return offsets;
+  return [...offsets.filter((d) => d < 0), -tracking, ...offsets.filter((d) => d > 0)];
+}
+
 /** Has the browser set the lines of `el` from scratch, and leaves its style as it was. */
 function _layOutAnew(el) {
   const ws = el.style.wordSpacing;
@@ -4314,6 +4328,8 @@ function _fitParagraphs(root, opts) {
   const balanceOpt = opts.balanceParagraph !== undefined ? opts.balanceParagraph : true;
   const matchLastLineOpt = opts.matchLastLine !== undefined ? opts.matchLastLine : true;
   const forceRefit = Boolean(opts.force);
+  // A paragraph may come out a line shorter, as a heading may; `allowReflow: false` keeps the lines the reader first saw
+  const keepLines = opts.allowReflow === false;
 
   const range = document.createRange();
   // Probe once whether the browser justifies between ideographs: the measurements below depend on it.
@@ -4323,7 +4339,7 @@ function _fitParagraphs(root, opts) {
   // per-paragraph change below what the eye reads as a different texture; Stage 2 (line-break balancing)
   // does the rest without touching tracking. `fitOffsetMaxEm: 0.042` restores the former range.
   const fitCap = Number.isFinite(opts.fitOffsetMaxEm) ? Math.max(0, opts.fitOffsetMaxEm) : FIT_OFFSET_MAX_EM;
-  const candidates = [-0.004, -0.008, -0.012, -0.016, -0.024, -0.032, -0.038, 0.004, 0.008, 0.012, 0.016, 0.022, 0.032, 0.042].filter(
+  const offsets = [-0.004, -0.008, -0.012, -0.016, -0.024, -0.032, -0.038, 0.004, 0.008, 0.012, 0.016, 0.022, 0.032, 0.042].filter(
     (d) => Math.abs(d) <= fitCap + 1e-9
   );
   let adjusted = 0;
@@ -4341,15 +4357,16 @@ function _fitParagraphs(root, opts) {
     if (dim < 120) continue;
 
     const baseTrack = `${cs.getPropertyValue("--ed-tracking")}|${cs.getPropertyValue("--ed-prose-tracking")}|${cs.getPropertyValue("--ed-tone-offset")}|${cs.getPropertyValue("--ed-irradiation-offset")}`;
-    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${cs.wordBreak}|${cs.getPropertyValue("--ed-soft-wbr").trim()}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}|${String(opts.lineFill)}`;
+    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${cs.wordBreak}|${cs.getPropertyValue("--ed-soft-wbr").trim()}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}|${String(opts.lineFill)}|${keepLines ? 1 : 0}`;
     if (!forceRefit && el._edFitDim === dim && el._edFitKey === fitKey) continue;
 
-    // Layout-shift guard: the block size the reader currently sees is the reference.
+    // The block size the reader currently sees is the reference: no fit makes a paragraph longer.
     // Spans left by an earlier fit at another width (resize) belong to that width's lines, so the reference is the
     // natural setting at this width: that is what the reader saw before any refinement (SSR / first paint).
     // The offset an earlier fit chose is part of that fit too: left in place, the reference could sit a line off the
     // natural setting and every fit at the new width would be taken back.
     if (allowFitOffset) el.style.removeProperty("--ed-fit-offset");
+    const candidates = _withSolidOffset(offsets, cs, opts);
     unwrapLineFill(el);
     unwrapLastLineSpans(el);
     unwrapParagraphBalance(el);
@@ -4393,8 +4410,9 @@ function _fitParagraphs(root, opts) {
     // How open the lines look as they are set now: asked before the line fill, whose letter spacing would count as text
     const linked = Array.from(el.querySelectorAll("wbr[data-ed-link]")).some(_isLiveLink);
     let looks = null;
-    const look = () => {
-      if (!linked) return;
+    const shorter = () => shownBlockPx - _blockSizeOf(el, isVertical) > 2.9;
+    const look = (weighed) => {
+      if (!linked && !weighed && (keepLines || !shorter())) return;
       const { lines, lastCore, cuts } = _currentOpenings(el, _GRAPHEME_SEG, range, isVertical, parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0);
       // A line of Latin letters alone ends short, and no line of Japanese text is opened for it (`short`: the most one does)
       const by = (l) => Math.max(l.seenEm, l.spreadEm || 0);
@@ -4402,7 +4420,7 @@ function _fitParagraphs(root, opts) {
       const short = Math.max(0, ...lines.filter((l) => !l.places).map(by));
       looks = { worst: Math.max(0, ...open), sum: open.reduce((acc, v) => acc + v * v, 0), short, lastCore, cuts };
     };
-    const set = () => {
+    const set = (keep = keepLines, weighed = false) => {
       natural = null;
       let bestDelta = 0;
       let changed = false;
@@ -4447,10 +4465,9 @@ function _fitParagraphs(root, opts) {
           for (const d of candidates) {
             el.style.setProperty("--ed-fit-offset", `${d}em`);
             const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-            // An offset that adds or drops a line would be undone by the layout-shift guard below, and the whole fit
-            // with it. Soft folds make that common (a small squeeze pulls a lone particle up a line), so such an
-            // offset is not a candidate unless reflow is allowed.
-            if (!opts.allowReflow && m.lineCount !== base.lineCount) continue;
+            // An offset that adds a line would be undone below, and the whole fit with it. So would one that drops a line
+            // where the lines are to stay (soft folds make that common: a small squeeze pulls a lone particle up a line)
+            if (keep ? m.lineCount !== base.lineCount : m.lineCount > base.lineCount) continue;
             if (_looseBoxes(el, _flowOf(el), range, isVertical) > loose) continue;
             const sc = scoreHakogumiCandidate(m, d, base);
             if (sc < bestScore - 0.015) {
@@ -4669,7 +4686,7 @@ function _fitParagraphs(root, opts) {
         }
       }
 
-      look();
+      look(weighed);
       // Stage 4: fill lines the browser left short of the edge (WebKit does not widen gaps between ideographs).
       const lineFillOpt = opts.lineFill !== undefined ? opts.lineFill : true;
       const canFillLines = lineFillOpt === "force" || (lineFillOpt !== false && isNonReactOrOptIn);
@@ -4678,22 +4695,21 @@ function _fitParagraphs(root, opts) {
         if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
       }
 
-      // Never move the content below: if fitting changed the paragraph's block size (a line more or fewer), fall
-      // back to the natural setting. Fitting is a refinement and must not cost layout shift (CLS).
-      if (!opts.allowReflow) {
+      // Fitting is a refinement: a paragraph that came out longer goes back to the natural setting, and with
+      // `allowReflow: false` one that came out shorter too, so that nothing below it moves (CLS).
+      {
         // The font of a `<code>` makes its line a fraction of a pixel taller (0.6px for the monospace default at 17px), so
         // the size also tells how many lines hold one. That is no line more or fewer, and browsers count a layout shift
         // from 3px on
         const room = el.querySelector("code") ? 2.9 : 0.5;
-        const moved = () => {
-          return Math.abs(_blockSizeOf(el, isVertical) - shownBlockPx) > room;
-        };
-        if (moved()) {
+        const moved = () => _blockSizeOf(el, isVertical) - shownBlockPx;
+        const unwanted = () => (keep ? Math.abs(moved()) : moved()) > room;
+        if (Math.abs(moved()) > room) {
           // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out
           // from scratch: have it do so before believing the size
           _layOutAnew(el);
         }
-        if (moved()) {
+        if (unwanted()) {
           // The oversized-<code> break hints stay: they remove a visible hole in the line before the code, which is a
           // defect, not a refinement (prekern_html.mjs bakes them in, so static pages do not shift at all).
           unwrapLineFill(el);
@@ -4701,7 +4717,7 @@ function _fitParagraphs(root, opts) {
           unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
           unwrapSoftFolds(el);
           el.style.removeProperty("--ed-fit-offset");
-          look();
+          look(weighed);
           changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
           // The natural setting still has to reach the edge where the browser does not justify Japanese: the line
           // fill never moves a break (it takes itself back if one would move), so it is safe to run here.
@@ -4717,7 +4733,7 @@ function _fitParagraphs(root, opts) {
       const resized = () => inlineSizes().some((x, i) => Math.abs(x - shownInline[i]) > 1);
       if (resized()) {
         asServed();
-        look();
+        look(weighed);
         changed = canFillLines && !_browserJustifiesIdeographs() && _applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts);
         if (changed && resized()) {
           unwrapLineFill(el);
@@ -4727,8 +4743,24 @@ function _fitParagraphs(root, opts) {
       return changed;
     };
 
+    // A paragraph that came out a line shorter is held against the same one with its lines kept: a line less is no gain
+    // where it leaves one far more open (`PostgreSQLならEXPLAIN ANALYZEで`, once the word before has moved up)
+    const fit = () => {
+      const done = set();
+      const less = looks;
+      if (keepLines || !less || !shorter()) return done;
+      const again = (...how) => {
+        asServed();
+        unwrapSoftFolds(el);
+        return set(...how);
+      };
+      const kept = again(true, true);
+      const opener = less.worst > Math.max(allowance, looks.worst) + 0.01 || (less.worst > looks.worst + 0.01 && less.sum > looks.sum);
+      return opener ? kept : again();
+    };
+
     let changed = false;
-    if (!linked) changed = set();
+    if (!linked) changed = fit();
     else {
       // A line ends at `report.` or `example.` only where that shows: the paragraph is set without its link folds first,
       // and with them if it could look better. (Without them it may need a line more than the reader saw: then they stay)
@@ -4747,12 +4779,12 @@ function _fitParagraphs(root, opts) {
       const setWith = (links) => {
         asServed();
         _setLinkFolds(el, !links);
-        return set();
+        return fit();
       };
       _setLinkFolds(el, true);
       let without = null;
       if (Math.abs(_blockSizeOf(el, isVertical) - shownBlockPx) <= 0.5) {
-        set();
+        fit();
         changed = true;
         without = looks;
       }
@@ -4767,10 +4799,10 @@ function _fitParagraphs(root, opts) {
       const expected = _blockSizeOf(el, isVertical) + dottedBlockPx - shownBlockPx;
       _setUndotted(null);
       const moved = () => Math.abs(_blockSizeOf(el, isVertical) - expected);
-      if (!opts.allowReflow && moved() > 0.5) {
+      if (moved() > 0.5) {
         _layOutAnew(el);
         // (a word with dots that left the first line, or came to it; browsers count a layout shift from 3px on)
-        if (moved() > 2.9) {
+        if ((keepLines ? moved() : _blockSizeOf(el, isVertical) - dottedBlockPx) > 2.9) {
           asServed();
           _setLinkFolds(el, false);
           changed = false;

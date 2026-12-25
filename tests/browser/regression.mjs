@@ -21,8 +21,8 @@
  *   4. ruby      — lines with ruby keep the paragraph's line pitch (±1.5px)
  *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
  *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
- *   7. cls       — client hydration + prose fitting keep CLS under 0.05 (Chromium only: Layout Instability API).
- *                  Headings never change line count; paragraph balancing may still move text inside a paragraph
+ *   7. cls       — client hydration + prose fitting keep CLS under 0.05 (Chromium only: Layout Instability API), by
+ *                  the default and with `allowReflow: false`. Paragraph balancing may still move text inside a paragraph
  *                  (≈0.002 per paragraph), which pre-computing with scripts/prekern_html.mjs avoids entirely.
  *   8. justify   — after `fitProseParagraphs`, every non-final line of justified prose ends within 1px of the box edge,
  *                  at 16–40ic, horizontal and vertical (WebKit does not widen gaps between ideographs; the engine's
@@ -42,12 +42,14 @@
  *  14. allowance — web body text (`word`; editorial, lp, luxury) at 18–36 characters per line: the widest line of a
  *                  fitted paragraph is within 0.03em of the least that any choice of breaks with the same number of
  *                  lines allows (folds inside words included), or within 0.3em where that is in reach, and never wider
- *                  than the browser set it. The page works the least out itself from the plain setting, so no list of
+ *                  than the browser set it. So by the default, where no paragraph grows, and with `allowReflow: false`,
+ *                  where every one keeps its height. The page works the least out itself from the plain setting, so no list of
  *                  expected breaks is kept. A `<code>` folds at its spaces, and they do not count as places that open.
- *                  At 12–32 characters, the offset a paragraph is given stays within ±0.016em, and within
+ *                  At 12–32 characters, the offset a paragraph is given stays within ±0.016em (tighter at `editorial`,
+ *                  -0.018em, and `magazine`, -0.02em, which is solid setting), and within
  *                  `fitOffsetMaxEm` where that is set
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
- *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
+ *                  line of one character (`す。`); the line count stays (or falls, by the default), no line opens past 四分 to get there, and a
  *                  paragraph whose last line is longer is set as before
  *  16. fig centre — vertical text: the ink of upright figures (`12`, `4`, `2026`) is centred within 0.05em of the ink
  *                  of the ideographs above it, with a Latin font first in the list, with the Japanese font alone and
@@ -81,11 +83,17 @@
  *                  it). Both keep to checks 20 and 21, but for a `.` that hangs in Safari. The text selected for copying
  *                  is the source text
  *  25. marks     — vertical web text at the same settings: the widest line of a paragraph with 圏点 is within 0.05em of the
- *                  one without `<em>`, and the paragraph keeps its size
+ *                  one without `<em>`, on as many lines, and the paragraph does not grow (with `allowReflow: false` it
+ *                  keeps its size)
  *  26. tables    — 360px tables, horizontal and vertical, at `docs`, `book`, `magazine` and `editorial`, with the text in
  *                  the cell, in a paragraph or in a list: no word is cut, no heading of a row is folded, no line opens by
  *                  more than 0.15em, and a long URL folds inside its cell. `.ed-prose-justify`, `data-ed-break` and the
  *                  `align` of a column win. In Safari nothing in a vertical cell is positioned (it is drawn in another row)
+ *  27. reflow    — web body text at 18–22 characters per line: by the default some paragraphs come out a line shorter and
+ *                  their lines closer, none more open than with its lines kept; with `allowReflow: false` every one keeps its height. Another width and back
+ *                  gives the same lines, and `observeProseHakogumi` writes nothing once they stand
+ *  28. solid     — `editorial` text of Japanese characters alone in a line of exactly 20em, horizontal and vertical: a line
+ *                  holds 20 characters
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -158,7 +166,7 @@ const PAGES = {
           `<h2 class="ed-heading" style="font-size:34px">${formatOpticalHeadingHtml("和文組版の新しい基準と、AI時代のEditorial Design " + i, { fontSizePx: 34 })}</h2><p class="ed-prose">${formatEditorialHtml(PROSE + PROSE + "価格は¥12,800で、受付は10:30〜18:00です。")}</p>`
       )
       .join("\n") +
-      `<script type="module">import { hydrateOpticalElements, fitProseParagraphs } from "/web/optical-kerning.mjs"; await hydrateOpticalElements(document); fitProseParagraphs(document); window.__done = true;</script>`,
+      `<script type="module">import { hydrateOpticalElements, fitProseParagraphs } from "/web/optical-kerning.mjs"; const o = location.search === "?still" ? { allowReflow: false } : {}; await hydrateOpticalElements(document, o); fitProseParagraphs(document, o); window.__done = true;</script>`,
     `<script>window.__cls=0;try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__cls+=e.value}).observe({type:"layout-shift",buffered:true});window.__clsSupported=true}catch(e){window.__clsSupported=false}</script>`
   ),
 };
@@ -334,6 +342,7 @@ const ALLOWANCE_PROSE = [
   ...JUSTIFY_PROSE,
   LEVEL_TEXTS.prose,
   LEVEL_TEXTS.numbers,
+  "図書館では、年末年始の休館にあわせて本の返却期限を延長します。休館中も入口横の返却ポストは使えますので、読み終えた本はそちらへお返しください。予約した本の受け取りは、開館日の窓口でお願いします。",
 ];
 // The same with inline tags. Set tight, a line with emphasis dots is taller than the others, so there only the height of
 // the paragraph is checked (Chromium kept 2px of a trial setting)
@@ -359,6 +368,21 @@ PAGES["allowance.html"] = page(
     .join("\n") +
     // The served markup is kept before the module script runs
     `<script>window.__src = [...document.querySelectorAll("[data-al]")].map((p) => p.innerHTML);</script>` +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__observe = () => m.observeProseHakogumi(document); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
+);
+
+// Set solid, a line of N em holds N characters
+const SOLID_PROSE = ALLOWANCE_PROSE[ALLOWANCE_PROSE.length - 1];
+PAGES["solid.html"] = page(
+  "solid",
+  ["editorial", "magazine"]
+    .flatMap((preset) =>
+      ["horizontal", "vertical"].map(
+        (direction) =>
+          `<section data-ed-preset="${preset}"><p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" data-so="${preset} ${direction}" style="font-size:16px;margin:0 0 16px;${direction === "vertical" ? "height" : "width"}:320px">${formatEditorialHtml(esc(SOLID_PROSE), { direction })}</p></section>`
+      )
+    )
+    .join("\n") +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 
@@ -446,7 +470,7 @@ PAGES["ends.html"] = page(
       )
     )
     .join("\n") +
-    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el, o) => m.fitProseParagraphs(el, { force: true, ...o }); window.__ready = true;</script>`,
   `<style>.ends{font-size:17px} .ends.vertical{writing-mode:vertical-rl} .ends ul,.ends ol{margin:0;padding-inline-start:1.4em} .ends blockquote{margin:0} .ends table{border-collapse:collapse;inline-size:100%} .ends td{border:1px solid #bbb;padding:4px 8px;vertical-align:top} .break-after::after,.break-before::before{content:"\\A";white-space:pre}</style>`
 );
 
@@ -578,7 +602,7 @@ PAGES["guards.html"] = page(
       );
     })
     .join("\n") +
-    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el, o) => m.fitProseParagraphs(el, { force: true, ...o }); window.__ready = true;</script>`,
   // Each on its own, so that fitting one lays out one
   `<style>.guard{contain:strict;overflow:hidden;font-size:17px;inline-size:1900px;block-size:900px} .guard.vertical{writing-mode:vertical-rl} .guard table{font-size:17px} .guard.bare em{-webkit-text-emphasis:none!important;text-emphasis:none!important;--ed-em-drop:0!important}</style>`
 );
@@ -1314,23 +1338,25 @@ for (const name of BROWSERS) {
       p.style.textAlign = "";
       return r;
     });
-    for (const ic of [18, 19, 20, 21, 22, 23, 24, 28, 36]) {
+    // Once with the lines kept as many as served, once by the default, where a paragraph may come out a line shorter
+    for (const still of [true, false]) for (const ic of [18, 19, 20, 21, 22, 23, 24, 28, 36]) {
       all.forEach((p, i) => {
         p.innerHTML = window.__src[i];
         p.style.removeProperty("--ed-fit-offset");
         p.style.width = (ic * cell[i] + 0.5).toFixed(2) + "px";
       });
       const plain = all.map((p, i) => ({ at: starts(p, px[i]), height: p.getBoundingClientRect().height }));
-      window.__fit();
+      window.__fit(still ? { allowReflow: false } : {});
       all.forEach((p, i) => {
         const { chars } = served[i];
         const width = p.clientWidth;
         const widest = (at) => Math.max(0, ...at.slice(0, -1).map((a, k) => opening(chars, a, at[k + 1], width, px[i]).em));
         const at = starts(p, px[i]);
         const got = widest(at);
-        const tag = `${p.dataset.al}@${ic}ic`;
+        const tag = `${p.dataset.al}@${ic}ic${still ? " (allowReflow: false)" : ""}`;
         // A line with `<code>` is a fraction of a pixel taller; layout shifts count from 3px
-        if (Math.abs(plain[i].height - p.getBoundingClientRect().height) > (p.querySelector("code") ? 2.9 : 0.5)) out.moved.push(tag);
+        const longer = p.getBoundingClientRect().height - plain[i].height;
+        if ((still ? Math.abs(longer) : longer) > (p.querySelector("code") ? 2.9 : 0.5)) out.moved.push(tag);
         if (tag.startsWith("tight")) return;
         out.total++;
         if (got <= 0.3) {
@@ -1349,8 +1375,8 @@ for (const name of BROWSERS) {
   });
   if (al.issues.length) fail(name, "allowance", `${al.issues.length} issue(s) in ${al.total} settings, e.g. ${al.issues.slice(0, 6).join("; ")}`);
   else pass("allowance", `${al.within} of ${al.total} settings within 0.3em, the others as close as their folds allow (widest ${al.worst.toFixed(3)}em)`);
-  if (al.moved.length) fail(name, "allowance", `${al.moved.length} paragraphs changed height, e.g. ${al.moved[0]}`);
-  else pass("allowance: every paragraph keeps its height");
+  if (al.moved.length) fail(name, "allowance", `${al.moved.length} paragraphs changed height or grew, e.g. ${al.moved[0]}`);
+  else pass("allowance: every paragraph keeps its height with allowReflow: false, and none grows without it");
 
   // The offset a paragraph is given (`--ed-fit-offset`) stays within ±0.016em, or within `fitOffsetMaxEm`
   const caps = await tab.evaluate(() => {
@@ -1369,14 +1395,101 @@ for (const name of BROWSERS) {
           const offset = parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0;
           out.total++;
           if (offset) out.used++;
-          if (Math.abs(offset) > cap + 1e-6) out.over.push(`${p.dataset.al}@${ic}ic: ${offset}em over ±${cap}em`);
+          // `editorial` may be tightened as far as solid setting
+          if (offset > cap + 1e-6 || -offset > (cap === 0.016 && p.dataset.al.includes("editorial") ? 0.018 : cap) + 1e-6) out.over.push(`${p.dataset.al}@${ic}ic: ${offset}em over ±${cap}em`);
         }
       }
     }
     return out;
   });
   if (caps.over.length || !caps.used) fail(name, "allowance", `${caps.over.length} of ${caps.total} settings take an offset past the limit (${caps.used} take one), e.g. ${caps.over.slice(0, 6).join("; ")}`);
-  else pass("allowance: offsets", `${caps.used} of ${caps.total} settings take one, all within ±0.016em, or ±0.008em where that is the limit`);
+  else pass("allowance: offsets", `${caps.used} of ${caps.total} settings take one, all within ±0.016em (editorial from -0.018em), or ±0.008em where that is the limit`);
+
+  // 27. reflow: by the default some paragraphs come out a line shorter and closer, and they stay so
+  const rf = await tab.evaluate(async () => {
+    const out = { issues: [], shorter: 0, total: 0, gain: 0, records: 0 };
+    const all = [...document.querySelectorAll("[data-al]")].filter((p) => !/^tight/.test(p.dataset.al));
+    const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize) + (parseFloat(getComputedStyle(p).letterSpacing) || 0));
+    const width = (ic) => all.forEach((p, i) => (p.style.width = (ic * cell[i] + 0.5).toFixed(2) + "px"));
+    const reset = () =>
+      document.querySelectorAll("[data-al]").forEach((p, i) => {
+        p.innerHTML = window.__src[i];
+        p.style.removeProperty("--ed-fit-offset");
+      });
+    const look = () =>
+      all.map((p) => {
+        const { lines, maxOpeningEm } = window.__open(p);
+        return { lines: lines.map((l) => l.text), open: maxOpeningEm, height: p.getBoundingClientRect().height };
+      });
+    const first = {};
+    for (const ic of [18, 20, 22]) {
+      reset();
+      width(ic);
+      const served = look();
+      window.__fit({ allowReflow: false });
+      const still = look();
+      reset();
+      window.__fit();
+      first[ic] = look();
+      all.forEach((p, i) => {
+        const [s, k, f] = [served[i], still[i], first[ic][i]];
+        const tag = `${p.dataset.al}@${ic}ic`;
+        out.total++;
+        if (Math.abs(k.height - s.height) > (p.querySelector("code") ? 2.9 : 0.5)) out.issues.push(`${tag} changed its height with allowReflow: false`);
+        if (f.lines.length >= s.lines.length) return;
+        if (f.open > Math.max(0.3, s.open) + 0.02) out.issues.push(`${tag} opens ${f.open.toFixed(2)}em with a line less, ${s.open.toFixed(2)}em as served`);
+        if (f.open > Math.max(0.3, k.open) + 0.03) out.issues.push(`${tag} opens ${f.open.toFixed(2)}em with a line less, ${k.open.toFixed(2)}em with its lines kept`);
+        if (f.open < k.open - 0.02) out.shorter++;
+        out.gain = Math.max(out.gain, k.open - f.open);
+      });
+    }
+    // Under the observer: another width and back gives the same lines, and once they stand nothing is written any more
+    reset();
+    width(20);
+    const stop = window.__observe();
+    const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+    await rest(400);
+    for (const ic of [23, 20]) {
+      width(ic);
+      await rest(400);
+    }
+    look().forEach((l, i) => l.lines.join("|") !== first[20][i].lines.join("|") && out.issues.push(`${all[i].dataset.al} is set otherwise after a change of width and back`));
+    const mo = new MutationObserver((list) => (out.records += list.length));
+    await rest(200);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+    await rest(600);
+    mo.disconnect();
+    stop();
+    if (out.records) out.issues.push(`${out.records} changes after the lines stood`);
+    return out;
+  });
+  if (!rf.shorter) rf.issues.push("no paragraph comes out a line shorter and closer than with allowReflow: false");
+  if (rf.issues.length) fail(name, "reflow", `${rf.issues.length} issue(s) in ${rf.total} settings, e.g. ${rf.issues.slice(0, 6).join("; ")}`);
+  else pass("reflow", `${rf.shorter} of ${rf.total} settings are a line shorter and closer, by up to ${rf.gain.toFixed(2)}em; with allowReflow: false none is`);
+
+  // 28. solid: 20 characters stand in a line of 20em
+  await tab.goto(`${BASE}/solid.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const so = await tab.evaluate(() => {
+    const issues = [];
+    const LIMIT = { editorial: 0.018, magazine: 0.02 };
+    const all = [...document.querySelectorAll("[data-so]")];
+    const offset = (p) => parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0;
+    window.__fit();
+    for (const p of all) {
+      const [preset] = p.dataset.so.split(" ");
+      const lines = window.__open(p).lines.slice(0, -1).map((l) => l.text.replace(/[\s\u2060\u200b]/g, ""));
+      const most = Math.max(...lines.map((l) => l.replace(/[、。]$/, "").length));
+      if (preset === "editorial" && most < 20) issues.push(`${p.dataset.so}: no line of 20 characters in 20em (${lines.join("／")}; ${offset(p)}em)`);
+      if (offset(p) < -LIMIT[preset] - 1e-6 || offset(p) > 0.016 + 1e-6) issues.push(`${p.dataset.so} takes ${offset(p)}em`);
+    }
+    window.__fit({ fitOffsetMaxEm: 0.016 });
+    for (const p of all) if (Math.abs(offset(p)) > 0.016 + 1e-6) issues.push(`${p.dataset.so} takes ${offset(p)}em with fitOffsetMaxEm: 0.016`);
+    return issues;
+  });
+  if (so.length) fail(name, "solid", so.join("; "));
+  else pass("solid", "20 characters stand in a line of 20em at editorial, horizontal and vertical");
 
   // 15. last line
   await tab.goto(`${BASE}/last-line.html`);
@@ -1390,7 +1503,7 @@ for (const name of BROWSERS) {
     const doubled = window.__doubled;
     const html = all.map((p) => p.innerHTML);
     const cell = all.map((p) => parseFloat(getComputedStyle(p).fontSize));
-    for (let ic = 16; ic <= 40; ic++) {
+    for (const still of [true, false]) for (let ic = 16; ic <= 40; ic++) {
       all.forEach((p, i) => {
         p.innerHTML = html[i];
         p.style.removeProperty("--ed-fit-offset");
@@ -1398,9 +1511,9 @@ for (const name of BROWSERS) {
       });
       const size = (p) => p.getBoundingClientRect()[p.dataset.ll[0] === "v" ? "width" : "height"];
       const plain = all.map((p) => ({ size: size(p), open: window.__open(p) }));
-      window.__fit();
+      window.__fit(still ? { allowReflow: false } : {});
       all.forEach((p, i) => {
-        const tag = `#${p.dataset.ll}@${ic}ic`;
+        const tag = `#${p.dataset.ll}@${ic}ic${still ? " (allowReflow: false)" : ""}`;
         const was = plain[i].open.lines.map((l) => l.text);
         const open = window.__open(p);
         const lines = open.lines.map((l) => l.text);
@@ -1410,8 +1523,12 @@ for (const name of BROWSERS) {
         if (core(lines[lines.length - 1]) === 1) {
           out.issues.push(`${tag} ends in the line ${lines[lines.length - 1]}`);
         }
-        if (Math.abs(size(p) - plain[i].size) > (p.querySelector("code") ? 2.9 : 0.5)) out.issues.push(`${tag} changed its size`);
-        if (stub && open.maxOpeningEm > Math.max(0.25, plain[i].open.maxOpeningEm) + 1e-3) out.issues.push(`${tag} opens ${open.maxOpeningEm.toFixed(2)}em`);
+        const longer = size(p) - plain[i].size;
+        if ((still ? Math.abs(longer) : longer) > (p.querySelector("code") ? 2.9 : 0.5)) out.issues.push(`${tag} changed its size`);
+        // A paragraph set tighter to save a line opens its lines by that much more for the same gaps, and by the 0.01em the
+        // fit allows itself where letters and figures in the line get tighter too
+        const tighter = still ? 0 : Math.max(0, -(parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0));
+        if (stub && open.maxOpeningEm - tighter > Math.max(0.25, plain[i].open.maxOpeningEm) + (still ? 1e-3 : 0.01)) out.issues.push(`${tag} opens ${open.maxOpeningEm.toFixed(2)}em`);
         for (const l of lines.slice(1)) if (bad.includes(l.trim()[0])) out.issues.push(`${tag} line starts with ${l.trim()[0]}`);
         if (lines.join("").length !== was.join("").length) out.issues.push(`${tag} lost text`);
         if (stub && doubled(p)) out.issues.push(`${tag} draws ${doubled(p)} twice`);
@@ -1845,6 +1962,11 @@ for (const name of BROWSERS) {
         o.total++;
         const size = () => el.querySelector(".ed-prose").getBoundingClientRect()[upright(el) ? "width" : "height"];
         const shown = el.dataset.gu === "marks" ? size() : 0;
+        if (shown) {
+          window.__fit(el, { allowReflow: false });
+          if (Math.abs(size() - shown) > 2.9) o.issues.push(`${tag}: ${shown.toFixed(1)}px became ${size().toFixed(1)}px with allowReflow: false`);
+          el.innerHTML = html[i];
+        }
         try {
           window.__fit(el);
         } catch (e) {
@@ -1869,7 +1991,7 @@ for (const name of BROWSERS) {
         const open = widest(cs, N, width);
         const limit = Math.max(el.dataset.edPreset === "book" ? 0.25 : 0.3, before[i]);
         if (open > limit + 0.02) o.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${before[i].toFixed(2)}em before`);
-        if (el.dataset.gu === "marks" && Math.abs(size() - shown) > 2.9) o.issues.push(`${tag}: ${shown.toFixed(1)}px became ${size().toFixed(1)}px`);
+        if (el.dataset.gu === "marks" && size() - shown > 2.9) o.issues.push(`${tag}: ${shown.toFixed(1)}px became ${size().toFixed(1)}px`);
         if (/folds|marks/.test(el.dataset.gu)) o.set[tag] = [open, linesOf(cs, width).length];
         if (el.dataset.gu === "links") {
           const from = linesOf(cs, width).map(([k]) => k);
@@ -1908,8 +2030,9 @@ for (const name of BROWSERS) {
   });
   const pairs = Object.entries(gu.folds.set).filter(([tag]) => / with /.test(tag)).map(([tag, at]) => [tag, ...at, ...gu.folds.set[tag.replace(" with ", " without ")]]);
   const closer = pairs.filter(([, open, , bare]) => open < bare - 0.3).length;
-  for (const [tag, [open]] of Object.entries(gu.marks.set)) {
-    const plain = gu.marks.set[tag.replace(" with ", " without ")][0];
+  for (const [tag, [open, lines]] of Object.entries(gu.marks.set)) {
+    const [plain, plainLines] = gu.marks.set[tag.replace(" with ", " without ")];
+    if (lines !== plainLines) gu.marks.issues.push(`${tag}: ${lines} lines, ${plainLines} without its dots`);
     if (Math.abs(open - plain) > 0.05) gu.marks.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${plain.toFixed(2)}em without its dots`);
   }
   // A `<wbr>` ends the kerning between the two letters beside it, so a line that only just fits may come to set otherwise
@@ -2015,17 +2138,18 @@ for (const name of BROWSERS) {
   await tab.screenshot({ path: path.join(OUT, `${name}-tables.png`), fullPage: true });
 
   // 7. CLS (Layout Instability API is Chromium-only)
-  for (const width of [390, 1100]) {
+  for (const [width, still] of [[390, false], [390, true], [1100, false], [1100, true]]) {
+    const at = `${width}px${still ? ", allowReflow: false" : ""}`;
     await tab.setViewportSize({ width, height: 1000 });
-    await tab.goto(`${BASE}/cls.html`);
+    await tab.goto(`${BASE}/cls.html${still ? "?still" : ""}`);
     await tab.waitForFunction(() => window.__done === true, null, { timeout: 30000 });
     await tab.waitForTimeout(300);
     const cls = await tab.evaluate(() => ({ supported: window.__clsSupported, value: window.__cls }));
     if (!cls.supported) {
-      pass(`cls @${width}px`, "Layout Instability API not available, skipped");
-    } else if (cls.value > 0.05) fail(name, "cls", `${cls.value.toFixed(4)} at ${width}px`);
-    else pass(`cls @${width}px`, cls.value.toFixed(4));
-    await tab.screenshot({ path: path.join(OUT, `${name}-cls-${width}.png`), fullPage: true });
+      pass(`cls @${at}`, "Layout Instability API not available, skipped");
+    } else if (cls.value > 0.05) fail(name, "cls", `${cls.value.toFixed(4)} at ${at}`);
+    else pass(`cls @${at}`, cls.value.toFixed(4));
+    await tab.screenshot({ path: path.join(OUT, `${name}-cls-${width}${still ? "-still" : ""}.png`), fullPage: true });
   }
   await browser.close();
 }

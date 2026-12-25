@@ -42,7 +42,9 @@ export function useEditorialClient({
 } = {}) {
   const hakogumiKey = hakogumiOptions ? JSON.stringify(hakogumiOptions) : "";
   useEffect(() => {
-    const hakogumiOpts = hakogumiOptions ?? undefined;
+    // `allowReflow` speaks for headings and body text alike; `hakogumiOptions.allowReflow` goes before it for body text
+    const hakogumiOpts =
+      allowReflow === undefined ? (hakogumiOptions ?? undefined) : { ...hakogumiOptions, allowReflow: hakogumiOptions?.allowReflow ?? allowReflow };
     let cancelled = false;
     let unobserveResize = null;
     let mutationObserver = null;

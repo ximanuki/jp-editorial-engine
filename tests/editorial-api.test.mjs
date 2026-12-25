@@ -445,7 +445,7 @@ test("hakogumi-fit exports stay in exact parity across editorial.mjs, optical-ke
   }
 });
 
-test("client.mjs exports hydrators and forwards allowReflow to the headings, hakogumiOptions to the body text", async () => {
+test("client.mjs exports hydrators and forwards allowReflow to headings and body text, hakogumiOptions to the body text", async () => {
   const fs = await import("node:fs");
   const { execFileSync } = await import("node:child_process");
   const clientPath = new URL("../web/client.mjs", import.meta.url);
@@ -490,7 +490,19 @@ test("client.mjs exports hydrators and forwards allowReflow to the headings, hak
     if (obs.length !== 1 || obs[0]?.balanceParagraph !== "force" || obs[0]?.minLastCore !== 6) {
       throw new Error("observeProseHakogumi did not receive hakogumiOptions: " + JSON.stringify(obs));
     }
+    if (obs[0].allowReflow !== false) throw new Error("observeProseHakogumi did not receive allowReflow: " + JSON.stringify(obs));
     if (typeof globalThis.__edCleanup === "function") globalThis.__edCleanup();
+    // The body text goes by its own option where that is given, and by the default where neither is
+    const base = { root: { nodeType: 1 }, observeMutations: false };
+    mod.EditorialClientHydrator({ ...base, allowReflow: false, hakogumiOptions: { allowReflow: true } });
+    mod.EditorialClientHydrator({ ...base, hakogumiOptions: opts });
+    mod.EditorialClientHydrator(base);
+    await new Promise((r) => setTimeout(r, 20));
+    const own = obs.slice(1).map((o) => o?.allowReflow);
+    if (own.length !== 3 || own[0] !== true || own[1] !== undefined || own[2] !== undefined) {
+      throw new Error("the body text got the wrong allowReflow: " + JSON.stringify(own));
+    }
+    globalThis.__edHydCalls.splice(1);
     mod.EditorialClientHydrator({ root: { nodeType: 1 }, fitProse: false, observeMutations: false });
     await new Promise((r) => setTimeout(r, 20));
     const hyd = (globalThis.__edHydCalls || []).map((o) => o?.allowReflow);

@@ -26,8 +26,9 @@ export interface EditorialClientOptions {
   /** Rendered px size used to match variable-font `opsz` during WAO calibration. */
   fontSizePx?: number;
   /**
-   * `false`: a heading whose line count the measured kerning would change stays as served, so that the content below does
-   * not move (default: every heading is kerned). For body text see `hakogumiOptions.allowReflow`.
+   * `false`: the content below headings and body text does not move. A heading whose line count the measured kerning would
+   * change stays as served, and a paragraph is fitted at the line count it was served with (default: every heading is
+   * kerned, and a paragraph may come out a line shorter). `hakogumiOptions.allowReflow` goes before it for body text.
    */
   allowReflow?: boolean;
   /** Enable responsive Hakogumi micro-fitting (`ResizeObserver`, default: `true`). */

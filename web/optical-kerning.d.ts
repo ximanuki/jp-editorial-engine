@@ -486,12 +486,17 @@ export interface HakogumiFitOptions {
   selector?: string;
   /** Enable Stage 1 pitch-dispersion-aware `--ed-fit-offset` micro-fitting (default: `true`). */
   fitOffset?: boolean;
-  /** Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). */
+  /**
+   * Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). By
+   * default `editorial` and `magazine` may be tightened as far as solid setting (`-0.018em`, `-0.02em`), so that a line of
+   * N em holds N characters.
+   */
   fitOffsetMaxEm?: number;
   /**
-   * Allow fitting to change a paragraph's block size (line count). Default `false`: such a fit is reverted to avoid
-   * layout shift. For body text only: the option of the same name of `hydrateOpticalElements` is for headings and is on by
-   * default.
+   * `false`: a paragraph keeps the line count (block size) it was served with, so that the content below does not move.
+   * By default it may come out a line shorter where that closes its lines, up to about one paragraph in eight at 18 to 24
+   * characters per line; it never comes out longer. For body text: `hydrateOpticalElements` has an option of the same name
+   * for headings.
    */
   allowReflow?: boolean;
   /** Enable Stage 2 Knuth-Plass paragraph balancing (`"auto"` / `true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
