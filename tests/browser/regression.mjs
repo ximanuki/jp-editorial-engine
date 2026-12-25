@@ -70,7 +70,9 @@
  *  22. parents   — a table cell, a grid or flex item or a `fit-content` box around a paragraph keeps its width (±2px)
  *  23. links     — the same settings, web text with mail addresses, URLs, paths and long numbers: checks 20 and 21 hold,
  *                  and in nine of ten the widest line is within 0.1em of the least that any choice of breaks with the
- *                  same number of lines allows, at the folds of the text and those the browser takes inside long words
+ *                  same number of lines allows, at the folds of the text and those the browser takes after a `/` or a `-`.
+ *                  Settings where a word is wider than the column and cut in two are left out of that count, and
+ *                  no more than a few may be. The log lists every setting that stays further off, with its lines
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -472,6 +474,8 @@ const GUARD_LINKS = {
   repository: "見本の一式は github.com/example-studio/vertical-writing-samples にあります。気づいた点は、だれでも書きこめます。",
   "long number": "受付の番号は 1234567890123-20270115-000042 です。お問い合わせのときに、この番号をお伝えください。",
 };
+// How many of the 112 settings have to stay comparable, a little under the 107, 104 and 90 of today: WebKit cuts more words
+const LINKS_WEIGHED = { chromium: 98, firefox: 95, webkit: 80 };
 const GUARD_PARENTS = {
   "grid auto auto": (p, q) => `<div style="display:grid;grid-template-columns:auto auto;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
   "flex": (p, q) => `<div style="display:flex;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
@@ -1598,7 +1602,7 @@ for (const name of BROWSERS) {
     const JA = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff60々〆]/;
     const FS = 17;
     const range = document.createRange();
-    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], total: 0 }, parents: { issues: [], total: 0 } };
+    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], log: [], weighed: 0, total: 0 }, parents: { issues: [], total: 0 } };
     const all = [...document.querySelectorAll("[data-gu]")];
     const html = all.map((el) => el.innerHTML);
     const upright = (el) => el.classList.contains("vertical");
@@ -1682,28 +1686,41 @@ for (const name of BROWSERS) {
       N.forEach((c, k) => c.after && at.add(k));
       return at;
     };
-    // The least the widest line of a paragraph has to look open, over every way to set it on `lines` lines
+    // The least the widest line of a paragraph has to look open, over every way to set it on `lines` lines, and the
+    // characters those lines begin with
     const reach = (N, at, width, lines) => {
       const from = [...at].filter((k) => k < N.length).sort((a, b) => a - b);
       let best = new Map();
-      for (const i of from) if (N.length - i >= 5 && N[N.length - 1].z - N[i].a <= width) best.set(i, 0);
+      for (const i of from) if (N.length - i >= 5 && N[N.length - 1].z - N[i].a <= width) best.set(i, [0, [i]]);
       for (let k = 2; k <= lines; k++) {
         const next = new Map();
         for (const i of from) {
-          let v = Infinity;
+          let v = [Infinity];
           let places = 0;
           for (let j = i; j + 1 < N.length; j++) {
             const free = width - (N[j].z - N[i].a);
             if (free < 0) break;
-            if (best.has(j + 1)) v = Math.min(v, Math.max(seen(free, places), best.get(j + 1)));
+            const rest = best.get(j + 1);
+            const most = rest ? Math.max(seen(free, places), rest[0]) : Infinity;
+            if (most < v[0]) v = [most, [i, ...rest[1]]];
             if (gap(N, j)) places++;
           }
-          if (v < Infinity) next.set(i, v);
+          if (v[0] < Infinity) next.set(i, v);
         }
         best = next;
       }
-      return best.get(0) ?? Infinity;
+      return best.get(0) || [Infinity, []];
     };
+    // Lines by their first characters, for the log: `text [px to the edge as set on one line / places]`
+    const show = (N, from, width) =>
+      from.map((a, k) => {
+        const b = (from[k + 1] ?? N.length) - 1;
+        let places = 0;
+        for (let j = a; j < b; j++) if (gap(N, j)) places++;
+        const free = width - (N[b].z - N[a].a);
+        const text = N.slice(a, b + 1).map((c, j) => (j && c.after ? " " : "") + c.ch).join("");
+        return { places, free, line: `${text} [${free.toFixed(1)}/${places}]` };
+      });
     const inner = (el) => {
       const v = upright(el);
       return [...el.querySelectorAll(".ed-prose, td, div")].map((x) => x.getBoundingClientRect()[v ? "height" : "width"]);
@@ -1743,9 +1760,27 @@ for (const name of BROWSERS) {
         const limit = Math.max(el.dataset.edPreset === "book" ? 0.25 : 0.3, before[i]);
         if (open > limit + 0.02) o.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${before[i].toFixed(2)}em before`);
         if (el.dataset.gu === "links") {
-          const lines = linesOf(cs, width);
-          const least = reach(N, new Set([...starts(el, N), ...served[i], ...lines.map(([from]) => from)]), width, lines.length);
-          if (open > Math.max(0.3, least) + 0.1) o.far.push(`${tag}: opens to ${open.toFixed(2)}em, ${least.toFixed(2)}em is in reach`);
+          const from = linesOf(cs, width).map(([k]) => k);
+          // A word wider than the column is cut where its line happens to end. That place follows from the line before,
+          // so no choice of folds can be held against such a setting
+          const cut = (k) => k > 0 && !N[k].after && /[a-z0-9]/i.test(N[k].ch) && /[a-z0-9]/i.test(N[k - 1].ch);
+          if (![...served[i], ...from].some(cut)) {
+            const [least, best] = reach(N, new Set([...starts(el, N), ...served[i], ...from]), width, from.length);
+            o.weighed++;
+            if (open > Math.max(0.3, least) + 0.1) {
+              o.far.push(`${tag}: opens to ${open.toFixed(2)}em, ${least.toFixed(2)}em is in reach`);
+              const now = show(N, from, width);
+              const worst = now.slice(0, -1).reduce((a, b) => (seen(b.free, b.places) > seen(a.free, a.places) ? b : a));
+              const lines = (list) => list.map((x) => x.line).join(" | ");
+              o.log.push(
+                `${tag}: ${open.toFixed(2)}em, ${least.toFixed(2)}em is in reach; ${from.join() === served[i].join() ? "SAME LINES as served" : "other lines than served"}, ` +
+                  `offset ${el.querySelector(".ed-prose").style.getPropertyValue("--ed-fit-offset") || 0}, widest line ${worst.free.toFixed(1)}px over ${worst.places} places`,
+                `  served ${lines(show(N, served[i], width))}`,
+                `  fitted ${lines(now)}`,
+                `  best   ${lines(show(N, best, width))}`
+              );
+            }
+          }
         }
         // Box by box and line by line, since WebKit gives the places of characters in whole pixels
         const runs = new Map();
@@ -1760,12 +1795,16 @@ for (const name of BROWSERS) {
     return out;
   });
   await tab.screenshot({ path: path.join(OUT, `${name}-guards.png`) });
-  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.total - gu.links.far.length} of them as closed as their folds allow`], ["parents", "boxes keep their width"]]) {
-    const { issues, total, far = [] } = gu[check];
+  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.weighed - gu.links.far.length} of ${gu.links.weighed} without a cut word as closed as their folds allow`], ["parents", "boxes keep their width"]]) {
+    const { issues, total, far = [], log = [], weighed } = gu[check];
     // One in ten may stay further off: the folds inside a word come last, and a few of them are not tried
-    if (far.length * 10 > total) issues.push(...far);
+    if (far.length * 10 > weighed) issues.push(...far);
+    // …and the count is worth something only while most settings are weighed
+    if (weighed < LINKS_WEIGHED[name]) issues.push(`only ${weighed} settings weighed, ${LINKS_WEIGHED[name]} expected`);
     if (issues.length || !total) fail(name, check, `${issues.length} issue(s) in ${total} settings, e.g. ${issues.slice(0, 6).join("; ")}`);
     else pass(check, `${total} ${what}`);
+    // Every setting that stays further off, whether the check passes or not
+    if (log.length) console.log(`    ${far.length} of ${weighed} further off (px to the edge / places that open):\n${log.map((x) => `      ${x}`).join("\n")}`);
   }
 
   // 7. CLS (Layout Instability API is Chromium-only)
