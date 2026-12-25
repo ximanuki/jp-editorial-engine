@@ -12,7 +12,8 @@
  *   1. kinsoku   — no line ever starts with a JLREQ line-start-prohibited character, `——`/`……` and numbers
  *                  never split, across column widths 10ic…30ic (step 0.25ic)
  *   2. integrity — no U+2060 in the text; an optical heading's textContent equals its source exactly once
- *   3. emphasis  — `em` shows sesame dots (text-emphasis) and keeps the paragraph's line pitch (±1.5px; WebKit ±0.5px)
+ *   3. emphasis  — `em` shows sesame dots (text-emphasis) and keeps the paragraph's line pitch (±1.5px; WebKit ±0.5px),
+ *                  horizontal and vertical
  *   4. ruby      — lines with ruby keep the paragraph's line pitch (±1.5px)
  *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
  *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
@@ -100,6 +101,7 @@ const PAGES = {
     [
       `<section><h2 class="ed-heading" id="heading" style="font-size:32px">${formatOpticalHeadingHtml("和文組版の新しい基準とAI", { fontSizePx: 32 })}</h2></section>`,
       `<section><p class="ed-prose" id="em" style="width:20em">${formatEditorialHtml(PROSE.replace("目安", "<em>大事な目安</em>"))}</p></section>`,
+      `<section style="height:21em"><p class="ed-prose ed-vertical" id="em-v" style="height:20em">${formatEditorialHtml(PROSE.replace("目安", "<em>大事な目安</em>"), { direction: "vertical" })}</p></section>`,
       `<section><p class="ed-prose" id="ruby" style="width:20em">${formatEditorialHtml(PROSE.replace("行長", "<ruby>行長<rt>ぎょうちょう</rt></ruby>").replace("目安", "<ruby>目安<rt>めやす</rt></ruby>"))}</p></section>`,
       `<section data-ed-preset="editorial"><p class="ed-prose ed-measure" id="measure">${formatEditorialHtml(PROSE)}</p></section>`,
       `<section><p class="ed-prose" id="punct-raw" style="display:inline-block;white-space:nowrap">「ここ」「そこ」と言った。（「注」）。</p><br><p class="ed-prose" id="punct-engine" style="display:inline-block;white-space:nowrap">${formatEditorialHtml("「ここ」「そこ」と言った。（「注」）。")}</p></section>`,
@@ -518,6 +520,25 @@ for (const name of BROWSERS) {
       const d = tops.slice(1).map((t, i) => t - tops[i]);
       return { min: Math.min(...d), max: Math.max(...d), n: d.length };
     };
+    // From the middle of one column to the middle of the next
+    const columns = (el) => {
+      const at = [];
+      const range = document.createRange();
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        for (let i = 0; i < n.nodeValue.length; i++) {
+          if (/[\s\u2060\u200b]/.test(n.nodeValue[i])) continue;
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          const b = range.getBoundingClientRect();
+          const x = (b.left + b.right) / 2;
+          if (!at.length || at[at.length - 1] - x > b.width * 0.8) at.push(x);
+        }
+      }
+      const d = at.slice(1).map((x, i) => at[i] - x);
+      return { min: Math.min(...d), max: Math.max(...d), n: d.length };
+    };
     const em = document.querySelector("#em em");
     const ecs = getComputedStyle(em);
     const mark = ecs.textEmphasisStyle || ecs.webkitTextEmphasisStyle || "";
@@ -528,6 +549,7 @@ for (const name of BROWSERS) {
       emMark: mark,
       emWeight: ecs.fontWeight,
       emPitch: pitch(document.querySelector("#em")),
+      emPitchV: columns(document.querySelector("#em-v")),
       rubyPitch: pitch(document.querySelector("#ruby")),
       measurePx: measure.getBoundingClientRect().width,
       fontPx: parseFloat(getComputedStyle(measure).fontSize),
@@ -543,6 +565,8 @@ for (const name of BROWSERS) {
   else pass("emphasis visible", f.emMark);
   if (f.emPitch.max - f.emPitch.min > (name === "webkit" ? 0.5 : 1.5)) fail(name, "emphasis", `line pitch ${f.emPitch.min}–${f.emPitch.max}px`);
   else pass("emphasis keeps line pitch", `${f.emPitch.min.toFixed(1)}–${f.emPitch.max.toFixed(1)}px`);
+  if (!(f.emPitchV.n > 1) || f.emPitchV.max - f.emPitchV.min > (name === "webkit" ? 0.5 : 1.5)) fail(name, "emphasis", `vertical: line pitch ${f.emPitchV.min}–${f.emPitchV.max}px`);
+  else pass("emphasis keeps line pitch, vertical", `${f.emPitchV.min.toFixed(1)}–${f.emPitchV.max.toFixed(1)}px`);
   if (f.rubyPitch.max - f.rubyPitch.min > 1.5) fail(name, "ruby", `line pitch ${f.rubyPitch.min}–${f.rubyPitch.max}px`);
   else pass("ruby keeps line pitch", `${f.rubyPitch.min.toFixed(1)}–${f.rubyPitch.max.toFixed(1)}px`);
   if (Math.abs(f.measurePx - 40 * f.fontPx) > 1) fail(name, "measure", `${f.measurePx}px, expected ${40 * f.fontPx}px (40ic)`);

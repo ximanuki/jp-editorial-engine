@@ -638,6 +638,20 @@ test("vertical figures: body and heading markup keep the source text; the styles
   assert.equal(estimateNaturalEm("2026年版", true, { uprightFigures: true }), 6);
 });
 
+test("vertical emphasis in Safari: the word is hung lower on its line and drawn back by the same amount", () => {
+  // Playwright's WebKit does not widen the line, so the browser regression would not miss this rule
+  const css = readRel("../assets/editorial-web.css");
+  const from = css.indexOf(".ed-vertical em {");
+  assert.ok(from > 0);
+  const rule = css.slice(from, css.indexOf("}", from));
+  const em = (prop) => Number(rule.match(new RegExp(`\\b${prop}: (-?[\\d.]+)`))[1]);
+  assert.equal(em("line-height"), 0);
+  assert.ok(em("vertical-align") < 0, rule);
+  assert.equal(em("vertical-align") + em("left"), 0, rule);
+  const before = css.slice(0, from);
+  assert.ok(before.lastIndexOf("@supports (hanging-punctuation: first)") > before.lastIndexOf("\n}"), "for Safari alone");
+});
+
 let hasChrome = false;
 try {
   findChrome();

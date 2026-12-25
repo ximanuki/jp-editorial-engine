@@ -748,6 +748,14 @@ u .ed-latin,
   .ed-container em {
     text-box-edge: ex alphabetic;
   }
+  /* In vertical text Safari (27) trims nothing on the side of the marks, and the line grows by 3 to 4px. There the word is
+     hung lower on the line, where the marks find room in the leading, and drawn back where it belongs. */
+  .ed-vertical em {
+    line-height: 0;
+    vertical-align: -0.3em;
+    position: relative;
+    left: 0.3em;
+  }
 }
 /* Dots over Latin words read as noise: Latin inside `em` is set in the font's real italic instead. */
 .ed-prose em :is(.ed-latin, .ed-caps, .ed-caps-phrase),
