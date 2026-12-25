@@ -839,6 +839,13 @@ em[data-ed-em="none"] {
   --ed-em-drop: 0;
 }
 
+/* Only while `fitProseParagraphs` measures the paragraph */
+[data-ed-fitting] em {
+  -webkit-text-emphasis: none !important;
+  text-emphasis: none !important;
+  --ed-em-drop: 0 !important;
+}
+
 /* 8. Ruby (JLREQ §3.3). Mono/group ruby set over (right in vertical), half size, untracked.
    `line-height: 0` + `text-box` keep the annotation inside the leading so the line pitch stays even:
    without them WebKit grows every line that carries ruby by ~0.3em (measured, WebKitGTK 2.52).

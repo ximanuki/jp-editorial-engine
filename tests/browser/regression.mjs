@@ -75,8 +75,11 @@
  *                  no more than a few may be. The log lists every setting that stays further off, with its lines
  *  24. folds     — text with a long URL, address or file name at the same settings, web and book text, with its link folds
  *                  (`<wbr data-ed-link>`, after `.` `_` `=` `&` `?`) and without: some lines open far less with them, and
- *                  with as many lines none opens more. Both keep to checks 20 and 21. The text selected for copying is
- *                  the source text
+ *                  with as many lines no more than one in twenty opens more (by 0.1em; a `<wbr>` ends the kerning beside
+ *                  it). Both keep to checks 20 and 21, but for a `.` that hangs in Safari. The text selected for copying
+ *                  is the source text
+ *  25. marks     — vertical web text at the same settings: the widest line of a paragraph with 圏点 is within 0.05em of the
+ *                  one without `<em>`, and the paragraph keeps its size
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -485,6 +488,12 @@ const GUARD_FOLDS = {
   "form by mail": "用紙は membership.renewal@office.example.co.jp まで送ってください。届いたら、三日のうちに確かめの返事をします。",
   "backup name": "控えは monthly_backup_photos_and_videos.tar.gz という名前で残します。古いものから順に消えるので、要るものは先に移しておきます。",
 };
+// The dots of 圏点 say nothing about the lines: a vertical paragraph is set with them as without them
+const GUARD_MARKS = {
+  north: "図書館の入口は建物の<em>北側</em>にあります。開館は平日の9時から19時まで、土曜と日曜は17時までです。はじめての方は、受付で利用カードを作ってください。",
+  "two weeks": "本は1人10冊まで、<em>2週間</em>借りられます。返す日を過ぎると、次の本が借りられません。延長は1回だけ、Webの画面からも申し込めます。",
+  medicine: "薬は<em>食事のあと</em>に、水でのんでください。のみ忘れたときは、気づいた時に1回分だけのみます。2回分を<em>まとめて</em>のむことはしないでください。",
+};
 const GUARD_PARENTS = {
   "grid auto auto": (p, q) => `<div style="display:grid;grid-template-columns:auto auto;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
   "flex": (p, q) => `<div style="display:flex;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
@@ -506,6 +515,9 @@ PAGES["guards.html"] = page(
         ...Object.entries({ plain: GUARD_TEXTS[0], ...GUARD_INLINE }).map(([k, t]) => ["openings", k, p(t, own)]),
         ...Object.entries(preset === "editorial" ? GUARD_LINKS : {}).map(([k, t]) => ["links", k, p(t, own)]),
         ...Object.entries(GUARD_FOLDS).flatMap(([k, t]) => [true, false].map((linkBreaks) => ["folds", `${linkBreaks ? "with" : "without"} ${k}`, p(t, own, { linkBreaks })])),
+        ...Object.entries(direction === "vertical" && preset === "editorial" ? GUARD_MARKS : {}).flatMap(([k, t]) =>
+          [true, false].map((em) => ["marks", `${em ? "with" : "without"} ${k}`, p(em ? t : t.replace(/<\/?em>/g, ""), `${own};--ed-em-mark:filled sesame`)])
+        ),
         ["openings", "10px border", p(GUARD_TEXTS[0], "border:10px solid #999;box-sizing:content-box;" + own)],
         ...Object.entries(GUARD_PARENTS).map(([k, wrap]) => ["parents", k, wrap(p(GUARD_TEXTS[0]), p(GUARD_TEXTS[1]))]),
       ];
@@ -516,7 +528,7 @@ PAGES["guards.html"] = page(
     .join("\n") +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
   // Each on its own, so that fitting one lays out one
-  `<style>.guard{contain:strict;overflow:hidden;font-size:17px;inline-size:1900px;block-size:900px} .guard.vertical{writing-mode:vertical-rl} .guard table{font-size:17px}</style>`
+  `<style>.guard{contain:strict;overflow:hidden;font-size:17px;inline-size:1900px;block-size:900px} .guard.vertical{writing-mode:vertical-rl} .guard table{font-size:17px} .guard.bare em{-webkit-text-emphasis:none!important;text-emphasis:none!important;--ed-em-drop:0!important}</style>`
 );
 
 // Headings that come to take a line more or fewer once kerned, at some of the widths
@@ -1604,7 +1616,7 @@ for (const name of BROWSERS) {
   if (hd.issues.length || !hd.reflow) fail(name, "headings", `${hd.issues.length} issue(s) in ${hd.total} settings (${hd.reflow} change their lines), e.g. ${hd.issues.slice(0, 6).join("; ")}`);
   else pass("headings", `${hd.total} kerned, ${hd.reflow} of them with other lines; those ${hd.kept} stay as served with allowReflow: false`);
 
-  // 20–24. columns, openings, parents, links, folds: what stands around a paragraph and in it
+  // 20–25. columns, openings, parents, links, folds, marks: what stands around a paragraph and in it
   await tab.goto(`${BASE}/guards.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
@@ -1612,13 +1624,15 @@ for (const name of BROWSERS) {
     const JA = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff60々〆]/;
     const FS = 17;
     const range = document.createRange();
-    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], log: [], weighed: 0, total: 0 }, folds: { issues: [], set: {}, total: 0 }, parents: { issues: [], total: 0 } };
+    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], log: [], weighed: 0, total: 0 }, folds: { issues: [], set: {}, total: 0 }, marks: { issues: [], set: {}, total: 0 }, parents: { issues: [], total: 0 } };
     const all = [...document.querySelectorAll("[data-gu]")];
     const html = all.map((el) => el.innerHTML);
     const upright = (el) => el.classList.contains("vertical");
     const chars = (el) => {
       const v = upright(el);
       const list = [];
+      // (Safari gives the places of vertical text with dots 0.9em beside where it draws it)
+      el.classList.add("bare");
       const w = document.createTreeWalker(el.querySelector(".ed-prose"), NodeFilter.SHOW_TEXT);
       let space = false;
       let after = false;
@@ -1643,6 +1657,7 @@ for (const name of BROWSERS) {
           space = after = false;
         }
       }
+      el.classList.remove("bare");
       return list;
     };
     // [index of the first, index of the last] character of each line; a column begins further on, but as high as the last
@@ -1664,7 +1679,7 @@ for (const name of BROWSERS) {
     // Set on one line, each character has its natural place
     reset(12);
     const nat = all.map((el) => {
-      if (!/openings|links|folds/.test(el.dataset.gu)) return null;
+      if (!/openings|links|folds|marks/.test(el.dataset.gu)) return null;
       const p = el.querySelector(".ed-prose");
       for (const [k, x] of [["position", "absolute"], ["inline-size", "max-content"], ["max-inline-size", "none"], ["text-align", "start"], ["white-space", "nowrap"]]) p.style.setProperty(k, x, "important");
       return chars(el);
@@ -1750,6 +1765,8 @@ for (const name of BROWSERS) {
         const o = out[el.dataset.gu];
         const tag = `${el.dataset.gk}@${ic}ic`;
         o.total++;
+        const size = () => el.querySelector(".ed-prose").getBoundingClientRect()[upright(el) ? "width" : "height"];
+        const shown = el.dataset.gu === "marks" ? size() : 0;
         try {
           window.__fit(el);
         } catch (e) {
@@ -1774,7 +1791,8 @@ for (const name of BROWSERS) {
         const open = widest(cs, N, width);
         const limit = Math.max(el.dataset.edPreset === "book" ? 0.25 : 0.3, before[i]);
         if (open > limit + 0.02) o.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${before[i].toFixed(2)}em before`);
-        if (el.dataset.gu === "folds") o.set[tag] = [open, linesOf(cs, width).length];
+        if (el.dataset.gu === "marks" && Math.abs(size() - shown) > 2.9) o.issues.push(`${tag}: ${shown.toFixed(1)}px became ${size().toFixed(1)}px`);
+        if (/folds|marks/.test(el.dataset.gu)) o.set[tag] = [open, linesOf(cs, width).length];
         if (el.dataset.gu === "links") {
           const from = linesOf(cs, width).map(([k]) => k);
           // A word wider than the column is cut where its line happens to end. That place follows from the line before,
@@ -1812,13 +1830,17 @@ for (const name of BROWSERS) {
   });
   const pairs = Object.entries(gu.folds.set).filter(([tag]) => / with /.test(tag)).map(([tag, at]) => [tag, ...at, ...gu.folds.set[tag.replace(" with ", " without ")]]);
   const closer = pairs.filter(([, open, , bare]) => open < bare - 0.3).length;
+  for (const [tag, [open]] of Object.entries(gu.marks.set)) {
+    const plain = gu.marks.set[tag.replace(" with ", " without ")][0];
+    if (Math.abs(open - plain) > 0.05) gu.marks.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${plain.toFixed(2)}em without its dots`);
+  }
   // A `<wbr>` ends the kerning between the two letters beside it, so a line that only just fits may come to set otherwise
   gu.folds.far = pairs.filter(([, open, lines, bare, bareLines]) => lines === bareLines && open > bare + 0.1).map(([tag, open, , bare]) => `${tag}: opens to ${open.toFixed(2)}em, ${bare.toFixed(2)}em without its link folds`);
   gu.folds.log = gu.folds.far;
   if (gu.folds.far.length > pairs.length / 20) gu.folds.issues.push(...gu.folds.far);
   if (closer < 6) gu.folds.issues.push(`only ${closer} of ${pairs.length} settings are closer by 0.3em with link folds`);
   await tab.screenshot({ path: path.join(OUT, `${name}-guards.png`) });
-  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.weighed - gu.links.far.length} of ${gu.links.weighed} without a cut word as closed as their folds allow`], ["folds", `paragraphs, ${closer} of ${pairs.length} pairs closer by 0.3em with link folds and ${gu.folds.far.length} wider by 0.1em`], ["parents", "boxes keep their width"]]) {
+  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.weighed - gu.links.far.length} of ${gu.links.weighed} without a cut word as closed as their folds allow`], ["folds", `paragraphs, ${closer} of ${pairs.length} pairs closer by 0.3em with link folds and ${gu.folds.far.length} wider by 0.1em`], ["marks", "vertical paragraphs set with 圏点 as without them"], ["parents", "boxes keep their width"]]) {
     const { issues, total, far = [], log = [], weighed } = gu[check];
     // One in ten may stay further off: the folds inside a word come last, and a few of them are not tried
     if (far.length * 10 > weighed) issues.push(...far);

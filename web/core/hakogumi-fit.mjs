@@ -4259,7 +4259,36 @@ export function settleEmphasisMarks(root = typeof document !== "undefined" ? doc
   return changed;
 }
 
+/** Has the browser set the lines of `el` from scratch, and leaves its style as it was. */
+function _layOutAnew(el) {
+  const ws = el.style.wordSpacing;
+  el.style.wordSpacing = "0.01px";
+  el.getBoundingClientRect();
+  el.style.wordSpacing = ws;
+  if (!el.getAttribute("style")) el.removeAttribute("style");
+}
+
+/**
+ * While a paragraph with `<em>` is measured the stylesheet takes its 圏点 away (`data-ed-fitting`). Safari reports vertical
+ * text with dots 0.9em beside the line it is drawn on, which made one line count as two, and Chromium makes a line taller
+ * where dots stood at some trial. The dots change neither the pitch of the lines nor the place of a character.
+ */
+let _undotted = null;
+function _setUndotted(el) {
+  if (_undotted) _undotted.removeAttribute("data-ed-fitting");
+  _undotted = el;
+  if (el) el.setAttribute("data-ed-fitting", "");
+}
+
 export function fitProseParagraphs(root = typeof document !== "undefined" ? document : null, opts = {}) {
+  try {
+    return _fitParagraphs(root, opts);
+  } finally {
+    _setUndotted(null);
+  }
+}
+
+function _fitParagraphs(root, opts) {
   if (!root || typeof document === "undefined") return 0;
   alignVerticalFigures(root, { force: Boolean(opts.force) });
   settleEmphasisMarks(root);
@@ -4325,6 +4354,14 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     unwrapParagraphBalance(el);
     unwrapSoftFolds(el);
     _unshieldBoxes(el);
+    // In Chromium the dots of a first line at the top of its box take a few pixels of their own, and come and go with
+    // them only when the lines are laid out from scratch
+    let dottedBlockPx = null;
+    if (el.querySelector("em")) {
+      _layOutAnew(el);
+      dottedBlockPx = _blockSizeOf(el, isVertical);
+      _setUndotted(el);
+    }
     const shownBlockPx = _blockSizeOf(el, isVertical);
 
     const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom") || owners.get(el).hasAttribute("data-ed-static-dom");
@@ -4653,10 +4690,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
         if (moved()) {
           // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out
           // from scratch: have it do so before believing the size
-          const ws = el.style.wordSpacing;
-          el.style.wordSpacing = "0.01px";
-          moved();
-          el.style.wordSpacing = ws;
+          _layOutAnew(el);
         }
         if (moved()) {
           // The oversized-<code> break hints stay: they remove a visible hole in the line before the code, which is a
@@ -4699,9 +4733,15 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       // and with them if it could look better. (Without them it may need a line more than the reader saw: then they stay)
       // Where words are kept a last line has four characters, where any two may part it has two
       const minLastCore = _breaksAtCharLevel(el) ? 2 : 4;
+      look();
+      const shown = Math.max(allowance, looks.worst, looks.short) + 0.01;
+      const most = (x) => Math.max(x.worst, x.short);
       const better = (b, a) =>
         b.lastCore >= Math.min(minLastCore, a.lastCore) &&
         (b.worst < a.worst - 0.05 ||
+          // (nor should the paragraph come out more open than the reader saw it, short lines of Latin letters included,
+          // unless that opens a line of Japanese text by half of what it gains)
+          (most(a) > shown && most(b) <= shown && most(a) - most(b) > 2 * (b.worst - a.worst)) ||
           (b.worst <= a.worst + 0.005 && (b.sum < a.sum - LINK_BREAK_COST || b.cuts < a.cuts || (a.short > allowance && b.short < a.short - 0.05))));
       const setWith = (links) => {
         asServed();
@@ -4722,6 +4762,20 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       }
     }
 
+    if (dottedBlockPx !== null) {
+      const expected = _blockSizeOf(el, isVertical) + dottedBlockPx - shownBlockPx;
+      _setUndotted(null);
+      const moved = () => Math.abs(_blockSizeOf(el, isVertical) - expected);
+      if (!opts.allowReflow && moved() > 0.5) {
+        _layOutAnew(el);
+        // (a word with dots that left the first line, or came to it; browsers count a layout shift from 3px on)
+        if (moved() > 2.9) {
+          asServed();
+          _setLinkFolds(el, false);
+          changed = false;
+        }
+      }
+    }
     if (!changed) _unshieldBoxes(el);
     _measured = null;
     if (changed) adjusted++;
