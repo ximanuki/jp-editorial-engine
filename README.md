@@ -129,7 +129,7 @@ export default function FeatureSection() {
       {/* document.fonts.ready 後に和欧自動較正 + 2D HTLS 光学カーニング + 動的箱組み追い込みを実行 */}
       <EditorialClientHydrator jpFont="A P-OTF A1 Mincho StdN" latinFont="Adobe Garamond Pro" />
 
-      {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護 + WAI-ARIA .ed-sr-only（strength: 0..1 / book / editorial / display） */}
+      {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護（strength: 0..1 / book / editorial / display）。文字は 1 回だけ入り、読み上げもコピーも元の文のまま（a11yLayer="sr-only" で .ed-sr-only を足す以前の形） */}
       <EditorialHeading as="h1" fontSizePx={40} tone="neutral" strength="display">
         生成AI時代のEditorial Designと品質基準
       </EditorialHeading>
@@ -252,7 +252,7 @@ console.log(formatPresetCss(preset.id));
 ### 長文ページでも重くならない理由
 
 1. **本文（`.ed-prose` / `<EditorialText>`）では `<canvas>` 計測を一切行いません（`0回`）**。  
-   本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結し、`fitProseParagraphs` も段落の行数・伸縮率を軽量チェックするだけです。
+   本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結します。`fitProseParagraphs` は、段落ごとに行の位置を読み、折れる所と字間を決めて、結果を測り直します。`canvas` は使いませんが、レイアウトの計算は何度か走ります。Apple M4 Pro での実測は、100 段落（幅 340px、`editorial` と `book` が半分ずつ）をまとめて組んで Chromium が約 0.5〜0.7 秒、WebKit が約 1.2〜1.6 秒です。とても長いページでは、`<EditorialClientHydrator fitProse={false} />` で止められます。
 2. **`<canvas>` 2D スキャンライン計測が走るのは見出し（`.ed-optical`：`h1`〜`h3`）のみ**です。  
    `(フォント, OpenType 特徴量, バリアブル軸, 文字)` 単位でピクセル輪郭をメモリキャッシュ（`_GLYPH_CACHE`）し、インク外接矩形のみを読み出すため、実測（Chrome / `LINE Seed JP`・`Shippori Mincho`）では **初回キャッシュ構築込みで約 7〜17 ms / 見出し、キャッシュ後は約 0.2 ms / 見出し**（見出し 5〜15 個でも合計数 ms、`document.fonts.ready` 後に 1 回のみ、スクロール中の再計算ゼロ）で完了します。
 3. **安全弁（Safety Valves）**：  
@@ -342,7 +342,12 @@ python3 scripts/build_pdf.py report.md -o report.pdf --vertical --para space --r
 - **行取り**：本文 1 行 = 15.6pt。見出しは 3 行取り（h1・h2）/ 2 行取り（h3）、リストは前後 1 行アキ、表・コード・図は `assets/hakogumi-grid.js` が後ろを詰め物して次の行に揃えます。版面の高さも行の整数倍（A4 で 48 行、1 ページ目 47 行）なので、ページをまたいでも本文の行位置は揃います。`--no-grid-snap` で表まわりの調整だけ外せます。
 - **柱とノンブル**：2 ページ目以降の左上に柱（既定は最初の h1、`--running-head ''` で無し）、下中央にノンブル。
 - **段落**：既定は 1 字下げ（書籍・白書の流儀）。`--para space` で 1 行アキ。
-- **強調**：`<em>` は圏点（ゴマ）。`--ed-em-mark: none` で無効。ルビは親文字の半分、行送りを乱しません。
+- **強調**：PDF では、本文の `<em>` に圏点（ゴマ）が付きます。見出しには付きません。Web では次のとおりです。
+  - **付く所**：`editorial`・`magazine`・`book`・`luxury`（と、プリセットの指定がないとき）の本文（`.ed-prose`）とリード（`.ed-lead`）。
+  - **付かない所**：見出し、`ui`・`slide`・`lp`・`docs`・`poster`、行の高さが文字の 1.75 倍に満たない段落。`<em>` は直立で、太さもまわりと同じです。圏点の付く `<em>` の中でも、欧文と `<code>`・`<kbd>`・`<samp>` には付きません。
+  - **Safari**：点の高さが、`font-family` の先頭のフォントで決まります。点が自分の文字から離れて隣の行に寄るフォント（`Noto Sans JP`、`Shippori Mincho` など）が先頭なら付けません。確かめるのは `fitProseParagraphs` と `hydrateOpticalElements` なので（単独なら `settleEmphasisMarks(root)`）、スクリプトが動くまでと、動かないページでは付きません。段落の `style` に `line-height` を直接書いたときは、どのブラウザーでも同じように、確かめてから付けます。
+  - **指定のしかた**：`--ed-em-mark: filled dot`（`filled sesame`・`open sesame` など）で印の形を選びます。この指定がある本文とリードには、プリセット・行間・ブラウザーによらず付きます。`--ed-em-mark: none` で無し。見出しに付けるときは `--ed-heading-em-mark` を使い、行間を広めに取ってください。`data-ed-em="bold"` で太字、`data-ed-em="none"` で印なしになり、どちらも `--ed-em-mark` より優先します。
+- **ルビ**：親文字の半分の大きさで、行送りを乱しません。
 
 ---
 
