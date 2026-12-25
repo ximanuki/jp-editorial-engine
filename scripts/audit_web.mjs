@@ -109,7 +109,7 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
   }
 
   // 2. Mid-word split check (for body prose blocks) using whitespace-preserving rawText.
-  //    The line-break level decides what counts as a split (改行の3段): at the char level (`word-break: normal`,
+  //    The line-break level decides what counts as a split (改行の4段): at the char level (`word-break: normal`,
   //    書籍の基準) a line may break between any two characters kinsoku allows, so only check 2b applies; at the word
   //    level the soft folds (before a particle, between number groups) are legitimate breaks too, and so are the
   //    inner folds in a paragraph where the fitter turned one on.

@@ -18,7 +18,7 @@ let input = "-";
 let output = "-";
 let mode = "body";
 const protect = [];
-// Print stays at the phrase level (改行の3段): the PDF build fits lines itself, so the soft folds of the `word` level
+// Print stays at the phrase level (改行の4段): the PDF build fits lines itself, so the soft folds of the `word` level
 // are left out unless asked for with --soft-breaks.
 // So are the folds inside a long URL: a printed page has no script to weigh them against its other breaks.
 const opts = { softBreaks: false, linkBreaks: false };

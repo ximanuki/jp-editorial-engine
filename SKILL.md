@@ -63,7 +63,7 @@ How strictly a line may break follows the medium, the way JLREQ itself is applie
 | Level (`data-ed-break`) | Presets | Body text breaks | Opening aimed at |
 |---|---|---|---|
 | `char` (字単位, book standard) | `book`, `magazine` | justified; between any two characters kinsoku and the inseparable groups allow; `fitProseParagraphs` brings a character down where the last line would hold only one (`す。`), if every line stays within 四分 | 四分 (`0.25em`) |
-| `auto` (段落ごと, docs) | `docs` | justified; starts at `word` (without JS identical to `word`); `fitProseParagraphs` switches only paragraphs whose widest non-final line opens past `0.18em` to `char` (kept when it narrows by `>= 0.02em` without lengthening) | `<= 0.18em` at `word`, else `char` |
+| `auto` (段落ごと, docs) | `docs` | justified; starts at `word` (without JS identical to `word`); `fitProseParagraphs` switches only paragraphs whose widest non-final line opens past `0.18em` to `char` (kept when it narrows by `>= 0.02em` without lengthening). Lines with fewer than 4 Japanese characters (code, URLs, or Latin-only lines) are excluded from the `0.18em` opening check | `<= 0.18em` at `word`, else `char` |
 | `word` (語単位, web body text, default) | `editorial`, `lp`, `luxury`, no preset | justified; words are kept; besides phrase boundaries only **before a particle** and **between number groups** (`<wbr data-ed-soft>`) | about `0.3em` |
 | `phrase` (文節単位, UI) | `ui`, `slide`, `poster` | left-aligned; phrase boundaries only | — |
 

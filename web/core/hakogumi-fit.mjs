@@ -2295,7 +2295,8 @@ function _visibleOpeningFromNatural(nat, cs, isVertical) {
   let maxOpenEm = 0;
   for (let i = 0; i < lines.length - 1; i++) {
     const L = lines[i];
-    if (L.hard) continue;
+    // Code, URL and Latin-only lines (< 4 Japanese characters) cannot close under `char`, so exclude them from `auto`
+    if (L.hard || L.units < 4) continue;
     const own = L.units - (L.endsWithUnit ? 1 : 0);
     const gaps = own + L.seams + L.spaces;
     const denom = gaps > 0 ? gaps : L.codeSpaces || 0;

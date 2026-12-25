@@ -223,7 +223,7 @@ console.log(formatPresetCss(preset.id));
 | 改行の段 (`data-ed-break`) | プリセット | 本文の折り方 | 字間の開きの目安 |
 | :--- | :--- | :--- | :--- |
 | `char` 字単位（書籍の基準） | `book` `magazine` | 両端揃え。禁則と分離禁止の組のほかは字単位で折る（ベタ組み）。段落の最後が `す。` のように1字だけの行になるときは、`fitProseParagraphs` が前の行から字を送る（四分の中に収まるときだけ） | 四分（`0.25em`） |
-| `auto` 段落ごと（資料） | `docs` | 両端揃え。ふだんは `word` と同じように語を守る（スクリプトが動かないときも `word` と同じ見た目）。`word` で組んだ結果、最後の行を除くいちばん開いた行の字間が `0.18em` を超える段落だけ、`fitProseParagraphs` がその段落を `char` に組み直す（`0.02em` 以上締まり、段落が長くならないときだけ） | `0.18em` 超の段落だけ `char` |
+| `auto` 段落ごと（資料） | `docs` | 両端揃え。ふだんは `word` と同じように語を守る（スクリプトが動かないときも `word` と同じ見た目）。`word` で組んだ結果、最後の行を除くいちばん開いた行の字間が `0.18em` を超える段落だけ、`fitProseParagraphs` がその段落を `char` に組み直す（`0.02em` 以上締まり、段落が長くならないときだけ）。コード・URL・英字のみなど日本語の文字数が少ない行（4 字未満）は `0.18em` 超過判定から外れる | `0.18em` 超の段落だけ `char` |
 | `word` 語単位（Web本文・既定） | `editorial` `lp` `luxury`、プリセットなし | 両端揃え。語は割らない。文節の切れ目に加えて **助詞の前** と **数字の組の間**（`10:30〜／18:00`、`2026年／12月`）でだけ折る。`0.3em` を超える行が残る段落だけ、複合語の意味の切れ目（`お問い／合わせ`）でも折る | 約 `0.3em` |
 | `phrase` 文節単位（UI・図解） | `ui` `slide` `poster` | 左揃え。文節の切れ目でだけ折る | —（字間は開けない） |
 
@@ -258,7 +258,8 @@ console.log(formatPresetCss(preset.id));
 ### 長文ページでも重くならない理由
 
 1. **本文（`.ed-prose` / `<EditorialText>`）では `<canvas>` 計測を一切行いません（`0回`）**。  
-   本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結します。`fitProseParagraphs` は、段落ごとに行の位置を読み、折れる所と字間を決めて、結果を測り直します。`canvas` は使いませんが、レイアウトの計算は何度か走ります。Apple M4 Pro での実測は、100 段落（幅 340px、`editorial` と `book` が半分ずつ）をまとめて組んで Chromium が約 0.5〜0.7 秒、WebKit が約 1.2〜1.6 秒です。とても長いページでは、`<EditorialClientHydrator fitProse={false} />` で止められます。
+   本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結します。`fitProseParagraphs` は、段落ごとに行の位置を読み、折れる所と字間を決めて、結果を測り直します。`canvas` は使いませんが、レイアウトの計算は何度か走ります。Apple M4 Pro での実測は、100 段落（幅 340px、`editorial` と `book` が半分ずつ）をまとめて組んで Chromium が約 0.5〜0.7 秒、WebKit が約 1.2〜1.6 秒です。とても長いページでは、`<EditorialClientHydrator fitProse={false} />` で止められます。  
+   `docs`（`auto`）も初回の実行時間は狭い幅・長文で `editorial`（`word`）と同程度（`0.18em` を超えた段落だけ `char` を試す分が加わり、同じ幅・内容の 2 回目以降は段落キャッシュにより数 ms）で、非常に長い資料で止めたい場合は `<EditorialClientHydrator fitProse={false} />`（静的焼き込みは `prekern_html.mjs --no-embed-hakogumi`）で本文の追い込み自体を止めるか、祖先・段落の `data-ed-break="word"` / `"char"`（React は `<EditorialText breakLevel="word">`）で段落ごとの切り替えを外せます。
 2. **`<canvas>` 2D スキャンライン計測が走るのは見出し（`.ed-optical`：`h1`〜`h3`）のみ**です。  
    `(フォント, OpenType 特徴量, バリアブル軸, 文字)` 単位でピクセル輪郭をメモリキャッシュ（`_GLYPH_CACHE`）し、インク外接矩形のみを読み出すため、実測（Chrome / `LINE Seed JP`・`Shippori Mincho`）では **初回キャッシュ構築込みで約 7〜17 ms / 見出し、キャッシュ後は約 0.2 ms / 見出し**（見出し 5〜15 個でも合計数 ms、`document.fonts.ready` 後に 1 回のみ、スクロール中の再計算ゼロ）で完了します。
 3. **安全弁（Safety Valves）**：  

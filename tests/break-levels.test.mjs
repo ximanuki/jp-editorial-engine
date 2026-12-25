@@ -1083,7 +1083,14 @@ test(
     const css = readRel("../assets/editorial-web.css");
     const hakUrl = pathToFileURL(path.join(repoRoot, "web", "core", "hakogumi-fit.mjs")).href;
     const loose =
+      "データベースのインデックスは、検索を速くする代わりに書き込みを少し遅くします。どの列に付けるかは、実際のクエリーを計測してから決めるのが確実です。PostgreSQLならEXPLAIN ANALYZEで実行計画と所要時間を確かめられます。";
+    // Only non-final >0.18em line is `PostgreSQLならEXPLAIN ANALYZEで` (3 Japanese chars < 4), so `auto` leaves it at `word`
+    const lowJpLoose =
       "データベースのインデックスは、検索を速くする代わりに書き込みを少し遅くします。PostgreSQLならEXPLAIN ANALYZEで実行計画と所要時間を確かめられます。";
+    const codeMixed =
+      "<code>&lt;EditorialHeading maxOpticalLength={180}&gt;</code>：誤って長文段落を見出しコンポーネントに渡した場合でも、180 文字超で自動的に軽量な Tier 2 リード処理へフォールバックします。";
+    const latinOnly =
+      "Use EditorialClientHydrator with observeProseHakogumi and hydrateOpticalElements when configuring client hydration in technical documentation.";
     const calm =
       "古い町並みの残る通りの奥でやっと見つけた小さな喫茶店の黒板に書かれたメニューをながめながら、温かいコーヒーを頼んで窓の外をゆっくりながめた静かな午後だった。";
     const cdp = await launchChromeCdp({ prefix: "jp-ed-auto-", extraArgs: ["--allow-file-access-from-files"] });
@@ -1092,6 +1099,9 @@ test(
       const body = [
         `<section data-ed-preset="docs">`,
         `  <p class="ed-prose" id="loose" style="width:328px">${formatEditorialHtml(loose)}</p>`,
+        `  <p class="ed-prose" id="low-jp" style="width:328px">${formatEditorialHtml(lowJpLoose)}</p>`,
+        `  <p class="ed-prose" id="code-mixed" style="width:328px">${formatEditorialHtml(codeMixed)}</p>`,
+        `  <p class="ed-prose" id="latin-only" style="width:328px">${formatEditorialHtml(latinOnly)}</p>`,
         `  <p class="ed-prose" id="calm" style="width:420px">${formatEditorialHtml(calm)}</p>`,
         `  <p class="ed-prose" id="kept-word" data-ed-break="word" style="width:328px">${formatEditorialHtml(loose)}</p>`,
         `  <p class="ed-prose ed-vertical" id="v-loose" style="height:328px">${formatEditorialHtml(loose, { direction: "vertical" })}</p>`,
@@ -1121,6 +1131,9 @@ test(
             const hak = await import(${JSON.stringify(hakUrl)});
             await document.fonts.ready;
             const looseEl = document.getElementById("loose");
+            const lowJpEl = document.getElementById("low-jp");
+            const codeMixedEl = document.getElementById("code-mixed");
+            const latinOnlyEl = document.getElementById("latin-only");
             const calmEl = document.getElementById("calm");
             const wordEl = document.getElementById("kept-word");
             const vEl = document.getElementById("v-loose");
@@ -1137,12 +1150,15 @@ test(
               stillHeightSame: Math.abs(stillHeight - naturalHeight) <= 0.5,
               unwrappedAfterStill,
               looseAuto: looseEl.hasAttribute("data-ed-break-auto") && looseEl.getAttribute("data-ed-break") === "char",
+              lowJpAuto: lowJpEl.hasAttribute("data-ed-break-auto") || lowJpEl.hasAttribute("data-ed-break"),
+              codeMixedAuto: codeMixedEl.hasAttribute("data-ed-break-auto") && codeMixedEl.getAttribute("data-ed-break") === "char",
+              latinOnlyAuto: latinOnlyEl.hasAttribute("data-ed-break-auto") || latinOnlyEl.hasAttribute("data-ed-break"),
               calmAuto: calmEl.hasAttribute("data-ed-break-auto") || calmEl.hasAttribute("data-ed-break"),
               wordAuto: wordEl.hasAttribute("data-ed-break-auto") || wordEl.getAttribute("data-ed-break") !== "word",
               vAuto: vEl.hasAttribute("data-ed-break-auto") && vEl.getAttribute("data-ed-break") === "char",
             };
             hak.unwrapParagraphBalance(document);
-            res.unwrapped = [looseEl, calmEl, vEl].every((el) => !el.hasAttribute("data-ed-break") && !el.hasAttribute("data-ed-break-auto")) && wordEl.getAttribute("data-ed-break") === "word";
+            res.unwrapped = [looseEl, lowJpEl, codeMixedEl, latinOnlyEl, calmEl, vEl].every((el) => !el.hasAttribute("data-ed-break") && !el.hasAttribute("data-ed-break-auto")) && wordEl.getAttribute("data-ed-break") === "word";
             res.unwrapSecond = hak.unwrapParagraphBalance(document);
             return res;
           })()`,
@@ -1156,6 +1172,9 @@ test(
       assert.equal(r.stillHeightSame, true, "allowReflow: false preserves block height");
       assert.equal(r.unwrappedAfterStill, true);
       assert.equal(r.looseAuto, true, "over-open docs paragraph switches to char");
+      assert.equal(r.lowJpAuto, false, "<4 Japanese-char line does not trigger char switch");
+      assert.equal(r.codeMixedAuto, true, "code line does not block switching over-open Japanese line");
+      assert.equal(r.latinOnlyAuto, false, "Latin-only docs paragraph stays at word");
       assert.equal(r.calmAuto, false, "calm docs paragraph stays at word");
       assert.equal(r.wordAuto, false, 'author data-ed-break="word" is untouched');
       assert.equal(r.vAuto, true, "vertical docs paragraph also switches when over-open");

@@ -99,10 +99,11 @@
  *  30. last pitch — `book`, `editorial` and `magazine` text at 18–36 characters per line, horizontal and vertical: the last
  *                  line (of 6 characters or more) is not set wider than the widest line above it, by more than 0.02em
  *  31. docs auto  — `docs` (`auto`) starts as `word` without JS and switches only paragraphs whose `word` setting opens
- *                  past 0.18em to `char` (with `data-ed-break-auto`); explicit `data-ed-break="word"` (on paragraph or
- *                  ancestor), table cells, and non-`docs` presets (including presets nested inside `docs`) never switch;
- *                  fitting twice and resizing wide-and-back give the exact same lines and attributes; `unwrapParagraphBalance`
- *                  removes the marker and attribute
+ *                  past 0.18em to `char` (with `data-ed-break-auto`), ignoring lines with fewer than 4 Japanese characters
+ *                  so code/Latin lines neither block mixed paragraphs nor switch Latin-only ones; explicit `data-ed-break="word"`
+ *                  (on paragraph or ancestor), table cells, and non-`docs` presets (including presets nested inside `docs`)
+ *                  never switch; fitting twice and resizing wide-and-back give the exact same lines and attributes;
+ *                  `unwrapParagraphBalance` removes the marker and attribute
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -566,11 +567,17 @@ const DOCS_AUTO_TEXTS = [
   "会議の議事録は、決まったこと、決まらなかったこと、次に誰が何をするかの三つに分けて書きます。発言をすべて書き起こす必要はありません。終わってから30分以内に共有すると、記憶が新しいうちに誤りを直せます。",
   "古い町並みの残る通りの奥でやっと見つけた小さな喫茶店の黒板に書かれたメニューをながめながら、温かいコーヒーを頼んで窓の外をゆっくりながめた静かな午後だった。",
 ];
+const DOCS_AUTO_CODE_MIXED =
+  "See <code>npx tsc --noEmit</code> and <code>EditorialClientHydrator</code>. " + esc(DOCS_AUTO_TEXTS[2]);
+const DOCS_AUTO_LATIN_ONLY =
+  "Use EditorialClientHydrator with observeProseHakogumi and hydrateOpticalElements when configuring client hydration in technical documentation.";
 PAGES["docs-auto.html"] = page(
   "docs auto",
   [
     `<section id="docs-sec" data-ed-preset="docs">` +
       DOCS_AUTO_TEXTS.map((t, i) => `<p class="ed-prose" data-da="docs-${i}" style="width:328px;font-size:16px">${formatEditorialHtml(esc(t))}</p>`).join("\n") +
+      `<p class="ed-prose" data-da="code-mixed" style="width:328px;font-size:16px">${formatEditorialHtml(DOCS_AUTO_CODE_MIXED)}</p>` +
+      `<p class="ed-prose" data-da="latin-only" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_LATIN_ONLY))}</p>` +
       `<p class="ed-prose" data-da="own-word" data-ed-break="word" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[2]))}</p>` +
       `<div data-ed-break="word"><p class="ed-prose" data-da="parent-word" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[1]))}</p></div>` +
       `<div data-ed-preset="editorial"><p class="ed-prose" data-da="nested-editorial" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[2]))}</p></div>` +
@@ -2335,6 +2342,8 @@ for (const name of BROWSERS) {
         lines: window.__lines(el).map((l) => l.text),
       }));
     const docsEls = [...document.querySelectorAll('[data-da^="docs-"]:not([data-da="docs-td"])')];
+    const codeMixed = document.querySelector('[data-da="code-mixed"]');
+    const latinOnly = document.querySelector('[data-da="latin-only"]');
     const wordEls = [document.querySelector('[data-da="own-word"]'), document.querySelector('[data-da="parent-word"]')];
     const otherEls = [
       ...document.querySelectorAll("[data-other]"),
@@ -2342,16 +2351,24 @@ for (const name of BROWSERS) {
       document.querySelector('[data-da="docs-td"]'),
     ];
     const explicitAuto = document.querySelector('[data-da="explicit-auto-0"]');
+    const JA_RE = /[ぁ-んァ-ヶー一-龠]/g;
+    const jaMaxOpen = (p) => {
+      const lsEm = (parseFloat(getComputedStyle(p).letterSpacing) || 0) / (parseFloat(getComputedStyle(p).fontSize) || 16);
+      const jaLines = window.__open(p).lines.slice(0, -1).filter((l) => (l.text.match(JA_RE) || []).length >= 4);
+      return jaLines.length ? Math.max(0, ...jaLines.map((l) => l.openingEm)) + Math.max(0, lsEm) : 0;
+    };
 
     // Measure what word alone would open to on each docs paragraph
-    docsEls.forEach((p) => p.setAttribute("data-ed-break", "word"));
+    [...docsEls, codeMixed].forEach((p) => p.setAttribute("data-ed-break", "word"));
     window.__fit(document, { force: true });
     const wordOpen = docsEls.map((p) => {
       const lsEm = (parseFloat(getComputedStyle(p).letterSpacing) || 0) / (parseFloat(getComputedStyle(p).fontSize) || 16);
       return window.__open(p).maxOpeningEm + Math.max(0, lsEm);
     });
+    const codeMixedWordJaOpen = jaMaxOpen(codeMixed);
+    const latinWordOpen = window.__open(latinOnly).maxOpeningEm;
     window.__unwrap(document);
-    docsEls.forEach((p) => {
+    [...docsEls, codeMixed].forEach((p) => {
       p.removeAttribute("data-ed-break");
       p.style.removeProperty("--ed-fit-offset");
     });
@@ -2359,6 +2376,9 @@ for (const name of BROWSERS) {
     // Run 1 at 328px
     window.__fit(document, { force: true });
     const first = snap(docsEls);
+    const codeMixedSnap = snap([codeMixed])[0];
+    const codeMixedAutoJaOpen = jaMaxOpen(codeMixed);
+    const latinOnlySnap = snap([latinOnly])[0];
     const wordKept = snap(wordEls);
     const others = snap(otherEls);
     const expSwitched = explicitAuto.getAttribute("data-ed-break") === "char" && explicitAuto.hasAttribute("data-ed-break-auto");
@@ -2380,14 +2400,31 @@ for (const name of BROWSERS) {
     // Unwrap restores attributes cleanly (removing auto-added data-ed-break while preserving author data-ed-break="auto")
     window.__unwrap(document);
     const unwrappedClean =
-      docsEls.every((p) => !p.hasAttribute("data-ed-break") && !p.hasAttribute("data-ed-break-auto")) &&
+      [...docsEls, codeMixed, latinOnly].every((p) => !p.hasAttribute("data-ed-break") && !p.hasAttribute("data-ed-break-auto")) &&
       explicitAuto.getAttribute("data-ed-break") === "auto" &&
       !explicitAuto.hasAttribute("data-ed-break-auto") &&
       wordEls[0].getAttribute("data-ed-break") === "word";
 
     // Re-fit once more for the screenshot
     window.__fit(document, { force: true });
-    return { beforeFit: window.__beforeFit, wordOpen, first, wordKept, others, expSwitched, secondCached, secondForced, wide, back, unwrappedClean };
+    return {
+      beforeFit: window.__beforeFit,
+      wordOpen,
+      first,
+      codeMixedSnap,
+      codeMixedWordJaOpen,
+      codeMixedAutoJaOpen,
+      latinOnlySnap,
+      latinWordOpen,
+      wordKept,
+      others,
+      expSwitched,
+      secondCached,
+      secondForced,
+      wide,
+      back,
+      unwrappedClean,
+    };
   });
 
   // (1) Selective switching in docs (+ word fallback without JS, + unwrap cleanup)
@@ -2435,6 +2472,28 @@ for (const name of BROWSERS) {
     const bad = da.others.filter((x) => x.auto || x.brk !== null);
     if (bad.length) fail(name, "docs auto (5: non-docs untouched)", JSON.stringify(bad));
     else pass("docs auto (5: non-docs untouched)", `${da.others.length} paragraphs across 8 presets, nested editorial and td untouched`);
+  }
+  // (6) Code / Latin-only lines (< 4 Japanese chars) excluded from auto opening check
+  {
+    const issues = [];
+    if (!(da.codeMixedSnap.auto && da.codeMixedSnap.brk === "char" && da.codeMixedSnap.wb === "normal")) {
+      issues.push(`code-mixed did not switch to char: ${JSON.stringify(da.codeMixedSnap)}`);
+    }
+    if (!(da.codeMixedWordJaOpen > 0.18 && da.codeMixedAutoJaOpen <= da.codeMixedWordJaOpen - 0.02)) {
+      issues.push(`code-mixed Japanese opening did not narrow (word ${da.codeMixedWordJaOpen.toFixed(3)}em -> auto ${da.codeMixedAutoJaOpen.toFixed(3)}em)`);
+    }
+    if (da.latinOnlySnap.auto || da.latinOnlySnap.brk !== null || da.latinOnlySnap.wb !== "keep-all") {
+      issues.push(`latin-only did not stay word: ${JSON.stringify(da.latinOnlySnap)}`);
+    }
+    if (!(da.latinWordOpen > 0.18)) {
+      issues.push(`latin-only fixture did not open past 0.18em (${da.latinWordOpen.toFixed(3)}em)`);
+    }
+    if (issues.length) fail(name, "docs auto (6: code & Latin exclusion)", issues.join("; "));
+    else
+      pass(
+        "docs auto (6: code & Latin exclusion)",
+        `code+JA switched (${da.codeMixedWordJaOpen.toFixed(3)}em -> ${da.codeMixedAutoJaOpen.toFixed(3)}em), Latin-only (${da.latinWordOpen.toFixed(3)}em) kept word`
+      );
   }
   await tab.screenshot({ path: path.join(OUT, `${name}-docs-auto.png`), fullPage: true });
 
