@@ -462,8 +462,8 @@ export function lineOpening(line, fontSizePx, opts = {}) {
  * `allowanceEm`, or as little past it as any plan with `targetLines` lines allows; (2) the same for the widest glyph
  * advance (`peakEm`); (3) among those plans, the most even one.
  *
- * @param {Array<{ startPx: number, endPx: number, fitEndPx?: number, coreLen: number, units: number, seams: number, spaces: number, firstUnit: boolean, lastUnit: boolean, spaceAfter?: boolean, softAfter?: boolean, innerAfter?: boolean, tracked?: number }>} segments
- *        `tracked`: characters the paragraph's own tracking reaches
+ * @param {Array<{ startPx: number, endPx: number, fitEndPx?: number, coreLen: number, units: number, seams: number, spaces: number, firstUnit: boolean, lastUnit: boolean, spaceAfter?: boolean, softAfter?: boolean, innerAfter?: boolean, codeAfter?: boolean, tracked?: number }>} segments
+ *        `tracked`: characters the paragraph's own tracking reaches. `codeAfter`: a space inside a `<code>` follows
  * @param {{ targetLines: number, contentDimPx: number, fontSizePx: number, textIndentPx?: number, minLastCore?: number, allowanceEm?: number, afterUnitsOnly?: boolean, safetyMarginPx?: number, softBreakCost?: number, innerBreakCost?: number, wholeWords?: boolean, offsetPx?: number }} opts
  *        `wholeWords`: never break inside a word. `offsetPx`: tracking the plan will be set with, on top of the measured
  *        widths. It decides what fits, and it opens a line as the justification does, so it counts as opening
@@ -509,7 +509,7 @@ export function solveBreaksWithinAllowance(segments, opts = {}) {
       if (opts.wholeWords && g.innerAfter) continue;
       const slackPx = W - (g.endPx - segments[i].startPx + indent);
       const o = _openingWithOffset({ ...L, slackPx, endsWithUnit: g.lastUnit, tracked }, fs, offsetPx, opts);
-      const fold = g.softAfter ? softCost : g.innerAfter ? innerCost : 0;
+      const fold = g.softAfter || g.codeAfter ? softCost : g.innerAfter ? innerCost : 0;
       lines[i].push({ j, open: o.openEm, peak: o.peakEm, cost: o.openEm * o.openEm + fold });
     }
     tail.push(fits && core >= minLastCore);
@@ -1058,6 +1058,38 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
   };
 }
 
+/** An inline `<code>` the browser folds at its spaces (`git branch -d`): between two of them it is kept whole. */
+function _foldsAtSpaces(code) {
+  return /\S[ \t\r\n]+\S/.test(code.textContent || "") && !/^(nowrap|pre)$/.test(getComputedStyle(code).whiteSpace);
+}
+
+/**
+ * The word of `code` around `[start, end)` of `node`: `{ from, start, to, end }`, the text nodes and offsets of its two
+ * ends. A word can run over several text nodes (break hints, highlighting).
+ */
+function _codeWord(code, node, start, end) {
+  const texts = [];
+  const w = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) if (w.currentNode.nodeValue) texts.push(w.currentNode);
+  let i = texts.indexOf(node);
+  let j = i;
+  let from = start;
+  let to = end;
+  const space = (n, k) => /[ \t\r\n]/.test(n.nodeValue[k]);
+  for (;;) {
+    while (from > 0 && !space(texts[i], from - 1)) from--;
+    if (from > 0 || i === 0 || space(texts[i - 1], texts[i - 1].nodeValue.length - 1)) break;
+    from = texts[--i].nodeValue.length;
+  }
+  for (;;) {
+    while (to < texts[j].nodeValue.length && !space(texts[j], to)) to++;
+    if (to < texts[j].nodeValue.length || j === texts.length - 1 || space(texts[j + 1], 0)) break;
+    j++;
+    to = 0;
+  }
+  return { from: texts[i], start: from, to: texts[j], end: to };
+}
+
 function _isElementHidden(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.matches("pre, svg, rt, rp, .ed-sr-only, .sr-only, script, style")) return true;
@@ -1071,6 +1103,8 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
   // An inner fold (`<wbr data-ed-inner>`) is one only once it is on, or while the composer is asked to consider them.
   const softLive = _softFoldsLive(el);
   const offerInner = Boolean(extractOpts.innerFolds) && softLive;
+  // The spaces of a `<code>` are boundaries on request only: the composer keeps a command on one line where it can
+  const offerCode = Boolean(extractOpts.codeFolds);
   const isDeadSoft = (w) =>
     (w.hasAttribute("data-ed-soft") && (!softLive || w.getAttribute("data-ed-soft") === "off")) ||
     (w.hasAttribute("data-ed-inner") && !offerInner && w.getAttribute("data-ed-inner") !== "on");
@@ -1121,6 +1155,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         hasPunct: false,
         insideProtected: Boolean(meta.insideProtected),
         soft: false,
+        inCode: Boolean(meta.inCode),
       };
     } else if (!pendingBound && segs.length > 0) {
       pendingBound = {
@@ -1175,8 +1210,10 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         // A glue box whose soft folds are live can break at them, so it is walked like plain text.
         const isOpenSplit =
           softLive && child.hasAttribute("data-ed-split") && child.getAttribute("data-ed-split") !== "off";
+        const isOpenCode = offerCode && child.tagName === "CODE" && _foldsAtSpaces(child);
         const isOpaque =
           !isOpenSplit &&
+          !isOpenCode &&
           (child.matches(_KP_OPAQUE_SEL) || (isProtectedInline && !/[ \t\r\n]/.test(childText)));
 
         if (isOpaque) {
@@ -1200,6 +1237,9 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
           continue;
         }
 
+        if (isOpenCode && curSeg && _CLOSE_PUNCT.includes(curSeg.rawText[curSeg.rawText.length - 1])) {
+          closeSegWithBoundary("punct", { insideProtected: inProtected });
+        }
         if (child !== el) {
           // Track inline wrapper presence on segments that contain it
           walk(child, childInCode, isOpenSplit ? inProtected : inProtected || isProtectedInline);
@@ -1221,9 +1261,9 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
             while (i < len && (str[i] === " " || str[i] === "\t" || str[i] === "\r" || str[i] === "\n")) {
               i++;
             }
-            if (!inCode) {
-              closeSegWithBoundary("space", { insideProtected: inProtected });
-            }
+            // Not the space before the first word of a `<code>`, nor the one after its last
+            if (!inCode) closeSegWithBoundary("space", { insideProtected: inProtected });
+            else if (curSeg && curSeg.parts[curSeg.parts.length - 1].inCode) closeSegWithBoundary("space", { insideProtected: true, inCode: true });
             continue;
           }
 
@@ -1265,13 +1305,15 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
   if (segs.length < 3) return null;
 
   for (let b = 0; b < bounds.length; b++) {
-    segs[b].spaceAfter = bounds[b].hasSpace;
+    // A space of a `<code>` is a break opportunity but no gap to widen
+    segs[b].codeAfter = Boolean(bounds[b].inCode);
+    segs[b].spaceAfter = bounds[b].hasSpace && !bounds[b].inCode;
     segs[b].insideProtectedAfter = bounds[b].insideProtected;
     segs[b].softAfter = Boolean(bounds[b].soft);
     segs[b].innerAfter = Boolean(bounds[b].inner) && !bounds[b].soft && !bounds[b].hasSpace && !bounds[b].hasPunct;
   }
 
-  const spans = _measuredOnce(el, `segments ${offerInner} ${contentDimPx}`, () => _measureSegments(el, segs, range, isVertical, contentDimPx));
+  const spans = _measuredOnce(el, `segments ${offerInner} ${offerCode} ${contentDimPx}`, () => _measureSegments(el, segs, range, isVertical, contentDimPx));
   if (!spans) return null;
   segs.forEach((seg, i) => Object.assign(seg, spans[i]));
   return { segs, bounds };
@@ -1473,6 +1515,13 @@ function _applyParagraphBalance(el, extracted, solution, contentDimPx, { strict 
       const first = { node: startNode, start: firstPart.el ? 0 : firstPart.startU16 };
       const last = { node: endNode, end: lastPart.el ? 0 : lastPart.endU16 };
       _joinRun(el, first, last, { closed: true });
+      continue;
+    }
+
+    // A line that starts or ends at a space of a `<code>` cuts that element: glued in pieces too
+    if ((sStart > 0 && segs[sStart - 1].codeAfter) || segs[sEnd].codeAfter) {
+      const last = lastPart.el ? { node: lastPart.el.lastChild, end: 0 } : { node: endNode, end: lastPart.endU16 };
+      _joinRun(el, { node: firstPart.el ? firstPart.el.firstChild : startNode, start: firstPart.el ? 0 : firstPart.startU16 }, last, { closed: true });
       continue;
     }
 
@@ -1942,7 +1991,8 @@ function _closeWidestLine(el, gSeg, range, isVertical, contentDimPx, deltas, opt
     if (d === 0) el.style.removeProperty("--ed-fit-offset");
     else el.style.setProperty("--ed-fit-offset", `${d}em`);
   };
-  const extract = () => _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx, { innerFolds: opts.innerFolds !== false });
+  const extract = () =>
+    _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx, { innerFolds: opts.innerFolds !== false, codeFolds: true });
   const apply = ({ d, solution }) => {
     setDelta(d);
     const extracted = solution && extract();
@@ -2025,6 +2075,7 @@ function _joinRun(el, first, last, { closed = false } = {}) {
   const atom = (node) => {
     let top = null;
     for (let p = node.parentElement; p && p !== el; p = p.parentElement) {
+      if (p.tagName === "CODE" && _foldsAtSpaces(p)) continue;
       const open = closed && p.hasAttribute("data-ed-split") && p.getAttribute("data-ed-split") !== "off";
       if (!open && p.matches(_KP_PROTECTED_INLINE_SEL)) top = p;
     }
@@ -2048,6 +2099,22 @@ function _joinRun(el, first, last, { closed = false } = {}) {
   };
   let a = atom(first.node) || first.node;
   let b = atom(last.node) || last.node;
+  // A `<code>` with spaces is taken in word by word
+  const word = (it, node) => {
+    const code = node.nodeType === 3 ? node.parentElement.closest("code") : null;
+    const at = it.start ?? it.end;
+    return code && el.contains(code) ? _codeWord(code, node, at, it.end ?? at) : null;
+  };
+  const head = word(first, a);
+  const tail = word(last, b);
+  if (head) {
+    a = head.from;
+    first = { node: a, start: head.start };
+  }
+  if (tail) {
+    b = tail.to;
+    last = { node: b, end: tail.end };
+  }
   if (b.nodeType === 3 && last.end < b.nodeValue.length) {
     b.splitText(last.end);
     touched.add(b.parentNode);
@@ -2088,11 +2155,11 @@ function _joinRun(el, first, last, { closed = false } = {}) {
       }
       return { n, cut };
     };
-    const head = climb(a, "previousSibling");
-    const tail = climb(b, "nextSibling");
-    const from = head.cut ? head.n.nextSibling : head.n;
-    const to = tail.cut ? tail.n.previousSibling : tail.n;
-    if (from && to && from !== tail.n.nextSibling && !(head.cut && tail.cut && from === tail.n)) glue.push(wrap(from, to, "nowrap"));
+    const up = climb(a, "previousSibling");
+    const down = climb(b, "nextSibling");
+    const from = up.cut ? up.n.nextSibling : up.n;
+    const to = down.cut ? down.n.previousSibling : down.n;
+    if (from && to && from !== down.n.nextSibling && !(up.cut && down.cut && from === down.n)) glue.push(wrap(from, to, "nowrap"));
   } else {
     // One box over the whole run; what a tag holds outside the run is set as before
     const climb = (n, side) => {
@@ -2141,8 +2208,36 @@ function _joinRun(el, first, last, { closed = false } = {}) {
  * line before, and where that line has no room left to open, every line in between passes one on, so a line further up
  * gives it. The browser keeps choosing the break itself, so kinsoku and inseparable groups hold. The line count stays,
  * no line opens past the level's allowance (四分), and a paragraph that cannot do it within that is left as it was.
+ *
+ * How far the lines have to open depends on `--ed-fit-offset`: a tightening one leaves each of them more to fill, and
+ * a loosening one shares that out over every character. Where the character cannot be had with the offset chosen so
+ * far, `offsets` (em) are tried; what they add counts as opening.
  */
-function _fillLastLineStub(el, gSeg, range, isVertical, opts) {
+function _fillLastLineStub(el, gSeg, range, isVertical, opts, offsets) {
+  if (_passDownToStub(el, gSeg, range, isVertical, opts)) return true;
+  const measure = () => _naturalLineGeometry(el, gSeg, range, isVertical);
+  const openings = (geo) => computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+  const ends = (geo) => _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length;
+  const was = measure();
+  if (was.lines.length < 2 || ends(was) !== 1) return false;
+  const chosen = el.style.getPropertyValue("--ed-fit-offset");
+  const allowance = _stretchAllowanceEm(el, opts);
+  const before = openings(was);
+  for (const d of offsets) {
+    if (d === (parseFloat(chosen) || 0)) continue;
+    if (d === 0) el.style.removeProperty("--ed-fit-offset");
+    else el.style.setProperty("--ed-fit-offset", `${d}em`);
+    const geo = measure();
+    if (geo.lines.length !== was.lines.length) continue;
+    // The offset alone can be enough
+    if (ends(geo) > 1 ? openings(geo).every((v, i) => v <= allowance - Math.max(0, d) || v <= before[i] + 1e-3) : _passDownToStub(el, gSeg, range, isVertical, opts)) return true;
+  }
+  if (chosen) el.style.setProperty("--ed-fit-offset", chosen);
+  else el.style.removeProperty("--ed-fit-offset");
+  return false;
+}
+
+function _passDownToStub(el, gSeg, range, isVertical, opts) {
   const measure = () => _naturalLineGeometry(el, gSeg, range, isVertical);
   const coreOf = (L) => Array.from(_stripCorePunct(_lineText(L))).length;
   const geo = measure();
@@ -3639,6 +3734,18 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
           }
         }
 
+        // Character level: an offset that sends a word (`git branch ｜-d`) to the next line can leave the line before it
+        // wider open than the browser's own setting, past the allowance. No later stage closes it there
+        if (bestDelta !== 0 && el.querySelector("code") && _breaksAtCharLevel(el)) {
+          const openAt = (d) => {
+            if (d === 0) el.style.removeProperty("--ed-fit-offset");
+            else el.style.setProperty("--ed-fit-offset", `${d}em`);
+            return _currentOpenings(el, _GRAPHEME_SEG, range, isVertical, d).maxOpenEm;
+          };
+          const open = openAt(bestDelta);
+          if (open > _stretchAllowanceEm(el, opts) + 1e-3 && open > openAt(0) + 1e-3) bestDelta = 0;
+        }
+
         if (bestDelta !== 0) {
           el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
           postStage1Metrics = bestMetrics;
@@ -3793,7 +3900,11 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       }
 
       // Character level: a last line of one character gets company
-      if (_breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
+      const offsets = allowFitOffset ? [0, 0.008, 0.016].filter((d) => d <= fitCap + 1e-9) : [];
+      if (_breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts, offsets)) {
+        bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
+        changed = true;
+      }
     }
 
     const canWrapLastLine =
@@ -3815,9 +3926,13 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     // Never move the content below: if fitting changed the paragraph's block size (a line more or fewer), fall
     // back to the natural setting. Fitting is a refinement and must not cost layout shift (CLS).
     if (!opts.allowReflow) {
+      // The font of a `<code>` makes its line a fraction of a pixel taller (0.6px for the monospace default at 17px), so
+      // the size also tells how many lines hold one. That is no line more or fewer, and browsers count a layout shift
+      // from 3px on
+      const room = el.querySelector("code") ? 2.9 : 0.5;
       const moved = () => {
         const r = el.getBoundingClientRect();
-        return Math.abs((isVertical ? r.width : r.height) - shownBlockPx) > 0.5;
+        return Math.abs((isVertical ? r.width : r.height) - shownBlockPx) > room;
       };
       if (moved()) {
         // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out

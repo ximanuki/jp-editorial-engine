@@ -38,7 +38,7 @@
  *                  fitted paragraph is within 0.03em of the least that any choice of breaks with the same number of
  *                  lines allows (folds inside words included), or within 0.3em where that is in reach, and never wider
  *                  than the browser set it. The page works the least out itself from the plain setting, so no list of
- *                  expected breaks is kept
+ *                  expected breaks is kept. A `<code>` folds at its spaces, and they do not count as places that open
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
  *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
  *                  paragraph whose last line is longer is set as before
@@ -265,8 +265,16 @@ const ALLOWANCE_PROSE = [
 ];
 // The same with inline tags. Set tight, a line with emphasis dots is taller than the others, so there only the height of
 // the paragraph is checked (Chromium kept 2px of a trial setting)
+// Commands with spaces in them: the lines around fold inside the `<code>`, at its spaces
+const CODE_PROSE = [
+  "接続を確かめるには、手元の端末で<code>ping -c 4 example.com</code>と打ちます。返事がなければ、配線から見直してください。",
+  "画像をまとめて縮めたいときは、フォルダーの中で<code>sips -Z 1200 *.jpg</code>を使うと、元の比率のまま小さくなります。",
+  "書きかけの文章は<code>git add -p</code>で少しずつ選べます。選んだ内容は<code>git diff --staged</code>で見直せます。",
+  "記録の終わりだけを見るなら<code>tail -n 50 app.log</code>で足ります。増え続ける記録を追うときは<code>tail -f</code>にします。",
+];
 const ALLOWANCE_TAGGED = [
   "このアプリは<strong>スマートフォンのカメラ</strong>で撮ったレシートを読み取り、<em>カテゴリーごと</em>に支出を集計します。<a href='#'>クラウドストレージ</a>に保存すれば、機種変更のときも<strong>そのまま引き継げます</strong>。",
+  ...CODE_PROSE,
 ];
 PAGES["allowance.html"] = page(
   "allowance",
@@ -293,7 +301,8 @@ const LAST_LINE_PROSE = [
 // The end of a paragraph inside, across and right after a tag
 LAST_LINE_PROSE.push(
   "閉館の時刻は季節によって変わります。お越しになる前に、館内の案内か図書館のページで<strong>必ずお確かめください</strong>。",
-  "貸し出しは一人十冊まで、期間は二週間です。続けて借りたいときは、窓口か電話で<strong>延長の手続き</strong>を。"
+  "貸し出しは一人十冊まで、期間は二週間です。続けて借りたいときは、窓口か電話で<strong>延長の手続き</strong>を。",
+  ...CODE_PROSE
 );
 PAGES["last-line.html"] = page(
   "last-line",
@@ -828,7 +837,9 @@ for (const name of BROWSERS) {
           range.setStart(n, i);
           range.setEnd(n, i + 1);
           const b = range.getBoundingClientRect();
-          chars.push({ ch: n.nodeValue[i], a: b.left, z: b.right, y: (b.top + b.bottom) / 2 });
+          const code = !!n.parentElement.closest("code");
+          chars.push({ ch: n.nodeValue[i], a: b.left, z: b.right, y: (b.top + b.bottom) / 2, code });
+          if (code && n.nodeValue[i] === " ") folds.add(chars.length);
         }
       }
       return { chars, folds };
@@ -854,8 +865,8 @@ for (const name of BROWSERS) {
       for (let k = i; k < j; k++) {
         const ja = JA.test(cs[k].ch);
         if (ja) gaps += open ? 1 : 2;
-        else if (/\s/.test(cs[k].ch)) gaps++;
-        open = ja || /\s/.test(cs[k].ch);
+        else if (/\s/.test(cs[k].ch) && !cs[k].code) gaps++;
+        open = ja || (/\s/.test(cs[k].ch) && !cs[k].code);
       }
       const free = width - (cs[j - 1].z - cs[i].a);
       return { free, em: free / Math.max(1, gaps - (open ? 1 : 0)) / fs };
@@ -913,7 +924,8 @@ for (const name of BROWSERS) {
         const at = starts(p, px[i]);
         const got = widest(at);
         const tag = `${p.dataset.al}@${ic}ic`;
-        if (Math.abs(plain[i].height - p.getBoundingClientRect().height) > 0.5) out.moved.push(tag);
+        // A line with `<code>` is a fraction of a pixel taller; layout shifts count from 3px
+        if (Math.abs(plain[i].height - p.getBoundingClientRect().height) > (p.querySelector("code") ? 2.9 : 0.5)) out.moved.push(tag);
         if (tag.startsWith("tight")) return;
         out.total++;
         if (got <= 0.3) {
@@ -967,7 +979,7 @@ for (const name of BROWSERS) {
         if (core(lines[lines.length - 1]) === 1) {
           out.issues.push(`${tag} ends in the line ${lines[lines.length - 1]}`);
         }
-        if (Math.abs(size(p) - plain[i].size) > 0.5) out.issues.push(`${tag} changed its size`);
+        if (Math.abs(size(p) - plain[i].size) > (p.querySelector("code") ? 2.9 : 0.5)) out.issues.push(`${tag} changed its size`);
         if (stub && open.maxOpeningEm > Math.max(0.25, plain[i].open.maxOpeningEm) + 1e-3) out.issues.push(`${tag} opens ${open.maxOpeningEm.toFixed(2)}em`);
         for (const l of lines.slice(1)) if (bad.includes(l.trim()[0])) out.issues.push(`${tag} line starts with ${l.trim()[0]}`);
         if (lines.join("").length !== was.join("").length) out.issues.push(`${tag} lost text`);
