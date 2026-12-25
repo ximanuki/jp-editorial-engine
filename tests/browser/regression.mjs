@@ -82,6 +82,10 @@
  *                  is the source text
  *  25. marks     — vertical web text at the same settings: the widest line of a paragraph with 圏点 is within 0.05em of the
  *                  one without `<em>`, and the paragraph keeps its size
+ *  26. tables    — 360px tables, horizontal and vertical, at `docs`, `book`, `magazine` and `editorial`, with the text in
+ *                  the cell, in a paragraph or in a list: no word is cut, no heading of a row is folded, no line opens by
+ *                  more than 0.15em, and a long URL folds inside its cell. `.ed-prose-justify`, `data-ed-break` and the
+ *                  `align` of a column win. In Safari nothing in a vertical cell is positioned (it is drawn in another row)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -445,6 +449,52 @@ PAGES["ends.html"] = page(
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
   `<style>.ends{font-size:17px} .ends.vertical{writing-mode:vertical-rl} .ends ul,.ends ol{margin:0;padding-inline-start:1.4em} .ends blockquote{margin:0} .ends table{border-collapse:collapse;inline-size:100%} .ends td{border:1px solid #bbb;padding:4px 8px;vertical-align:top} .break-after::after,.break-before::before{content:"\\A";white-space:pre}</style>`
 );
+
+// Table cells: what Markdown makes, and paragraphs and lists inside a cell
+const TABLE_ROWS = [
+  ["項目", "くわしく"],
+  ["申し込み", "ホームページから24時間受け付けています。締め切りは12月10日です。"],
+  ["支払い", "クレジットカードか銀行振り込みをお選びください。手数料は220円です。"],
+  ["取り消し", "開催日の3日前まで無料です。それ以降は料金の50%をいただきます。"],
+];
+const TABLE_URL = "https://files.example.com/downloads/annual_report_2031.final.pdf";
+const tableCases = (direction) => {
+  const f = (t) => formatEditorialHtml(t, { direction });
+  const cls = direction === "vertical" ? "ed-prose ed-vertical" : "ed-prose";
+  const md = (rows, attrs = {}) => {
+    const cells = (r, tag) => hast("tr", ...r.map((c, i) => ({ ...hast(tag, c), properties: { ...attrs[i] } })));
+    const tree = { type: "root", children: [hast("table", hast("thead", cells(rows[0], "th")), hast("tbody", ...rows.slice(1).map((r) => cells(r, "td"))))] };
+    rehypeEditorial({ direction })(tree);
+    return hastHtml(tree);
+  };
+  const html = (rows, cell) => `<table>${rows.map((r, i) => `<${i ? "tbody" : "thead"}><tr>${r.map(cell).join("")}</tr></${i ? "tbody" : "thead"}>`).join("")}</table>`;
+  const own = (attr, inner = "") => html(TABLE_ROWS.slice(1, 2), (c, i) => (inner ? `<td><p class="${cls}${i ? inner : ""}"${i ? attr : ""}>${f(c)}</p></td>` : `<td class="${cls}"${i ? attr : ""}>${f(c)}</td>`));
+  return {
+    markdown: md(TABLE_ROWS),
+    paragraphs: html(TABLE_ROWS, (c) => `<td><p class="${cls}">${f(c.replace("無料", "<em>無料</em>"))}</p></td>`),
+    lists: html(TABLE_ROWS, (c) => `<td><ul><li class="${cls}">${f(c)}</li></ul></td>`),
+    container: `<div class="ed-container${direction === "vertical" ? " ed-vertical" : ""}">${html(TABLE_ROWS, (c, i) => (i ? `<td><p>${f(c)}</p></td>` : `<td>${f(c)}</td>`))}</div>`,
+    link: md([TABLE_ROWS[0], ["資料", TABLE_URL]]),
+    right: md(TABLE_ROWS, { 1: { align: "right" } }),
+    center: md(TABLE_ROWS, { 1: { align: "center" } }),
+    "own justify": own("", "").replace(new RegExp(`<td class="${cls}">(?!.*<td)`), `<td class="${cls} ed-prose-justify">`),
+    "own justify, paragraph": own("", " ed-prose-justify"),
+    "own char": own(' data-ed-break="char"'),
+    "own char, paragraph": own(' data-ed-break="char"', " "),
+  };
+};
+PAGES["tables.html"] = page(
+  "tables",
+  ["horizontal", "vertical"]
+    .flatMap((direction) =>
+      ["docs", "book", "magazine", "editorial"].flatMap((preset) =>
+        Object.entries(tableCases(direction)).map(([k, html]) => `<section class="tb ${direction}" data-ed-preset="${preset}" data-tb="${direction} ${preset} ${k}">${html}</section>`)
+      )
+    )
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; m.fitProseParagraphs(document, { force: true }); window.__ready = true;</script>`,
+  `<style>.tb{font-size:16px;inline-size:360px;float:left;margin:0 16px 16px 0} .tb.vertical{writing-mode:vertical-rl} .tb table{border-collapse:collapse} .tb :is(td,th){border:1px solid #bbb;padding:6px 10px;font-weight:400;vertical-align:top} .tb ul{margin:0;padding:0;list-style:none}</style>`
+).replace('<body class="ed-container">', "<body>");
 
 // What surrounds a paragraph, and what stands in it, in forms the fit has no rule for
 const GUARD_TEXTS = [
@@ -1879,6 +1929,90 @@ for (const name of BROWSERS) {
     // Every setting that stays further off, whether the check passes or not
     if (log.length) console.log(`    ${far.length} of ${weighed ?? pairs.length} further off (px to the edge / places that open):\n${log.map((x) => `      ${x}`).join("\n")}`);
   }
+
+  // 26. tables
+  await tab.setViewportSize({ width: 1600, height: 1400 });
+  await tab.goto(`${BASE}/tables.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const tb = await tab.evaluate(() => {
+    const JA = /[ぁ-んァ-ヶー一-龠]/;
+    const out = { issues: [], cells: 0, lines: 0 };
+    const r = document.createRange();
+    for (const box of document.querySelectorAll("[data-tb]")) {
+      const v = box.classList.contains("vertical");
+      const kind = box.dataset.tb.split(" ").slice(2).join(" ");
+      const bad = (what) => out.issues.push(`${box.dataset.tb}: ${what}`);
+      const size = box.firstElementChild.getBoundingClientRect()[v ? "height" : "width"];
+      if (size > 361) bad(`the table is ${size.toFixed(0)}px long in 360px`);
+      if (!kind.startsWith("own") && box.querySelector('wbr[data-ed-inner="on"], [data-ed-kp-join], [data-ed-kp-wbr]')) bad("the fit moved a break in a cell");
+      // WebKit draws what is positioned in the place of another row (its rectangles, and what it finds at a point, do not tell)
+      if (v && CSS.supports("hanging-punctuation", "first")) {
+        for (const el of box.querySelectorAll(".ed-tcy, .ed-latin, em")) {
+          if (getComputedStyle(el).position !== "static") bad(`${el.textContent} is positioned, and drawn in another row`);
+        }
+      }
+      for (const cell of box.querySelectorAll("td, th")) {
+        out.cells++;
+        const text = cell.querySelector(".ed-prose, p") || cell;
+        // Lines of characters: from where to where each stands, and whether a word is cut before it
+        const lines = [];
+        let fold = true;
+        const w = document.createTreeWalker(text, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (n.nodeType === 1) {
+            if (n.tagName === "WBR" && getComputedStyle(n).display !== "none") fold = true;
+            continue;
+          }
+          for (let i = 0; i < n.data.length; i++) {
+            if (/[\s\u2060\u200b]/.test(n.data[i])) { fold = true; continue; }
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            const b = r.getBoundingClientRect();
+            const c = { ch: n.data[i], a: v ? b.top : b.left, z: v ? b.bottom : b.right, m: v ? -(b.left + b.right) / 2 : (b.top + b.bottom) / 2 };
+            const l = lines[lines.length - 1];
+            if (l && c.a > l[l.length - 1].a - 2 && Math.abs(c.m - l[l.length - 1].m) < 10) l.push(c);
+            else {
+              if (!fold && JA.test(c.ch) && lines.length && JA.test(l[l.length - 1].ch)) lines.cut = `${l[l.length - 1].ch}／${c.ch}`;
+              lines.push([c]);
+            }
+            fold = false;
+          }
+        }
+        out.lines += lines.length;
+        const cs = getComputedStyle(text);
+        const fs = parseFloat(cs.fontSize);
+        const track = parseFloat(cs.letterSpacing) || 0;
+        const gap = Math.max(0, ...lines.flatMap((l) => l.slice(1).map((c, i) => (JA.test(c.ch) && JA.test(l[i].ch) ? (c.a - l[i].a - fs - track) / fs : 0))));
+        const label = lines.map((l) => l.map((c) => c.ch).join("")).join("／");
+        const b = cell.getBoundingClientRect();
+        const pad = 11; // the padding, and the border
+        const start = (v ? b.top : b.left) + pad;
+        const end = (v ? b.bottom : b.right) - pad;
+        const spare = lines.map((l) => [l[0].a - start, end - l[l.length - 1].z]);
+        const chosen = kind.startsWith("own") && cell.previousElementSibling;
+        if (chosen && kind.includes("justify")) {
+          // Every line but the last reaches both edges; hanging punctuation may stand past the end
+          if (cs.textAlign !== "justify" || spare.slice(0, -1).some(([, e]) => e > 2)) bad(`.ed-prose-justify has no effect (${label})`);
+          continue;
+        }
+        if (gap > 0.15) bad(`a line opens by ${gap.toFixed(2)}em (${label})`);
+        if (chosen) {
+          if (cs.wordBreak !== "normal") bad(`data-ed-break="char" has no effect (${label})`);
+          continue;
+        }
+        if (lines.cut) bad(`a word is cut at ${lines.cut} (${label})`);
+        if (!cell.previousElementSibling && lines.length > 1) bad(`a heading is folded (${label})`);
+        const side = cell.getAttribute("align");
+        if (side === "right" && spare.some(([, e]) => Math.abs(e) > fs * 0.75)) bad(`align="right" has no effect (${label})`);
+        if (side === "center" && spare.some(([a, e]) => Math.abs(a - e) > fs * 0.75)) bad(`align="center" has no effect (${label})`);
+      }
+    }
+    return out;
+  });
+  if (tb.issues.length) fail(name, "tables", `${tb.issues.length} issue(s) in ${tb.cells} cells, e.g. ${tb.issues.slice(0, 6).join("; ")}`);
+  else pass(`tables (${tb.cells} cells, ${tb.lines} lines: words whole, no line opened, what a cell chooses for itself kept)`);
+  await tab.screenshot({ path: path.join(OUT, `${name}-tables.png`), fullPage: true });
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

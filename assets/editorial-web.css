@@ -743,6 +743,32 @@ u .ed-latin,
   --ed-split-ws: var(--ed-break-split, normal);
 }
 
+/* Table cells (表のセル), and the paragraphs and lists inside them: left-aligned with whole words in every preset, like
+   `.ed-prose-left`. A column is as wide as its longest word, so breaking anywhere would let the browser squeeze a short
+   column to one character, and a line of a few characters has too few gaps to justify. What is chosen on the cell or the
+   paragraph itself wins: `.ed-prose-justify`, `data-ed-break` (where lines break; still left-aligned), and the `align`
+   attribute a Markdown column gets. Link folds stay live, so a long URL does not push the table out. */
+:is(td, th) {
+  --ed-cell-align: left;
+}
+:is(td, th)[align="center" i] {
+  --ed-cell-align: center;
+}
+:is(td, th)[align="right" i] {
+  --ed-cell-align: right;
+}
+:is(td, th):not(.ed-prose-justify):is(.ed-prose, .ed-container td),
+:is(td, th):not(.ed-prose-justify) :is(.ed-prose, :is(.ed-container, .ed-vertical) :is(p, li, dd, blockquote)):not(.ed-prose-justify) {
+  text-align: var(--ed-cell-align);
+}
+:is(td, th):not(.ed-prose-justify, [data-ed-break]):is(.ed-prose, .ed-container td),
+:is(td, th):not(.ed-prose-justify, [data-ed-break]) :is(.ed-prose, :is(.ed-container, .ed-vertical) :is(p, li, dd, blockquote)):not(.ed-prose-justify, [data-ed-break]) {
+  word-break: keep-all;
+  --ed-glue-ws: nowrap;
+  --ed-soft-wbr: none;
+  --ed-split-ws: nowrap;
+}
+
 /* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em` is upright,
    and in text meant for reading it gets sesame dots; `strong` keeps its weight, so the two stay distinguishable.
    - Dots stand in the leading, so they are set only where they fit: in body text and leads of `editorial`, `magazine`,
@@ -787,6 +813,14 @@ u .ed-latin,
     vertical-align: calc(var(--ed-em-drop, 0) * -0.45em);
     top: 0;
     left: calc(var(--ed-em-drop, 0) * 0.45em);
+  }
+  /* In a vertical table with more than one row group (`thead`, `tbody`) WebKit draws whatever is positioned in the place
+     of another row. Figures, Latin words and `em` stand where the line puts them there. */
+  :is(.ed-vertical:is(td, th), .ed-vertical :is(td, th), :is(td, th) .ed-vertical) :is(.ed-tcy, .ed-latin, .ed-caps, .ed-caps-phrase, .ed-caps-optical, em) {
+    position: static;
+  }
+  :is(.ed-vertical:is(td, th), .ed-vertical :is(td, th), :is(td, th) .ed-vertical) em {
+    vertical-align: baseline;
   }
   :is(.ed-prose, .ed-lead, .ed-heading, .ed-container) :is(em, em :not(code, kbd, samp, mark, rt)) {
     text-box: trim-both ex alphabetic;
