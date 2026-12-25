@@ -3091,10 +3091,21 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
   const lsBaseEm = Math.max(0, lsTotalEm - activeFitEm);
   const expansions = [];
 
+  // A box in whole pixels does not tell the pitch: a character of 17px reads 18, and the last line under lines set solid
+  // would be opened by that pixel. There the openings come from the room each line leaves, shared among its gaps.
+  let openings = null;
+  if (_browserRoundsBoxes()) {
+    const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
+    if (geo.lines.length !== lines.length) return false;
+    openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+  }
+
   for (let i = 0; i < lines.length - 1; i++) {
     const ln = lines[i];
     if (ln.hard || ln.allCode || ln.vis.length < 4 || ln.spanPx < contentDimPx * 0.85) continue;
-    if (ln.kanjiPitchesEm.length >= 1) {
+    if (openings) {
+      expansions.push(openings[i]);
+    } else if (ln.kanjiPitchesEm.length >= 1) {
       expansions.push(_medianNumber(ln.kanjiPitchesEm) - (1.0 + lsTotalEm));
     } else {
       const natPx = _estimateLineNaturalEm(ln.vis, isVertical) * fs + ln.vis.length * lsPx;
@@ -3970,6 +3981,39 @@ function _browserJustifiesIdeographs() {
   return _ideographJustifyCache;
 }
 
+let _roundedBoxCache = null;
+/**
+ * Does this browser report the box of a character in whole pixels, larger than its pitch? (WebKit: yes. Chromium and Firefox
+ * give fractions.) Probed once on a row of one character: its boxes against the distance from the first to the last. Not by
+ * asking for whole numbers, which a zoomed page in Safari does not give.
+ */
+function _browserRoundsBoxes() {
+  if (_roundedBoxCache !== null) return _roundedBoxCache;
+  if (typeof document === "undefined" || !document.body) return false;
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText =
+    "position:absolute;left:-9999px;top:0;visibility:hidden;width:max-content;font-size:16px;letter-spacing:0.3px;" +
+    "white-space:nowrap;writing-mode:horizontal-tb";
+  box.textContent = "国".repeat(12);
+  document.body.appendChild(box);
+  try {
+    const r = document.createRange();
+    const boxes = Array.from(box.textContent, (_, i) => {
+      r.setStart(box.firstChild, i);
+      r.setEnd(box.firstChild, i + 1);
+      return r.getBoundingClientRect();
+    });
+    const pitch = (boxes[11].left - boxes[0].left) / 11;
+    _roundedBoxCache = boxes.slice(1, -1).some((b) => Math.abs(b.width - pitch) > 0.25);
+  } catch {
+    _roundedBoxCache = false;
+  } finally {
+    box.remove();
+  }
+  return _roundedBoxCache;
+}
+
 /**
  * Does the browser leave justified non-final lines short of the edge (WebKit with `keep-all`)?
  * A line shorter by more than `_FILL_MIN_PX` that still has Japanese gaps to widen means it does.
@@ -4342,8 +4386,9 @@ function _fitParagraphs(root, opts) {
   const keepLines = opts.allowReflow === false;
 
   const range = document.createRange();
-  // Probe once whether the browser justifies between ideographs: the measurements below depend on it.
+  // Probe once whether the browser justifies between ideographs, and how it reports boxes: the measurements below depend on it.
   _browserJustifiesIdeographs();
+  _browserRoundsBoxes();
   // Every paragraph used to pick its own tracking from -0.038em..+0.042em, so neighbouring paragraphs could
   // differ by 0.08em and the page showed patches of tight and loose texture. The default cap keeps the
   // per-paragraph change below what the eye reads as a different texture; Stage 2 (line-break balancing)

@@ -96,6 +96,8 @@
  *                  vertical: each line holds the 20 characters written for it
  *  29. dark fit  — the same text on a dark background (the system setting, `.dark`, `data-theme="dark"`): the tracking
  *                  added there is not taken away, no paragraph is tightened by more than 0.016em
+ *  30. last pitch — `book`, `editorial` and `magazine` text at 18–36 characters per line, horizontal and vertical: the last
+ *                  line (of 6 characters or more) is not set wider than the widest line above it, by more than 0.02em
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -417,6 +419,20 @@ LAST_LINE_PROSE.push(
   "閉館の時刻は季節によって変わります。お越しになる前に、館内の案内か図書館のページで<strong>必ずお確かめください</strong>。",
   "貸し出しは一人十冊まで、期間は二週間です。続けて借りたいときは、窓口か電話で<strong>延長の手続き</strong>を。",
   ...CODE_PROSE
+);
+PAGES["last-pitch.html"] = page(
+  "last pitch",
+  ["book", "editorial", "magazine"]
+    .flatMap((preset) =>
+      ["horizontal", "vertical"].flatMap((direction) =>
+        [0, 1, 4, 9, 11].map(
+          (i) =>
+            `<section data-ed-preset="${preset}"><p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" data-lp="${preset} ${direction} #${i}" style="font-size:17px">${formatEditorialHtml(LAST_LINE_PROSE[i], { direction })}</p></section>`
+        )
+      )
+    )
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__plain = (p) => { m.unwrapLineFill(p); m.unwrapLastLineSpans(p); }; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__ready = true;</script>`
 );
 PAGES["last-line.html"] = page(
   "last-line",
@@ -1542,6 +1558,75 @@ for (const name of BROWSERS) {
   await tab.emulateMedia({ colorScheme: "light" });
   if (df.length) fail(name, "dark fit", `${df.length} issue(s), e.g. ${df.slice(0, 8).join("; ")}`);
   else pass("dark fit", "no preset, docs, ui and book are tightened by 0.016em at the most: system setting, .dark and data-theme");
+
+  // 30. last pitch: the last line is not set wider than the lines above it
+  await tab.goto(`${BASE}/last-pitch.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const lp = await tab.evaluate(() => {
+    const out = { issues: [], total: 0, most: 0 };
+    const FS = 17;
+    const all = [...document.querySelectorAll("[data-lp]")];
+    const html = all.map((p) => p.innerHTML);
+    const range = document.createRange();
+    // Where the characters of each line start. Safari gives whole pixels, so the way from the first character to the last
+    // is up to 1px off however long the line is, where a sum of boxes is off by up to 1px for each of them
+    const linesOf = (p) => {
+      const v = p.dataset.lp.includes("vertical");
+      const lines = [];
+      const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const node = walk.currentNode;
+        for (let i = 0; i < node.data.length; i++) {
+          if (/[\u2060\u200b\n]/.test(node.data[i])) continue;
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rects = range.getClientRects();
+          if (!rects.length) continue;
+          const b = rects[rects.length - 1];
+          const at = v ? b.top : b.left;
+          const across = v ? -(b.left + b.right) / 2 : (b.top + b.bottom) / 2;
+          let line = lines[lines.length - 1];
+          if (!line || (across - line.across > FS * 0.85 && at < line.last)) lines.push((line = { across, first: at, last: at, text: "" }));
+          line.last = at;
+          line.text += node.data[i];
+        }
+      }
+      return lines;
+    };
+    for (let ic = 18; ic <= 36; ic++) {
+      all.forEach((p, i) => {
+        p.innerHTML = html[i];
+        p.removeAttribute("data-ed-fill-align");
+        p.style.cssText = `font-size:${FS}px;${p.dataset.lp.includes("vertical") ? "height" : "width"}:${ic * FS}px`;
+      });
+      window.__fit();
+      const set = all.map(linesOf);
+      for (const p of all) {
+        window.__plain(p);
+        p.style.setProperty("text-align", "start", "important");
+      }
+      const plain = all.map(linesOf);
+      all.forEach((p, i) => {
+        const tag = `${p.dataset.lp}@${ic}ic`;
+        if (set[i].map((l) => l.text).join("|") !== plain[i].map((l) => l.text).join("|")) return out.issues.push(`${tag}: the lines are not the same without the fill`);
+        const lines = set[i].map((l, k) => {
+          const gaps = l.text.slice(0, -1).replace(/[!-~]/g, "").length;
+          return { gaps, open: gaps ? (l.last - l.first - (plain[i][k].last - plain[i][k].first)) / gaps / FS : 0 };
+        });
+        const last = lines.pop();
+        if (!lines.length || set[i][lines.length].text.length < 6) return;
+        out.total++;
+        const over = last.open - Math.max(...lines.map((l) => l.open));
+        out.most = Math.max(out.most, over);
+        // 1px for each of the two readings of the last line
+        if (over > 0.02 + 2 / last.gaps / FS) out.issues.push(`${tag}: the last line (${set[i][lines.length].text}) opens ${last.open.toFixed(3)}em, ${over.toFixed(3)}em more than any above`);
+      });
+    }
+    return out;
+  });
+  if (lp.issues.length) fail(name, "last pitch", `${lp.issues.length} of ${lp.total}, e.g. ${lp.issues.slice(0, 6).join("; ")}`);
+  else pass("last pitch", `${lp.total} last lines, ${lp.most.toFixed(3)}em at the most past the widest line above`);
 
   // 15. last line
   await tab.goto(`${BASE}/last-line.html`);
