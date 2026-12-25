@@ -506,7 +506,7 @@ function transformChildren(children, mode, options) {
 
 /**
  * Tier 3 Body Prose (`<p>`, `<li>`, `<td>`, `<div>`, `<blockquote>`).
- * `breakLevel` ("char" | "word" | "phrase") overrides the line-break level the preset picks (改行の3段); it only
+ * `breakLevel` ("char" | "auto" | "word" | "phrase") overrides the line-break level the preset picks (改行の4段); it only
  * sets `data-ed-break`, the markup is the same at every level.
  */
 export function EditorialText({

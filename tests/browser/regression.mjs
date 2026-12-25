@@ -98,6 +98,11 @@
  *                  added there is not taken away, no paragraph is tightened by more than 0.016em
  *  30. last pitch — `book`, `editorial` and `magazine` text at 18–36 characters per line, horizontal and vertical: the last
  *                  line (of 6 characters or more) is not set wider than the widest line above it, by more than 0.02em
+ *  31. docs auto  — `docs` (`auto`) starts as `word` without JS and switches only paragraphs whose `word` setting opens
+ *                  past 0.18em to `char` (with `data-ed-break-auto`); explicit `data-ed-break="word"` (on paragraph or
+ *                  ancestor), table cells, and non-`docs` presets (including presets nested inside `docs`) never switch;
+ *                  fitting twice and resizing wide-and-back give the exact same lines and attributes; `unwrapParagraphBalance`
+ *                  removes the marker and attribute
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -553,6 +558,44 @@ PAGES["tables.html"] = page(
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; m.fitProseParagraphs(document, { force: true }); window.__ready = true;</script>`,
   `<style>.tb{font-size:16px;inline-size:360px;float:left;margin:0 16px 16px 0} .tb.vertical{writing-mode:vertical-rl} .tb table{border-collapse:collapse} .tb :is(td,th){border:1px solid #bbb;padding:6px 10px;font-weight:400;vertical-align:top} .tb ul{margin:0;padding:0;list-style:none}</style>`
 ).replace('<body class="ed-container">', "<body>");
+
+const DOCS_AUTO_TEXTS = [
+  "複数チームで運用するドキュメント基盤やヘルプセンターでは、執筆者ごとに改行位置を手作業で調整することは現実的ではありません。そこでビルド時の静的処理と最小語境界の自動分割を組み合わせます。",
+  "このアプリケーションは、スマートフォンのカメラで撮影したレシートを読み取り、カテゴリーごとに支出を自動で集計します。クラウドストレージにバックアップしておけば、機種変更のときもデータをそのまま引き継げます。",
+  "データベースのインデックスは、検索を速くする代わりに書き込みを少し遅くします。どの列に付けるかは、実際のクエリーを計測してから決めるのが確実です。PostgreSQLならEXPLAIN ANALYZEで実行計画と所要時間を確かめられます。",
+  "会議の議事録は、決まったこと、決まらなかったこと、次に誰が何をするかの三つに分けて書きます。発言をすべて書き起こす必要はありません。終わってから30分以内に共有すると、記憶が新しいうちに誤りを直せます。",
+  "古い町並みの残る通りの奥でやっと見つけた小さな喫茶店の黒板に書かれたメニューをながめながら、温かいコーヒーを頼んで窓の外をゆっくりながめた静かな午後だった。",
+];
+PAGES["docs-auto.html"] = page(
+  "docs auto",
+  [
+    `<section id="docs-sec" data-ed-preset="docs">` +
+      DOCS_AUTO_TEXTS.map((t, i) => `<p class="ed-prose" data-da="docs-${i}" style="width:328px;font-size:16px">${formatEditorialHtml(esc(t))}</p>`).join("\n") +
+      `<p class="ed-prose" data-da="own-word" data-ed-break="word" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[2]))}</p>` +
+      `<div data-ed-break="word"><p class="ed-prose" data-da="parent-word" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[1]))}</p></div>` +
+      `<div data-ed-preset="editorial"><p class="ed-prose" data-da="nested-editorial" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[2]))}</p></div>` +
+      `<table style="width:328px"><tbody><tr><td class="ed-prose ed-prose-justify" data-da="docs-td">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[2]))}</td></tr></tbody></table>` +
+      `</section>`,
+    `<section id="explicit-auto" data-ed-preset="editorial"><p class="ed-prose" data-da="explicit-auto-0" data-ed-break="auto" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[2]))}</p></section>`,
+    ...["editorial", "lp", "luxury", "book", "magazine", "ui", "slide", "poster"].map(
+      (preset) =>
+        `<section data-ed-preset="${preset}">` +
+        [1, 2].map((i) => `<p class="ed-prose" data-other="${preset}-${i}" style="width:328px;font-size:16px">${formatEditorialHtml(esc(DOCS_AUTO_TEXTS[i]))}</p>`).join("\n") +
+        `</section>`
+    ),
+  ].join("\n") +
+    `<script type="module">
+      import * as m from "/web/optical-kerning.mjs";
+      await document.fonts.ready;
+      const p0 = document.querySelector('[data-da="docs-0"]');
+      const cs0 = getComputedStyle(p0);
+      window.__beforeFit = { wordBreak: cs0.wordBreak, soft: cs0.getPropertyValue("--ed-soft-wbr").trim(), charOver: cs0.getPropertyValue("--ed-char-over").trim() };
+      window.__fit = (root, o) => m.fitProseParagraphs(root || document, o);
+      window.__unwrap = (root) => { m.unwrapLastLineSpans(root || document); m.unwrapParagraphBalance(root || document); };
+      window.__open = (p) => m.measureLineOpenings(p);
+      window.__ready = true;
+    </script>`
+);
 
 // What surrounds a paragraph, and what stands in it, in forms the fit has no rule for
 const GUARD_TEXTS = [
@@ -2275,6 +2318,125 @@ for (const name of BROWSERS) {
   if (tb.issues.length) fail(name, "tables", `${tb.issues.length} issue(s) in ${tb.cells} cells, e.g. ${tb.issues.slice(0, 6).join("; ")}`);
   else pass(`tables (${tb.cells} cells, ${tb.lines} lines: words whole, no line opened, what a cell chooses for itself kept)`);
   await tab.screenshot({ path: path.join(OUT, `${name}-tables.png`), fullPage: true });
+
+  // 31. docs auto: per-paragraph word -> char fallback above 0.18em
+  await tab.setViewportSize({ width: 1000, height: 1200 });
+  await tab.goto(`${BASE}/docs-auto.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.addScriptTag({ content: PROBE });
+  const da = await tab.evaluate(() => {
+    const snap = (els) =>
+      els.map((el) => ({
+        id: el.dataset.da || el.dataset.other,
+        brk: el.getAttribute("data-ed-break"),
+        auto: el.hasAttribute("data-ed-break-auto"),
+        wb: getComputedStyle(el).wordBreak,
+        fit: el.style.getPropertyValue("--ed-fit-offset"),
+        lines: window.__lines(el).map((l) => l.text),
+      }));
+    const docsEls = [...document.querySelectorAll('[data-da^="docs-"]:not([data-da="docs-td"])')];
+    const wordEls = [document.querySelector('[data-da="own-word"]'), document.querySelector('[data-da="parent-word"]')];
+    const otherEls = [
+      ...document.querySelectorAll("[data-other]"),
+      document.querySelector('[data-da="nested-editorial"]'),
+      document.querySelector('[data-da="docs-td"]'),
+    ];
+    const explicitAuto = document.querySelector('[data-da="explicit-auto-0"]');
+
+    // Measure what word alone would open to on each docs paragraph
+    docsEls.forEach((p) => p.setAttribute("data-ed-break", "word"));
+    window.__fit(document, { force: true });
+    const wordOpen = docsEls.map((p) => {
+      const lsEm = (parseFloat(getComputedStyle(p).letterSpacing) || 0) / (parseFloat(getComputedStyle(p).fontSize) || 16);
+      return window.__open(p).maxOpeningEm + Math.max(0, lsEm);
+    });
+    window.__unwrap(document);
+    docsEls.forEach((p) => {
+      p.removeAttribute("data-ed-break");
+      p.style.removeProperty("--ed-fit-offset");
+    });
+
+    // Run 1 at 328px
+    window.__fit(document, { force: true });
+    const first = snap(docsEls);
+    const wordKept = snap(wordEls);
+    const others = snap(otherEls);
+    const expSwitched = explicitAuto.getAttribute("data-ed-break") === "char" && explicitAuto.hasAttribute("data-ed-break-auto");
+
+    // Run 2 (without force, and with force: true) — idempotence
+    window.__fit(document);
+    const secondCached = snap(docsEls);
+    window.__fit(document, { force: true });
+    const secondForced = snap(docsEls);
+
+    // Resize wide (560px) and back (328px)
+    docsEls.forEach((p) => (p.style.width = "560px"));
+    window.__fit(document);
+    const wide = snap(docsEls);
+    docsEls.forEach((p) => (p.style.width = "328px"));
+    window.__fit(document);
+    const back = snap(docsEls);
+
+    // Unwrap restores attributes cleanly (removing auto-added data-ed-break while preserving author data-ed-break="auto")
+    window.__unwrap(document);
+    const unwrappedClean =
+      docsEls.every((p) => !p.hasAttribute("data-ed-break") && !p.hasAttribute("data-ed-break-auto")) &&
+      explicitAuto.getAttribute("data-ed-break") === "auto" &&
+      !explicitAuto.hasAttribute("data-ed-break-auto") &&
+      wordEls[0].getAttribute("data-ed-break") === "word";
+
+    // Re-fit once more for the screenshot
+    window.__fit(document, { force: true });
+    return { beforeFit: window.__beforeFit, wordOpen, first, wordKept, others, expSwitched, secondCached, secondForced, wide, back, unwrappedClean };
+  });
+
+  // (1) Selective switching in docs (+ word fallback without JS, + unwrap cleanup)
+  {
+    const issues = [];
+    if (da.beforeFit.wordBreak !== "keep-all" || da.beforeFit.soft !== "inline" || da.beforeFit.charOver !== "0.18em") {
+      issues.push(`before JS expected word defaults + 0.18em, got ${JSON.stringify(da.beforeFit)}`);
+    }
+    const switched = da.first.filter((x) => x.auto && x.brk === "char" && x.wb === "normal");
+    const kept = da.first.filter((x) => !x.auto && x.brk === null && x.wb === "keep-all");
+    const wideKept = da.wide.filter((x) => !x.auto && x.brk === null && x.wb === "keep-all");
+    if (!switched.length) issues.push("no over-open paragraph switched to char at 328px");
+    if (!kept.length && !wideKept.length) issues.push("tight paragraphs never stayed at word");
+    if (wideKept.length !== da.wide.length) issues.push(`at 560px expected all ${da.wide.length} to stay word, got ${wideKept.length}`);
+    da.first.forEach((x, i) => {
+      if (da.wordOpen[i] <= 0.175 && x.auto) issues.push(`${x.id} switched although word opened only ${da.wordOpen[i].toFixed(3)}em`);
+    });
+    if (!da.expSwitched) issues.push('explicit data-ed-break="auto" inside editorial did not switch');
+    if (!da.unwrappedClean) issues.push("unwrapParagraphBalance did not restore data-ed-break / data-ed-break-auto");
+    if (issues.length) fail(name, "docs auto (1: selective switch)", issues.join("; "));
+    else pass("docs auto (1: selective switch)", `${switched.length}/${da.first.length} switched at 328px, 0/${da.wide.length} at 560px, unwrap clean`);
+  }
+  // (2) Explicit data-ed-break="word" never switches
+  {
+    const bad = da.wordKept.filter((x) => x.auto || x.wb !== "keep-all" || (x.id === "own-word" && x.brk !== "word"));
+    if (bad.length) fail(name, "docs auto (2: explicit word)", JSON.stringify(bad));
+    else pass("docs auto (2: explicit word)", "paragraph and ancestor data-ed-break=\"word\" stay keep-all");
+  }
+  // (3) Resize wide and back produces identical result
+  {
+    const diffs = da.first.filter((x, i) => JSON.stringify(x) !== JSON.stringify(da.back[i]));
+    if (diffs.length) fail(name, "docs auto (3: resize round-trip)", JSON.stringify(diffs[0]));
+    else pass("docs auto (3: resize round-trip)", "328px -> 560px -> 328px matches lines, attributes and offset");
+  }
+  // (4) Fitting twice produces identical result
+  {
+    const diffs = da.first.filter(
+      (x, i) => JSON.stringify(x) !== JSON.stringify(da.secondCached[i]) || JSON.stringify(x) !== JSON.stringify(da.secondForced[i])
+    );
+    if (diffs.length) fail(name, "docs auto (4: idempotent refit)", JSON.stringify(diffs[0]));
+    else pass("docs auto (4: idempotent refit)", "cached and forced second pass match first pass");
+  }
+  // (5) Non-docs presets (and nested presets / table cells inside docs) never switch
+  {
+    const bad = da.others.filter((x) => x.auto || x.brk !== null);
+    if (bad.length) fail(name, "docs auto (5: non-docs untouched)", JSON.stringify(bad));
+    else pass("docs auto (5: non-docs untouched)", `${da.others.length} paragraphs across 8 presets, nested editorial and td untouched`);
+  }
+  await tab.screenshot({ path: path.join(OUT, `${name}-docs-auto.png`), fullPage: true });
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const [width, still] of [[390, false], [390, true], [1100, false], [1100, true]]) {

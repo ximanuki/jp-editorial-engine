@@ -17,8 +17,8 @@ export type MediumPresetName =
   | "docs"
   | "slide";
 
-/** Line-break level (改行の3段): `char` 字単位 (書籍の基準), `word` 語単位 (Web本文), `phrase` 文節単位 (UI・図解). */
-export type BreakLevelName = "char" | "word" | "phrase";
+/** Line-break level (改行の4段): `char` 字単位 (書籍の基準), `auto` 段落ごと (資料), `word` 語単位 (Web本文), `phrase` 文節単位 (UI・図解). */
+export type BreakLevelName = "char" | "auto" | "word" | "phrase";
 export interface BreakLevel {
   readonly id: BreakLevelName;
   readonly labelJa: string;
@@ -26,6 +26,8 @@ export interface BreakLevel {
   readonly justify: boolean;
   /** Largest even opening between Japanese characters the level accepts, in `em` (`null`: not justified). */
   readonly maxStretchEm: number | null;
+  /** Widest non-final line opening in `em` above which `fitProseParagraphs` switches the paragraph to `char` (`null`: fixed level). */
+  readonly charOverEm: number | null;
   /** Soft folds (`<wbr data-ed-soft>`) are live at this level. */
   readonly softBreaks: boolean;
   /** Link folds (`<wbr data-ed-link>`) are live at this level. */
@@ -57,7 +59,7 @@ export interface MediumPreset {
   readonly prose: Readonly<{
     trackingEm: number;
     lineHeight: number;
-    /** Line-break level of body text: book, magazine, docs `char`; editorial, lp, luxury `word`; ui, slide, poster `phrase`. */
+    /** Line-break level of body text: book, magazine `char`; docs `auto`; editorial, lp, luxury `word`; ui, slide, poster `phrase`. */
     breakLevel: BreakLevelName;
     /** 圏点 (sesame dots) on `<em>` in body text and leads: editorial, magazine, book, luxury. */
     emphasisDots: boolean;
@@ -100,6 +102,8 @@ export interface ResolvedMediumPreset {
   breakLevel: BreakLevelName;
   /** Allowance of the level in `em` per gap (`null` at the `phrase` level). */
   maxStretchEm: number | null;
+  /** Threshold in `em` above which `fitProseParagraphs` switches a paragraph to `char` (`0.18` at `auto`, else `null`). */
+  charOverEm: number | null;
   verticalFigures: VerticalFigures;
   direction: WritingDirection;
 }

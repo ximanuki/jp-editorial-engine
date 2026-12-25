@@ -811,7 +811,10 @@ export function unwrapParagraphBalance(el, opts = {}) {
   if (!opts.keepSoftFolds) {
     count += unwrapSoftFolds(el);
     // (the fitter sets a paragraph with its link folds and without: which of the two is not for a stage to change)
-    if (!opts.keepLinkFolds) count += _setLinkFolds(el, false);
+    if (!opts.keepLinkFolds) {
+      count += _setLinkFolds(el, false);
+      count += _unwrapAutoBreaks(el);
+    }
   }
   return count;
 }
@@ -1301,6 +1304,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
   let minExtra = 0;
   let maxLineSpanPx = 0;
   let minNonFinalFillRatio = 1;
+  let kanjiAllLines = true;
   const lineExpansions = [];
 
   // Where the browser does not widen the gaps between ideographs (WebKit outside macOS/iOS), the lines read here are
@@ -1394,6 +1398,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
       if (kanjiPitchesEm.length >= 1) {
         extraEm = _medianNumber(kanjiPitchesEm) - (1.0 + lsTotalEm);
       } else {
+        kanjiAllLines = false;
         const natPx = _estimateLineNaturalEm(ln.vis, isVertical) * fs + ln.vis.length * lsPx;
         extraEm = (ln.spanPx - natPx) / Math.max(1, ln.vis.length - 1) / fs;
       }
@@ -1402,10 +1407,13 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
       if (extraEm > maxStretch) maxStretch = extraEm;
       if (extraEm < minExtra) minExtra = extraEm;
     } else if (isFullJustified && ln.vis.length >= 2) {
+      kanjiAllLines = false;
       const natPx = _estimateLineNaturalEm(ln.vis, isVertical) * fs + ln.vis.length * lsPx;
       const extraEm = (ln.spanPx - natPx) / Math.max(1, ln.vis.length - 1) / fs;
       if (extraEm > maxStretch) maxStretch = extraEm;
       if (extraEm < minExtra) minExtra = extraEm;
+    } else {
+      kanjiAllLines = false;
     }
   }
 
@@ -1425,6 +1433,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
     validLineCount: disp.count,
     maxLineSpanPx,
     minNonFinalFillRatio,
+    kanjiAllLines,
     contentDimPx,
     fs,
     lsPx,
@@ -2242,38 +2251,61 @@ function _currentOpenings(el, gSeg, range, isVertical, offsetEm = 0) {
  * The lines as they are set now with justification off, in numbers (no DOM nodes, so that one reading serves every
  * stage). `fill`: `computeLineOpenings` of them.
  */
-function _naturalLines(el, gSeg, range, isVertical) {
-  return _measuredOnce(el, "natural lines", () => {
-    const geo = _naturalLineGeometry(el, gSeg, range, isVertical);
-    const lines = geo.lines.map((L) => {
-      let seams = 0;
-      let places = L.spaces.length;
-      const spaced = new Set(L.spaces.map((sp) => sp.after));
-      for (let k = 1; k < L.items.length; k++) {
-        if (spaced.has(k)) continue;
-        const [a, b] = [L.items[k - 1], L.items[k]];
-        if (b.unit && !a.unit) seams++;
-        if (a.unit || b.unit || a.box || b.box) places++;
-      }
-      const { hard, endPx, edgePx, hungFromPx, units, endsWithUnit, codeSpaces } = L;
-      const tracked = L.items.filter((x) => !x.node.parentElement.closest(_OWN_TRACKING_SEL)).length;
-      return { hard, endPx, edgePx, hungFromPx, units, endsWithUnit, codeSpaces, seams, places, spaces: L.spaces.length, tracked };
-    });
-    const { fontSizePx } = geo;
-    // A word wider than the column, cut where its line happened to end
-    const cuts = geo.lines.filter((L, i) => {
-      const a = i && geo.lines[i - 1].items[geo.lines[i - 1].items.length - 1];
-      const b = L.items[0];
-      return a && b && a.node === b.node && /[a-z0-9]$/i.test(_itemText(a)) && /^[a-z0-9]/i.test(_itemText(b)) && a.start + _itemText(a).length === b.start;
-    }).length;
-    return {
-      lines,
-      cuts,
-      fontSizePx,
-      fill: computeLineOpenings(geo.lines, geo.edge, fontSizePx),
-      lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
-    };
+function _summarizeNaturalGeo(geo, isVertical = false) {
+  const lines = geo.lines.map((L) => {
+    let seams = 0;
+    let places = L.spaces.length;
+    const spaced = new Set(L.spaces.map((sp) => sp.after));
+    for (let k = 1; k < L.items.length; k++) {
+      if (spaced.has(k)) continue;
+      const [a, b] = [L.items[k - 1], L.items[k]];
+      if (b.unit && !a.unit) seams++;
+      if (a.unit || b.unit || a.box || b.box) places++;
+    }
+    const { hard, endPx, edgePx, hungFromPx, units, endsWithUnit, codeSpaces } = L;
+    const tracked = L.items.filter((x) => !x.node.parentElement.closest(_OWN_TRACKING_SEL)).length;
+    const vnums = isVertical ? L.items.filter((x) => !x.box && x.node.parentElement?.closest(".ed-vnum")).length : 0;
+    return { hard, endPx, edgePx, hungFromPx, units, endsWithUnit, codeSpaces, seams, places, spaces: L.spaces.length, tracked, vnums };
   });
+  const { fontSizePx } = geo;
+  // A word wider than the column, cut where its line happened to end
+  const cuts = geo.lines.filter((L, i) => {
+    const a = i && geo.lines[i - 1].items[geo.lines[i - 1].items.length - 1];
+    const b = L.items[0];
+    return a && b && a.node === b.node && /[a-z0-9]$/i.test(_itemText(a)) && /^[a-z0-9]/i.test(_itemText(b)) && a.start + _itemText(a).length === b.start;
+  }).length;
+  return {
+    lines,
+    cuts,
+    fontSizePx,
+    fill: computeLineOpenings(geo.lines, geo.edge, fontSizePx),
+    lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
+  };
+}
+
+function _naturalLines(el, gSeg, range, isVertical) {
+  return _measuredOnce(el, "natural lines", () => _summarizeNaturalGeo(_naturalLineGeometry(el, gSeg, range, isVertical), isVertical));
+}
+
+function _visibleOpeningFromNatural(nat, cs, isVertical) {
+  const { lines, fontSizePx: fs } = nat;
+  if (lines.length < 2) return { maxOpenEm: 0, lineCount: lines.length };
+  const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
+  const upVnum = isVertical && parseFloat(cs.getPropertyValue("--ed-vfig-up")) > 0.5;
+  let maxOpenEm = 0;
+  for (let i = 0; i < lines.length - 1; i++) {
+    const L = lines[i];
+    if (L.hard) continue;
+    const own = L.units - (L.endsWithUnit ? 1 : 0);
+    const gaps = own + L.seams + L.spaces;
+    const denom = gaps > 0 ? gaps : L.codeSpaces || 0;
+    if (!(denom > 0)) continue;
+    const tracked = L.tracked + (upVnum ? L.vnums || 0 : 0);
+    const slackPx = L.edgePx - L.endPx + lsPx * tracked;
+    const openEm = Math.max(0, slackPx) / denom / fs;
+    if (openEm > maxOpenEm) maxOpenEm = openEm;
+  }
+  return { maxOpenEm, lineCount: lines.length };
 }
 
 function _openingsNow(el, gSeg, range, isVertical, offsetEm) {
@@ -3224,6 +3256,7 @@ function _restoreFillAlign(host) {
 /** Remove every `<span data-ed-line-fill>` inside `el` and restore plain text nodes. */
 export function unwrapLineFill(el) {
   if (!el || !el.querySelectorAll) return 0;
+  el._edPreFillNat = null;
   const edges = _untrimAutospace(el);
   const spans = Array.from(el.querySelectorAll("span[data-ed-line-fill]"));
   const parents = new Set();
@@ -3530,6 +3563,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
     _restoreFillAlign(el);
     return false;
   }
+  const preFillNat = _summarizeNaturalGeo(geo, isVertical);
   const maxPer = (Number.isFinite(opts.lineFillMaxEm) ? opts.lineFillMaxEm : 1) * geo.fontSizePx;
   const texts = geo.lines.map(_lineHolds);
   const blockBefore = _blockSizeOf(el, isVertical);
@@ -3612,6 +3646,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
         tailHost.setAttribute("data-ed-as-edge", "1");
         let g2 = _lineFillGeometry(el, gSeg, range, isVertical);
         if (holds(g2)) {
+          preFillNat.lines[i].endPx -= preFillNat.fontSizePx * 0.125;
           const rest2 = g2.lines[i].edgePx - g2.lines[i].endPx - _FILL_SAFETY_PX;
           for (const share of [1, 0.6]) {
             if (!(rest2 > 0.35)) break;
@@ -3653,6 +3688,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
     unwrapLineFill(el);
     return false;
   }
+  el._edPreFillNat = preFillNat;
   return true;
 }
 
@@ -3742,6 +3778,43 @@ function _stretchAllowanceEm(el, opts = {}) {
   if (Number.isFinite(opts.maxStretchEm)) return opts.maxStretchEm;
   const v = parseFloat(getComputedStyle(el).getPropertyValue("--ed-stretch-max"));
   return Number.isFinite(v) && v > 0 ? v : 0.3;
+}
+
+function _charOverLimitEm(cs) {
+  const v = parseFloat(cs.getPropertyValue("--ed-char-over"));
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+function _canAutoSwitchBreak(el) {
+  if (!el || !el.getAttribute) return false;
+  if (el.closest && el.closest("td, th")) return false;
+  if (!el.hasAttribute("data-ed-break")) return true;
+  if (el.hasAttribute("data-ed-break-auto")) return true;
+  return (el.getAttribute("data-ed-break") || "").trim().toLowerCase() === "auto";
+}
+
+function _clearAutoBreak(el) {
+  if (!el || !el.hasAttribute || !el.hasAttribute("data-ed-break-auto")) return false;
+  const prev = el.getAttribute("data-ed-break-auto");
+  el.removeAttribute("data-ed-break-auto");
+  if (el.getAttribute("data-ed-break") === "char") {
+    if (prev) el.setAttribute("data-ed-break", prev);
+    else el.removeAttribute("data-ed-break");
+  }
+  el._edFitKey = null;
+  el._edFitDim = null;
+  return true;
+}
+
+function _unwrapAutoBreaks(el) {
+  if (!el) return 0;
+  let n = _clearAutoBreak(el) ? 1 : 0;
+  if (el.querySelectorAll) {
+    for (const node of Array.from(el.querySelectorAll("[data-ed-break-auto]"))) {
+      if (_clearAutoBreak(node)) n++;
+    }
+  }
+  return n;
 }
 
 function _setSoftFold(w, off) {
@@ -4399,22 +4472,7 @@ function _fitParagraphs(root, opts) {
   );
   let adjusted = 0;
 
-  for (const el of blocks) {
-    if (el.closest("pre, code, svg, .not-prose")) continue;
-    if ((el.tagName === "LI" || el.tagName === "BLOCKQUOTE") && el.querySelector("p")) continue;
-    const cs = getComputedStyle(el);
-    // A paragraph the line fill has set to start alignment is still a justified one
-    const justified = cs.textAlign === "justify" || el.hasAttribute("data-ed-fill-align");
-    if (cs.display === "none" || cs.visibility === "hidden" || !justified) continue;
-    const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
-
-    const dim = Math.round(_framesOf(el, isVertical, cs)[0].outer);
-    if (dim < 120) continue;
-
-    const baseTrack = `${cs.getPropertyValue("--ed-tracking")}|${cs.getPropertyValue("--ed-prose-tracking")}|${cs.getPropertyValue("--ed-tone-offset")}|${cs.getPropertyValue("--ed-irradiation-offset")}`;
-    const fitKey = `${dim}|${cs.fontSize}|${cs.fontFamily}|${cs.writingMode}|${cs.wordBreak}|${cs.getPropertyValue("--ed-soft-wbr").trim()}|${baseTrack}|${(el.textContent || "").length}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}|${String(opts.lineFill)}|${keepLines ? 1 : 0}`;
-    if (!forceRefit && el._edFitDim === dim && el._edFitKey === fitKey) continue;
-
+  const fitOnePass = (el, owner, cs, isVertical, statGate) => {
     // The block size the reader currently sees is the reference: no fit makes a paragraph longer.
     // Spans left by an earlier fit at another width (resize) belong to that width's lines, so the reference is the
     // natural setting at this width: that is what the reader saw before any refinement (SSR / first paint).
@@ -4424,7 +4482,13 @@ function _fitParagraphs(root, opts) {
     const candidates = _withSolidOffset(offsets, cs, opts);
     unwrapLineFill(el);
     unwrapLastLineSpans(el);
+    // Keep any `data-ed-break="char"` set for the `auto` second pass while clearing previous balance/fill artifacts
+    const savedAuto = el.hasAttribute("data-ed-break-auto") ? [el.getAttribute("data-ed-break"), el.getAttribute("data-ed-break-auto")] : null;
     unwrapParagraphBalance(el);
+    if (savedAuto) {
+      el.setAttribute("data-ed-break-auto", savedAuto[1]);
+      el.setAttribute("data-ed-break", savedAuto[0]);
+    }
     unwrapSoftFolds(el);
     _unshieldBoxes(el);
     // In Chromium the dots of a first line at the top of its box take a few pixels of their own, and come and go with
@@ -4437,12 +4501,16 @@ function _fitParagraphs(root, opts) {
     }
     const shownBlockPx = _blockSizeOf(el, isVertical);
 
-    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom") || owners.get(el).hasAttribute("data-ed-static-dom");
+    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom") || owner.hasAttribute("data-ed-static-dom");
     _measured = { el, values: new Map() };
     const flow = _flowOf(el);
     for (const b of flow.blocks) b._edFitKey = null;
     // What the reader saw before, to be held against what comes out
     let natural = null;
+    let lastBaseMetrics = null;
+    let preStage3Nat = null;
+    let breaksUnchanged = false;
+    let edgesTrimmed = false;
     const allowance = _stretchAllowanceEm(el, opts);
     const seen = (metrics) => {
       // (a paragraph well inside the allowance is asked only if it leaves it)
@@ -4477,6 +4545,9 @@ function _fitParagraphs(root, opts) {
     };
     const set = (keep = keepLines, weighed = false) => {
       natural = null;
+      preStage3Nat = null;
+      breaksUnchanged = false;
+      edgesTrimmed = false;
       let bestDelta = 0;
       let changed = false;
       let rawBaseMetrics = null;
@@ -4579,6 +4650,7 @@ function _fitParagraphs(root, opts) {
           postStage1Metrics = base;
         }
       }
+      lastBaseMetrics = rawBaseMetrics || postStage1Metrics;
 
       const canBalanceParagraph =
         balanceOpt === "force" || (balanceOpt !== false && isNonReactOrOptIn);
@@ -4733,6 +4805,11 @@ function _fitParagraphs(root, opts) {
         }
       }
 
+      if (statGate !== 0) {
+        breaksUnchanged = !changed;
+        preStage3Nat = _measured ? _measured.values.get(`natural lines|${el.outerHTML}`) || null : null;
+      }
+
       const canWrapLastLine =
         matchLastLineOpt === "force" || (matchLastLineOpt !== false && isNonReactOrOptIn);
       if (canWrapLastLine) {
@@ -4745,7 +4822,10 @@ function _fitParagraphs(root, opts) {
       // Stage 4: fill lines the browser left short of the edge (WebKit does not widen gaps between ideographs).
       const lineFillOpt = opts.lineFill !== undefined ? opts.lineFill : true;
       const canFillLines = lineFillOpt === "force" || (lineFillOpt !== false && isNonReactOrOptIn);
-      if (canFillLines && _trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
+      if (canFillLines && _trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) {
+        changed = true;
+        edgesTrimmed = true;
+      }
       if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
         if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
       }
@@ -4774,10 +4854,16 @@ function _fitParagraphs(root, opts) {
           el.style.removeProperty("--ed-fit-offset");
           look(weighed);
           changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
+          preStage3Nat = null;
+          breaksUnchanged = !changed;
+          edgesTrimmed = false;
           // The natural setting still has to reach the edge where the browser does not justify Japanese: the line
           // fill never moves a break (it takes itself back if one would move), so it is safe to run here.
           if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
-            if (_trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
+            if (_trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) {
+              changed = true;
+              edgesTrimmed = true;
+            }
             if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
           }
         }
@@ -4789,6 +4875,9 @@ function _fitParagraphs(root, opts) {
       if (resized()) {
         asServed();
         look(weighed);
+        preStage3Nat = null;
+        breaksUnchanged = true;
+        edgesTrimmed = false;
         changed = canFillLines && !_browserJustifiesIdeographs() && _applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts);
         if (changed && resized()) {
           unwrapLineFill(el);
@@ -4861,14 +4950,96 @@ function _fitParagraphs(root, opts) {
           asServed();
           _setLinkFolds(el, false);
           changed = false;
+          preStage3Nat = null;
+          breaksUnchanged = true;
+          edgesTrimmed = false;
         }
+      }
+    }
+
+    let stat = null;
+    if (statGate !== 0) {
+      const curCs = getComputedStyle(el);
+      if (el._edPreFillNat) {
+        stat = _visibleOpeningFromNatural(el._edPreFillNat, curCs, isVertical);
+      } else if (preStage3Nat && !edgesTrimmed) {
+        stat = _visibleOpeningFromNatural(preStage3Nat, curCs, isVertical);
+      } else if (preStage3Nat && statGate > 0) {
+        const pre = _visibleOpeningFromNatural(preStage3Nat, curCs, isVertical);
+        stat = pre.maxOpenEm <= statGate - 0.025 ? pre : _visibleOpeningFromNatural(_naturalLines(el, _GRAPHEME_SEG, range, isVertical), curCs, isVertical);
+      } else if (statGate > 0 && breaksUnchanged && lastBaseMetrics && lastBaseMetrics.lineCount < 2) {
+        stat = { maxOpenEm: 0, lineCount: lastBaseMetrics.lineCount };
+      } else if (
+        statGate > 0 &&
+        breaksUnchanged &&
+        lastBaseMetrics &&
+        lastBaseMetrics.kanjiAllLines &&
+        lastBaseMetrics.minNonFinalFillRatio >= 0.98 &&
+        lastBaseMetrics.maxStretch + Math.max(0, lastBaseMetrics.lsTotalEm) <= statGate - 0.025
+      ) {
+        stat = { maxOpenEm: lastBaseMetrics.maxStretch + Math.max(0, lastBaseMetrics.lsTotalEm), lineCount: lastBaseMetrics.lineCount };
+      } else {
+        stat = _visibleOpeningFromNatural(_naturalLines(el, _GRAPHEME_SEG, range, isVertical), curCs, isVertical);
       }
     }
     if (!changed) _unshieldBoxes(el);
     _measured = null;
+    return { changed, stat, inline: inlineSizes() };
+  };
+
+  for (const el of blocks) {
+    if (el.closest("pre, code, svg, .not-prose")) continue;
+    if ((el.tagName === "LI" || el.tagName === "BLOCKQUOTE") && el.querySelector("p")) continue;
+    let cs = getComputedStyle(el);
+    // A paragraph the line fill has set to start alignment is still a justified one
+    const justified = cs.textAlign === "justify" || el.hasAttribute("data-ed-fill-align");
+    if (cs.display === "none" || cs.visibility === "hidden" || !justified) continue;
+    const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
+
+    const dim = Math.round(_framesOf(el, isVertical, cs)[0].outer);
+    if (dim < 120) continue;
+
+    const inheritedCharOver = () =>
+      el.hasAttribute("data-ed-break-auto")
+        ? el.getAttribute("data-ed-break-auto") || (el.parentElement ? getComputedStyle(el.parentElement).getPropertyValue("--ed-char-over").trim() : "")
+        : getComputedStyle(el).getPropertyValue("--ed-char-over").trim();
+    const makeFitKey = (style) => {
+      const baseTrack = `${style.getPropertyValue("--ed-tracking")}|${style.getPropertyValue("--ed-prose-tracking")}|${style.getPropertyValue("--ed-tone-offset")}|${style.getPropertyValue("--ed-irradiation-offset")}`;
+      return `${dim}|${style.fontSize}|${style.fontFamily}|${style.writingMode}|${style.wordBreak}|${style.getPropertyValue("--ed-soft-wbr").trim()}|${inheritedCharOver()}|${baseTrack}|${el.textContent || ""}|${allowFitOffset ? 1 : 0}|${String(balanceOpt)}|${String(matchLastLineOpt)}|${String(opts.lineFill)}|${keepLines ? 1 : 0}`;
+    };
+    if (!forceRefit && el._edFitDim === dim && el._edFitKey === makeFitKey(cs)) continue;
+
+    // Re-fitting always starts from `word` after removing any `auto` switch from an earlier run.
+    if (_clearAutoBreak(el)) cs = getComputedStyle(el);
+    const owner = owners.get(el);
+    const autoLimit = _canAutoSwitchBreak(el) ? _charOverLimitEm(cs) : 0;
+    const wordRes = fitOnePass(el, owner, cs, isVertical, autoLimit);
+    let changed = wordRes.changed;
+
+    if (autoLimit > 0 && wordRes.stat && wordRes.stat.maxOpenEm > autoLimit) {
+      const wordBlockPx = _blockSizeOf(el, isVertical);
+      const prevOwn = el.hasAttribute("data-ed-break") ? el.getAttribute("data-ed-break") || "" : "";
+      el.setAttribute("data-ed-break-auto", prevOwn);
+      el.setAttribute("data-ed-break", "char");
+      const charRes = fitOnePass(el, owner, getComputedStyle(el), isVertical, -1);
+      const room = el.querySelector("code") ? 2.9 : 0.5;
+      if (Math.abs(_blockSizeOf(el, isVertical) - wordBlockPx) > room) _layOutAnew(el);
+      const blockDelta = _blockSizeOf(el, isVertical) - wordBlockPx;
+      const inlineMoved = charRes.inline.some((x, i) => Math.abs(x - wordRes.inline[i]) > 1);
+      const grew = blockDelta > room || charRes.stat.lineCount > wordRes.stat.lineCount;
+      const lineCountChanged = keepLines && (charRes.stat.lineCount !== wordRes.stat.lineCount || Math.abs(blockDelta) > room);
+      const narrowed = wordRes.stat.maxOpenEm - charRes.stat.maxOpenEm >= 0.02 - 1e-6;
+      if (!inlineMoved && !grew && !lineCountChanged && narrowed) {
+        changed = true;
+      } else {
+        _clearAutoBreak(el);
+        changed = fitOnePass(el, owner, getComputedStyle(el), isVertical, 0).changed;
+      }
+    }
+
     if (changed) adjusted++;
     el._edFitDim = dim;
-    el._edFitKey = fitKey;
+    el._edFitKey = makeFitKey(getComputedStyle(el));
   }
   return adjusted;
 }

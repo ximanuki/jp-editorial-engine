@@ -221,7 +221,7 @@ export declare function segmentJapaneseBreaks(
   text: string,
   options?: EditorialOptions
 ): Array<{ text: string; soft: number[]; inner: number[] }>;
-/** Level names in order of strictness: `char` (書籍), `word` (Web本文), `phrase` (UI・図解). */
+/** Level names in order of strictness: `char` (書籍), `auto` (資料・段落ごと), `word` (Web本文), `phrase` (UI・図解). */
 export declare const BREAK_LEVEL_NAMES: readonly BreakLevelName[];
 /**
  * Where inside one phrase chunk a line may also break at the `word` level: before a particle that follows a

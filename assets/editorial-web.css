@@ -83,6 +83,7 @@
   --ed-break-soft: none;
   --ed-break-link: none;
   --ed-break-split: nowrap;
+  --ed-char-over: none;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
   --ed-vfig-numeric: proportional-nums;
@@ -105,6 +106,7 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
   --ed-vfig-numeric: proportional-nums;
@@ -127,6 +129,7 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
   --ed-vfig-numeric: proportional-nums;
@@ -149,6 +152,7 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
+  --ed-char-over: none;
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
   --ed-vfig-numeric: normal;
@@ -171,6 +175,7 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
+  --ed-char-over: none;
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
   --ed-vfig-numeric: normal;
@@ -193,6 +198,7 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
   --ed-vfig-numeric: proportional-nums;
@@ -214,6 +220,7 @@
   --ed-break-soft: none;
   --ed-break-link: none;
   --ed-break-split: nowrap;
+  --ed-char-over: none;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
   --ed-vfig-numeric: proportional-nums;
@@ -230,12 +237,13 @@
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
   --ed-em-auto: none;
-  --ed-word-break: normal;
-  --ed-break-glue: normal;
-  --ed-break-soft: none;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
   --ed-break-link: inline;
   --ed-break-split: normal;
-  --ed-stretch-max: 0.25em;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: 0.18em;
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
   --ed-vfig-numeric: normal;
@@ -257,20 +265,23 @@
   --ed-break-soft: none;
   --ed-break-link: none;
   --ed-break-split: nowrap;
+  --ed-char-over: none;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
   --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 
-/* Line-break level (改行の3段, `web/core/break-levels.mjs`). A preset picks its level above; `data-ed-break` on any
-   ancestor (or on the paragraph) overrides it. One markup serves all three:
+/* Line-break level (改行の4段, `web/core/break-levels.mjs`). A preset picks its level above; `data-ed-break` on any
+   ancestor (or on the paragraph) overrides it. One markup serves every level:
    - char   (字単位 / 書籍の基準): justified text breaks between any two characters kinsoku allows; 字間 at most 四分.
+   - auto   (段落ごと / 資料): same CSS variables as `word` (without scripts identical to `word`), plus `--ed-char-over: 0.18em`;
+            `fitProseParagraphs` switches only paragraphs whose widest non-final line opens past that limit to `char`.
    - word   (語単位 / Web本文, the default): words are kept; a line may also break at the soft folds
             (`<wbr data-ed-soft>`: before a particle after a content word, between number groups); about 0.3em.
             Where a line still opens past that, the fitter may break inside a word at a meaning boundary
             (`<wbr data-ed-inner>`, `問い／合わせ`), in that paragraph only.
-            At both levels a long URL or file name may break after its marks as well (`<wbr data-ed-link>`).
+            At `char`, `auto` and `word` a long URL or file name may break after its marks as well (`<wbr data-ed-link>`).
    - phrase (文節単位 / UI・図解): breaks at phrase boundaries only; soft folds stay dormant. */
 [data-ed-break="char"] {
   --ed-word-break: normal;
@@ -279,6 +290,16 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
+  --ed-char-over: none;
+}
+[data-ed-break="auto"] {
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: 0.18em;
 }
 [data-ed-break="word"] {
   --ed-word-break: keep-all;
@@ -287,6 +308,7 @@
   --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
 }
 [data-ed-break="phrase"] {
   --ed-word-break: keep-all;
@@ -294,6 +316,7 @@
   --ed-break-soft: none;
   --ed-break-link: none;
   --ed-break-split: nowrap;
+  --ed-char-over: none;
 }
 
 /* Vertical figures (縦組みの数字). A plain number of three or more digits (`2026年`, class `ed-vnum`) lies sideways

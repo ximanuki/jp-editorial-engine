@@ -1,14 +1,19 @@
 /**
- * web/core/break-levels.mjs — line-break levels (改行の3段) by medium.
+ * web/core/break-levels.mjs — line-break levels (改行の4段) by medium.
  *
  * How strictly a line may break depends on the medium, the way JLREQ itself is applied strictly to books and only
- * in part to the web and to UI. One markup serves all three levels; the stylesheet picks the level from
+ * in part to the web and to UI. One markup serves every level; the stylesheet picks the level from
  * `data-ed-preset` (or `data-ed-break`), so nothing has to be re-rendered when the preset changes.
  *
- *   char   (字単位 / 書籍の基準: book, magazine, docs)
+ *   char   (字単位 / 書籍の基準: book, magazine)
  *          Justified text breaks between any two characters that kinsoku and the inseparable groups allow
  *          (`word-break: normal; line-break: strict`). Lines stay solid; even expansion between Japanese characters
  *          is at most 四分 (0.25em, JLREQ 3.8.4 c) unless an inseparable group leaves no other way.
+ *   auto   (段落ごと / 資料: docs)
+ *          Starts at `word` (and without JavaScript stays identical to `word`). After fitting a paragraph at `word`,
+ *          only when its widest non-final line opens past `charOverEm` (0.18em, tracking and justification included)
+ *          does `fitProseParagraphs` switch that paragraph alone to `char` (kept when it narrows the widest line by
+ *          at least 0.02em without lengthening the paragraph).
  *   word   (語単位 / Web本文: editorial, lp, luxury, and text with no preset)
  *          Words are kept. Beyond the phrase (文節) boundaries a line may also break before a particle that follows
  *          a content word and between number groups (`10:30〜／18:00`, `2026年／12月`): the soft folds. A line may
@@ -18,7 +23,7 @@
  *   phrase (文節単位 / UI・図解: ui, slide, poster)
  *          Left-aligned; breaks only at phrase boundaries, soft folds stay dormant.
  *
- * In justified text (`char` and `word`) a line may also break inside a long URL, address, path or file name, after `.`
+ * In justified text (`char`, `auto` and `word`) a line may also break inside a long URL, address, path or file name, after `.`
  * `_` `=` `&` `?`: the link folds, `<wbr data-ed-link>` (`findLinkBreakOffsets`).
  *
  * Never broken at any level: kinsoku, and a figure with its separators, sign, unit or counter (`¥12,800`, `25℃`,
@@ -30,9 +35,10 @@ import { isBreakAllowed, findNativeBreaksToSuppress, findKeepRanges, OPENING_BRA
 import { findNumberGroups, tokenizeWaoSegment } from "./wao-tokens.mjs";
 
 export const BREAK_LEVELS = Object.freeze({
-  char: Object.freeze({ id: "char", labelJa: "字単位（書籍の基準）", justify: true, maxStretchEm: 0.25, softBreaks: false, linkBreaks: true, wordBreak: "normal" }),
-  word: Object.freeze({ id: "word", labelJa: "語単位（Web本文）", justify: true, maxStretchEm: 0.3, softBreaks: true, linkBreaks: true, wordBreak: "keep-all" }),
-  phrase: Object.freeze({ id: "phrase", labelJa: "文節単位（UI・図解）", justify: false, maxStretchEm: null, softBreaks: false, linkBreaks: false, wordBreak: "keep-all" }),
+  char: Object.freeze({ id: "char", labelJa: "字単位（書籍の基準）", justify: true, maxStretchEm: 0.25, charOverEm: null, softBreaks: false, linkBreaks: true, wordBreak: "normal" }),
+  auto: Object.freeze({ id: "auto", labelJa: "段落ごと（資料）", justify: true, maxStretchEm: 0.3, charOverEm: 0.18, softBreaks: true, linkBreaks: true, wordBreak: "keep-all" }),
+  word: Object.freeze({ id: "word", labelJa: "語単位（Web本文）", justify: true, maxStretchEm: 0.3, charOverEm: null, softBreaks: true, linkBreaks: true, wordBreak: "keep-all" }),
+  phrase: Object.freeze({ id: "phrase", labelJa: "文節単位（UI・図解）", justify: false, maxStretchEm: null, charOverEm: null, softBreaks: false, linkBreaks: false, wordBreak: "keep-all" }),
 });
 export const BREAK_LEVEL_NAMES = Object.freeze(Object.keys(BREAK_LEVELS));
 /** Level used when no preset (and no `data-ed-break`) says otherwise: body text on the web. */

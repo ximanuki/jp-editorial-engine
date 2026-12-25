@@ -12,7 +12,7 @@ export interface RehypeEditorialOptions extends EditorialOptions {
   darkMode?: boolean;
   /**
    * Line-break level written on body blocks as `data-ed-break`, overriding the one the preset picks:
-   * `"char"` 字単位 (書籍の基準), `"word"` 語単位 (Web本文), `"phrase"` 文節単位 (UI・図解).
+   * `"char"` 字単位 (書籍の基準), `"auto"` 段落ごと (資料), `"word"` 語単位 (Web本文), `"phrase"` 文節単位 (UI・図解).
    */
   breakLevel?: BreakLevelName;
 }

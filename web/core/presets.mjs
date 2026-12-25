@@ -11,9 +11,11 @@
  * so `42ch` set only ~21–23 Japanese characters. measureIc keeps each preset's intended count, capped at the
  * JLREQ guideline of 40 characters for horizontal body text.
  *
- * Line-break level (改行の3段): `prose.breakLevel` says how strictly body text may break, the way JLREQ itself is
+ * Line-break level (改行の4段): `prose.breakLevel` says how strictly body text may break, the way JLREQ itself is
  * applied strictly to books and only in part to the web and to UI (`core/break-levels.mjs`):
- *   - `char`   book, magazine, docs — justified, breaks at character level, 字間 at most 四分 (0.25em)
+ *   - `char`   book, magazine — justified, breaks at character level, 字間 at most 四分 (0.25em)
+ *   - `auto`   docs — justified, keeps words like `word` (without JS identical to `word`), switches only paragraphs
+ *              whose widest non-final line opens past 0.18em to `char`
  *   - `word`   editorial, lp, luxury — justified, words kept, soft folds before particles and between number
  *              groups, a line may open by about 0.3em
  *   - `phrase` ui, slide, poster — left-aligned, breaks at phrase boundaries only
@@ -190,7 +192,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.7, trackingEm: 0.005, lineHeight: 1.34 },
     lead: { trackingEm: 0.012, lineHeight: 1.7 },
-    prose: { trackingEm: 0.012, lineHeight: 1.76, breakLevel: "char", emphasisDots: false, verticalFigures: "upright", justify: true, measureCh: [38, 48], measureIc: [36, 40] },
+    prose: { trackingEm: 0.012, lineHeight: 1.76, breakLevel: "auto", emphasisDots: false, verticalFigures: "upright", justify: true, measureCh: [38, 48], measureIc: [36, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 4,
     tcy: true,
@@ -288,6 +290,7 @@ export function resolveMediumPreset(name, overrides = {}) {
     justify: typeof overrides.justify === "boolean" ? overrides.justify : base ? base.prose.justify : true,
     breakLevel,
     maxStretchEm: BREAK_LEVELS[breakLevel].maxStretchEm,
+    charOverEm: BREAK_LEVELS[breakLevel].charOverEm,
     verticalFigures:
       overrides.verticalFigures === "upright" || overrides.verticalFigures === "sideways"
         ? overrides.verticalFigures
@@ -430,6 +433,7 @@ export function formatBreakLevelCss(level) {
     `  --ed-break-split: ${lv.id === "phrase" ? "nowrap" : "normal"};`,
   ];
   if (lv.maxStretchEm !== null) lines.push(`  --ed-stretch-max: ${lv.maxStretchEm}em;`);
+  lines.push(`  --ed-char-over: ${lv.charOverEm !== null ? `${lv.charOverEm}em` : "none"};`);
   return lines;
 }
 

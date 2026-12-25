@@ -45,7 +45,7 @@ const textOf = (html) => html.replace(/<[^>]+>/g, "");
 const LEVEL_OF = {
   book: "char",
   magazine: "char",
-  docs: "char",
+  docs: "auto",
   editorial: "word",
   lp: "word",
   luxury: "word",
@@ -54,17 +54,26 @@ const LEVEL_OF = {
   poster: "phrase",
 };
 
-test("levels: three levels, 四分 for the book standard, about 0.3em for web body text, none for left-aligned UI", () => {
-  assert.deepEqual([...BREAK_LEVEL_NAMES], ["char", "word", "phrase"]);
+test("levels: four levels, 四分 for the book standard, per-paragraph 0.18em fallback for docs, about 0.3em for web body text, none for left-aligned UI", () => {
+  assert.deepEqual([...BREAK_LEVEL_NAMES], ["char", "auto", "word", "phrase"]);
   assert.equal(BREAK_LEVELS.char.maxStretchEm, 0.25);
+  assert.equal(BREAK_LEVELS.char.charOverEm, null);
   assert.equal(BREAK_LEVELS.char.wordBreak, "normal");
+  assert.equal(BREAK_LEVELS.auto.maxStretchEm, 0.3);
+  assert.equal(BREAK_LEVELS.auto.charOverEm, 0.18);
+  assert.equal(BREAK_LEVELS.auto.softBreaks, true);
+  assert.equal(BREAK_LEVELS.auto.linkBreaks, true);
+  assert.equal(BREAK_LEVELS.auto.wordBreak, "keep-all");
   assert.equal(BREAK_LEVELS.word.maxStretchEm, 0.3);
+  assert.equal(BREAK_LEVELS.word.charOverEm, null);
   assert.equal(BREAK_LEVELS.word.softBreaks, true);
   assert.equal(BREAK_LEVELS.word.wordBreak, "keep-all");
   assert.equal(BREAK_LEVELS.phrase.justify, false);
+  assert.equal(BREAK_LEVELS.phrase.charOverEm, null);
   assert.equal(BREAK_LEVELS.phrase.softBreaks, false);
   assert.equal(DEFAULT_BREAK_LEVEL, "word");
   assert.equal(resolveBreakLevel(" CHAR "), "char");
+  assert.equal(resolveBreakLevel(" AUTO "), "auto");
   assert.equal(resolveBreakLevel("nope"), "word");
   assert.equal(resolveBreakLevel(undefined, "phrase"), "phrase");
 });
@@ -74,14 +83,15 @@ test("levels: every preset picks its level, in presets.mjs and in editorial-web.
   assert.deepEqual([...MEDIUM_PRESET_NAMES].sort(), Object.keys(LEVEL_OF).sort());
   for (const name of MEDIUM_PRESET_NAMES) {
     const p = MEDIUM_PRESETS[name];
+    const upright = name === "book" || name === "magazine" || name === "docs";
     assert.equal(p.prose.breakLevel, LEVEL_OF[name], `${name} level`);
     // A level that justifies belongs to a justified preset, and the other way round
     assert.equal(BREAK_LEVELS[p.prose.breakLevel].justify, p.prose.justify, `${name} justify`);
-    assert.equal(p.prose.verticalFigures, LEVEL_OF[name] === "char" ? "upright" : "sideways", `${name} vertical figures`);
+    assert.equal(p.prose.verticalFigures, upright ? "upright" : "sideways", `${name} vertical figures`);
     const block = css.match(new RegExp(`\\[data-ed-preset="${name}"\\] \\{[^}]*\\}`));
     assert.ok(block, `${name} block`);
     for (const line of formatBreakLevelCss(LEVEL_OF[name])) assert.ok(block[0].includes(line.trim()), `${name}: ${line.trim()}`);
-    assert.ok(block[0].includes(`--ed-vfig-up: ${LEVEL_OF[name] === "char" ? 1 : 0};`), `${name} vfig`);
+    assert.ok(block[0].includes(`--ed-vfig-up: ${upright ? 1 : 0};`), `${name} vfig`);
     for (const line of formatBreakLevelCss(LEVEL_OF[name])) assert.ok(formatPresetCss(name).includes(line), `${name} formatPresetCss`);
   }
   for (const lv of BREAK_LEVEL_NAMES) {
@@ -90,10 +100,35 @@ test("levels: every preset picks its level, in presets.mjs and in editorial-web.
     for (const line of formatBreakLevelCss(lv)) assert.ok(block[0].includes(line.trim()), `${lv}: ${line.trim()}`);
   }
   const r = resolveMediumPreset("book");
-  assert.deepEqual([r.breakLevel, r.maxStretchEm, r.verticalFigures], ["char", 0.25, "upright"]);
+  assert.deepEqual([r.breakLevel, r.maxStretchEm, r.charOverEm, r.verticalFigures], ["char", 0.25, null, "upright"]);
+  const docs = resolveMediumPreset("docs");
+  assert.deepEqual([docs.breakLevel, docs.maxStretchEm, docs.charOverEm, docs.verticalFigures], ["auto", 0.3, 0.18, "upright"]);
   assert.equal(resolveMediumPreset("book", { breakLevel: "word" }).breakLevel, "word");
+  assert.equal(resolveMediumPreset("editorial", { breakLevel: "auto" }).charOverEm, 0.18);
   assert.equal(resolveMediumPreset(null).breakLevel, "word", "no preset: web body text");
   assert.equal(resolveMediumPreset("ui").maxStretchEm, null);
+});
+
+test("levels: auto sets --ed-char-over: 0.18em with word CSS defaults, and every non-auto preset or data-ed-break cancels it", () => {
+  const css = readRel("../assets/editorial-web.css");
+  // Without JS, auto has the exact word-level CSS custom properties plus --ed-char-over: 0.18em
+  const wordVars = formatBreakLevelCss("word").filter((l) => !l.includes("--ed-char-over:"));
+  const autoVars = formatBreakLevelCss("auto");
+  for (const line of wordVars) assert.ok(autoVars.includes(line), `auto shares word declaration: ${line}`);
+  assert.ok(autoVars.includes("  --ed-char-over: 0.18em;"));
+  // Every non-docs preset cancels --ed-char-over so nested presets never inherit docs's 0.18em
+  for (const name of MEDIUM_PRESET_NAMES) {
+    const block = css.match(new RegExp(`\\[data-ed-preset="${name}"\\] \\{[^}]*\\}`))[0];
+    const expected = name === "docs" ? "--ed-char-over: 0.18em;" : "--ed-char-over: none;";
+    assert.ok(block.includes(expected), `[data-ed-preset="${name}"] must include ${expected}`);
+  }
+  // Every non-auto [data-ed-break] cancels --ed-char-over so nested overrides inside docs stay fixed
+  for (const lv of ["char", "word", "phrase"]) {
+    const block = css.match(new RegExp(`\\[data-ed-break="${lv}"\\] \\{[^}]*\\}`))[0];
+    assert.ok(block.includes("--ed-char-over: none;"), `[data-ed-break="${lv}"] must cancel --ed-char-over`);
+  }
+  const autoBlock = css.match(/\[data-ed-break="auto"\] \{[^}]*\}/)[0];
+  assert.ok(autoBlock.includes("--ed-char-over: 0.18em;"), '[data-ed-break="auto"] must set --ed-char-over: 0.18em');
 });
 
 test("stylesheet: the level decides word-break, the glue and whether soft folds are live", () => {
@@ -1034,6 +1069,98 @@ test(
       assert.deepEqual(r.fitted["ui-mixed"].on, []);
       assert.deepEqual(r.fitted["ui-prose"].on, []);
       assert.equal(r.restored, true, "unwrapParagraphBalance puts inner folds back to dormant");
+    } finally {
+      await cdp.close();
+    }
+  }
+);
+
+test(
+  "Chromium: auto level (docs) — switches only >0.18em paragraphs, respects allowReflow: false and vertical writing, and unwraps cleanly",
+  { skip: !hasChrome },
+  async () => {
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+    const css = readRel("../assets/editorial-web.css");
+    const hakUrl = pathToFileURL(path.join(repoRoot, "web", "core", "hakogumi-fit.mjs")).href;
+    const loose =
+      "データベースのインデックスは、検索を速くする代わりに書き込みを少し遅くします。PostgreSQLならEXPLAIN ANALYZEで実行計画と所要時間を確かめられます。";
+    const calm =
+      "古い町並みの残る通りの奥でやっと見つけた小さな喫茶店の黒板に書かれたメニューをながめながら、温かいコーヒーを頼んで窓の外をゆっくりながめた静かな午後だった。";
+    const cdp = await launchChromeCdp({ prefix: "jp-ed-auto-", extraArgs: ["--allow-file-access-from-files"] });
+    const tmpHtml = path.join(cdp.tmpDir, "auto.html");
+    try {
+      const body = [
+        `<section data-ed-preset="docs">`,
+        `  <p class="ed-prose" id="loose" style="width:328px">${formatEditorialHtml(loose)}</p>`,
+        `  <p class="ed-prose" id="calm" style="width:420px">${formatEditorialHtml(calm)}</p>`,
+        `  <p class="ed-prose" id="kept-word" data-ed-break="word" style="width:328px">${formatEditorialHtml(loose)}</p>`,
+        `  <p class="ed-prose ed-vertical" id="v-loose" style="height:328px">${formatEditorialHtml(loose, { direction: "vertical" })}</p>`,
+        `</section>`,
+      ].join("\n");
+      fs.writeFileSync(
+        tmpHtml,
+        `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><style>${css}
+          body { font-family: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "IPAGothic", sans-serif; font-size: 16px; line-height: 1.76; margin: 16px; }
+          p { margin: 0 0 16px; }</style></head><body>${body}</body></html>`,
+        "utf8"
+      );
+      const { targetInfos } = await cdp.call("Target.getTargets");
+      const { sessionId } = await cdp.call("Target.attachToTarget", {
+        targetId: targetInfos.find((t) => t.type === "page").targetId,
+        flatten: true,
+      });
+      await cdp.call("Page.enable", {}, sessionId);
+      await cdp.call("Runtime.enable", {}, sessionId);
+      await cdp.call("Emulation.setDeviceMetricsOverride", { width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await cdp.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, sessionId);
+      await cdp.navigateAndWait(pathToFileURL(tmpHtml).href, sessionId);
+      const evalRes = await cdp.call(
+        "Runtime.evaluate",
+        {
+          expression: `(async () => {
+            const hak = await import(${JSON.stringify(hakUrl)});
+            await document.fonts.ready;
+            const looseEl = document.getElementById("loose");
+            const calmEl = document.getElementById("calm");
+            const wordEl = document.getElementById("kept-word");
+            const vEl = document.getElementById("v-loose");
+
+            const naturalHeight = looseEl.getBoundingClientRect().height;
+            hak.fitProseParagraphs(document, { force: true, allowReflow: false });
+            const stillHeight = looseEl.getBoundingClientRect().height;
+
+            hak.unwrapParagraphBalance(document);
+            const unwrappedAfterStill = !looseEl.hasAttribute("data-ed-break") && !looseEl.hasAttribute("data-ed-break-auto");
+
+            hak.fitProseParagraphs(document, { force: true });
+            const res = {
+              stillHeightSame: Math.abs(stillHeight - naturalHeight) <= 0.5,
+              unwrappedAfterStill,
+              looseAuto: looseEl.hasAttribute("data-ed-break-auto") && looseEl.getAttribute("data-ed-break") === "char",
+              calmAuto: calmEl.hasAttribute("data-ed-break-auto") || calmEl.hasAttribute("data-ed-break"),
+              wordAuto: wordEl.hasAttribute("data-ed-break-auto") || wordEl.getAttribute("data-ed-break") !== "word",
+              vAuto: vEl.hasAttribute("data-ed-break-auto") && vEl.getAttribute("data-ed-break") === "char",
+            };
+            hak.unwrapParagraphBalance(document);
+            res.unwrapped = [looseEl, calmEl, vEl].every((el) => !el.hasAttribute("data-ed-break") && !el.hasAttribute("data-ed-break-auto")) && wordEl.getAttribute("data-ed-break") === "word";
+            res.unwrapSecond = hak.unwrapParagraphBalance(document);
+            return res;
+          })()`,
+          awaitPromise: true,
+          returnByValue: true,
+        },
+        sessionId
+      );
+      assert.equal(evalRes.exceptionDetails, undefined, JSON.stringify(evalRes.exceptionDetails));
+      const r = evalRes.result.value;
+      assert.equal(r.stillHeightSame, true, "allowReflow: false preserves block height");
+      assert.equal(r.unwrappedAfterStill, true);
+      assert.equal(r.looseAuto, true, "over-open docs paragraph switches to char");
+      assert.equal(r.calmAuto, false, "calm docs paragraph stays at word");
+      assert.equal(r.wordAuto, false, 'author data-ed-break="word" is untouched');
+      assert.equal(r.vAuto, true, "vertical docs paragraph also switches when over-open");
+      assert.equal(r.unwrapped, true, "unwrapParagraphBalance removes auto break markers");
+      assert.equal(r.unwrapSecond, 0, "second unwrapParagraphBalance is a no-op");
     } finally {
       await cdp.close();
     }

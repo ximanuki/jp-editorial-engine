@@ -60,7 +60,7 @@ export type EditorialLeadProps<T extends ElementType = "p"> = BaseEditorialProps
 export type EditorialTextProps<T extends ElementType = "p"> = BaseEditorialProps<T> & {
   /**
    * Line-break level of this element (`data-ed-break`), overriding the one its preset picks:
-   * `"char"` 字単位 (書籍の基準), `"word"` 語単位 (Web本文), `"phrase"` 文節単位 (UI・図解).
+   * `"char"` 字単位 (書籍の基準), `"auto"` 段落ごと (資料), `"word"` 語単位 (Web本文), `"phrase"` 文節単位 (UI・図解).
    */
   breakLevel?: BreakLevelName;
   /** Emit the soft folds of the `word` level (`<wbr data-ed-soft>`, default `true`). */

@@ -11,9 +11,9 @@ export const all: string = formatEditorialHtml("<p>価格は12円</p>", body);
 // @ts-expect-error autospace is a boolean
 export const wrong: EditorialOptions = { autospace: "off" };
 
-rehypeEditorial({ joiner: "wj", punctTrim: false, autospace: false, linkBreaks: false });
+rehypeEditorial({ joiner: "wj", punctTrim: false, autospace: false, linkBreaks: false, breakLevel: "auto" });
 export const elements = [
-  EditorialText({ joiner: "wj", punctTrim: false, autospace: false, linkBreaks: false, children: "本文" }),
+  EditorialText({ joiner: "wj", punctTrim: false, autospace: false, linkBreaks: false, breakLevel: "auto", children: "本文" }),
   EditorialLead({ joiner: "wj", punctTrim: false, autospace: false, linkBreaks: false, children: "リード" }),
   EditorialHeading({ optical: false, joiner: "wj", punctTrim: false, autospace: false, children: "見出し" }),
 ];
