@@ -47,6 +47,10 @@
  *                  with one that loads after the first layout, in body text and in headings; centring them moves no
  *                  box and changes no line. So are sideways runs (`10:30`, `Web`), but for a Japanese font first in
  *                  the list in WebKit. The digits of an upright `2026` stand clear of each other and of the text
+ *  17. hanging   — a phrase that ends in a hanging 、 or 。 is drawn once, as served and after the fit
+ *  18. ends      — horizontal and vertical, web and book text: a line that ends at a `<br>` or at a newline of
+ *                  `white-space: pre-line`, and the last line of a block inside the paragraph or list item, keep the
+ *                  pitch they had before `fitProseParagraphs`; an icon after a word stays on the line of the word
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -57,6 +61,7 @@ import {
   formatOpticalHeadingHtml,
   segmentJapaneseBreaks,
 } from "../../web/editorial.mjs";
+import rehypeEditorial from "../../web/rehype-editorial.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const args = process.argv.slice(2);
@@ -309,6 +314,62 @@ PAGES["last-line.html"] = page(
   LAST_LINE_PROSE.map((t, i) => `<section data-ed-preset="book"><p class="ed-prose" data-ll="${i}" style="font-size:17px">${formatEditorialHtml(t)}</p></section>`).join("\n") +
     `<section data-ed-preset="book" style="height:46em">${LAST_LINE_PROSE.map((t, i) => `<p class="ed-prose ed-vertical" data-ll="v${i}" style="font-size:17px">${formatEditorialHtml(t, { direction: "vertical" })}</p>`).join("\n")}</section>` +
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__unwrap = (p) => { m.unwrapLastLineSpans(p); m.unwrapParagraphBalance(p); }; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
+);
+
+// Paragraphs whose inner lines are last lines too: broken by hand, or with blocks inside
+const hast = (tagName, ...children) => ({
+  type: "element",
+  tagName,
+  properties: {},
+  children: children.map((c) => (typeof c === "string" ? { type: "text", value: c } : c)),
+});
+const hastHtml = (n) => {
+  if (n.type === "text") return esc(n.value);
+  const inner = (n.children || []).map(hastHtml).join("");
+  if (n.type === "root") return inner;
+  const attrs = Object.entries(n.properties || {}).map(([k, v]) => ` ${k === "className" ? "class" : k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${[].concat(v).join(" ").replace(/"/g, "&quot;")}"`);
+  return `<${n.tagName}${attrs.join("")}>${/^w?br$/.test(n.tagName) ? "" : `${inner}</${n.tagName}>`}`;
+};
+const ENDS_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" style="vertical-align:-2px"><rect x="1" y="1" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"></rect></svg>';
+const endsCases = (direction) => {
+  const f = (t) => formatEditorialHtml(t, { direction });
+  const cls = direction === "vertical" ? "ed-prose ed-vertical" : "ed-prose";
+  const md = (...children) => {
+    const tree = { type: "root", children };
+    rehypeEditorial({ direction })(tree);
+    return hastHtml(tree);
+  };
+  const address = ["神奈川県横浜市中区海岸通", "電話は平日の9時から17時まで", "くわしいことは窓口でおたずねください。"];
+  return {
+    "p with br": `<p class="${cls}">${f(address.join("<br>"))}</p>`,
+    "p with newlines": `<p class="${cls}" style="white-space:pre-line">${f(address.join("\n"))}</p>`,
+    "markdown br": md(hast("p", "受け付けは朝の9時からです。", hast("br"), "雨の日は体育館で行います。上履きと飲み物を持って、始まる15分前までに集まってください。", hast("br"), "自転車では来られません。")),
+    "markdown nested list": md(
+      hast(
+        "ul",
+        hast("li", "用意する物", hast("ul", hast("li", "軍手とタオル"), hast("li", "雨具の上と下"))),
+        hast("li", "出かける前に、次の戸締まりがすんでいるかを確かめてください。鍵は受付の箱へ戻します。", hast("ol", hast("li", "裏口の扉"), hast("li", "倉庫の窓"))),
+        hast("li", "名札は返却します")
+      )
+    ),
+    "markdown blockquote": md(hast("blockquote", "急ぐ旅ほど、よく休む。", hast("footer", "山小屋の主人のことば"))),
+    "markdown table": md(hast("table", hast("tbody", hast("tr", hast("td", "火曜から土曜", hast("br"), "日曜と祝日"), hast("td", "午前9時から午後7時まで", hast("br"), "午前9時から午後4時まで"))))),
+    "ul.ed-prose": `<ul class="${cls}">${["締め切りは3月9日まで", "席は80名分、申し込み順", "雨天のときは中止"].map((t) => `<li>${f(t)}</li>`).join("")}</ul>`,
+    "div.ed-prose": `<div class="${cls}">${["はじめの段落。", "次の段落は、もう少しだけ長く書いて二行にします。終わりの行は短くなります。", "これで終わりです。"].map((t) => `<p>${f(t)}</p>`).join("")}</div>`,
+    icon: `<p class="${cls}">${f("引っ越しの前に、役所の案内と")}<a href="#">${f("手続きの一覧")}${ENDS_ICON}</a>${f("を見ておいてください。")}</p>`,
+  };
+};
+PAGES["ends.html"] = page(
+  "ends",
+  ["horizontal", "vertical"]
+    .flatMap((direction) =>
+      ["editorial", "book"].flatMap((preset) =>
+        Object.entries(endsCases(direction)).map(([k, html]) => `<section class="ends ${direction}" data-ed-preset="${preset}" data-en="${direction} ${preset} ${k}">${html}</section>`)
+      )
+    )
+    .join("\n") +
+    `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (el) => m.fitProseParagraphs(el, { force: true }); window.__ready = true;</script>`,
+  `<style>.ends{font-size:17px} .ends.vertical{writing-mode:vertical-rl} .ends ul,.ends ol{margin:0;padding-inline-start:1.4em} .ends blockquote{margin:0} .ends table{border-collapse:collapse;inline-size:100%} .ends td{border:1px solid #bbb;padding:4px 8px;vertical-align:top}</style>`
 );
 
 // Phrases ending in 、 or 。 with a figure, a bracket or an acronym right after the fold
@@ -1114,6 +1175,114 @@ for (const name of BROWSERS) {
   });
   if (hg.issues.length) fail(name, "hanging marks", `${hg.issues.length} issue(s), e.g. ${hg.issues.slice(0, 6).join("; ")}`);
   else pass("hanging marks", `${hg.total} settings, each character drawn once`);
+
+  // 18. ends: lines that end by themselves inside a paragraph
+  await tab.goto(`${BASE}/ends.html`);
+  await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const en = await tab.evaluate(() => {
+    const JA = /[ぁ-んァ-ヶ一-龠]/;
+    const out = { issues: [], total: 0, icons: 0 };
+    const all = [...document.querySelectorAll("[data-en]")];
+    const html = all.map((el) => el.innerHTML);
+    const range = document.createRange();
+    // The text of an element, cut at each <br>, kept newline and edge of a block; of each piece the step from one
+    // Japanese character to the next on its last line and on the lines of its block above. An icon is a character of its line
+    const ends = (el) => {
+      const v = el.classList.contains("vertical");
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      const pieces = [[]];
+      const cut = () => pieces[pieces.length - 1].length && pieces.push([]);
+      const add = (ch, b) => pieces[pieces.length - 1].push({ ch, a: v ? b.top : b.left, mid: v ? (b.left + b.right) / 2 : (b.top + b.bottom) / 2 });
+      const walk = (node) => {
+        if (node.nodeType === 3) {
+          const keeps = /^(pre|break)/.test(getComputedStyle(node.parentElement).whiteSpace);
+          for (let i = 0; i < node.nodeValue.length; i++) {
+            const ch = node.nodeValue[i];
+            if (keeps && ch === "\n") cut();
+            if (/[\s\u2060\u200b]/.test(ch)) continue;
+            range.setStart(node, i);
+            range.setEnd(node, i + 1);
+            const b = range.getBoundingClientRect();
+            if (b.width && b.height) add(ch, b);
+          }
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        if (node.localName === "br") return void cut();
+        if (node.localName === "svg") return add("▢", node.getBoundingClientRect());
+        const { display } = getComputedStyle(node);
+        if (display === "none") return;
+        const edge = () => {
+          if (/^inline/.test(display)) return;
+          cut();
+          pieces[pieces.length - 1].first = true;
+        };
+        edge();
+        node.childNodes.forEach(walk);
+        edge();
+      };
+      walk(el);
+      let above = 0;
+      return pieces.filter((p) => p.length).map((p) => {
+        if (p.first) above = 0;
+        const lines = [];
+        for (const c of p) {
+          const last = lines[lines.length - 1];
+          if (last && Math.abs(last[last.length - 1].mid - c.mid) < fs * 0.8 && c.a > last[last.length - 1].a) last.push(c);
+          else lines.push([c]);
+        }
+        // The mean, as WebKit gives the places of characters in whole pixels
+        const step = (l) => {
+          const d = l.slice(1).flatMap((c, i) => (JA.test(c.ch) && JA.test(l[i].ch) ? [(c.a - l[i].a) / fs] : []));
+          return d.length ? d.reduce((x, y) => x + y, 0) / d.length : 0;
+        };
+        above = Math.max(above, ...lines.slice(0, -1).map(step));
+        const last = step(lines[lines.length - 1]);
+        const end = { lines: lines.map((l) => l.map((c) => c.ch).join("")), last, above };
+        above = Math.max(above, last);
+        return end;
+      });
+    };
+    const set = (ic, list = all) =>
+      list.forEach((el) => {
+        el.innerHTML = html[all.indexOf(el)];
+        el.style[el.classList.contains("vertical") ? "height" : "width"] = ic * 17 + "px";
+      });
+    for (let ic = 14; ic <= 26; ic++) {
+      set(ic);
+      const before = all.map(ends);
+      window.__fit(document);
+      all.forEach((el, i) => {
+        if (el.dataset.en.endsWith("icon")) return;
+        const after = ends(el);
+        if (after.length !== before[i].length) return void out.issues.push(`${el.dataset.en}@${ic}ic: ${before[i].length} ends became ${after.length}`);
+        after.forEach((p, k) => {
+          out.total++;
+          const was = before[i][k];
+          // The fit tracks a paragraph by a few hundredths, and a last line with others above it may follow theirs
+          const room = 0.06 + Math.max(0, Math.min(0.25, p.above - was.last));
+          if (was.last && p.last > was.last + room) out.issues.push(`${el.dataset.en}@${ic}ic: ${p.lines[p.lines.length - 1]} from ${was.last.toFixed(2)} to ${p.last.toFixed(2)}em`);
+        });
+      });
+    }
+    // An icon at the end of a line: in some of these widths it just fits
+    const alone = (el) => ends(el).some((p) => p.lines.some((l) => l[0] === "▢"));
+    const icons = all.filter((el) => el.dataset.en.endsWith("icon"));
+    for (let ic = 16; ic <= 24; ic += 0.125) {
+      set(ic, icons);
+      const before = icons.map(alone);
+      icons.forEach((el, i) => {
+        window.__fit(el);
+        out.icons++;
+        if (!before[i] && alone(el)) out.issues.push(`${el.dataset.en}@${ic}ic: the icon left its word`);
+      });
+    }
+    return out;
+  });
+  await tab.screenshot({ path: path.join(OUT, `${name}-ends.png`) });
+  if (en.issues.length) fail(name, "ends", `${en.issues.length} of ${en.total} line ends and ${en.icons} icons, e.g. ${en.issues.slice(0, 6).join("; ")}`);
+  else pass("ends", `${en.total} lines that end by themselves keep their pitch, ${en.icons} icons stay with their word`);
 
   // 7. CLS (Layout Instability API is Chromium-only)
   for (const width of [390, 1100]) {

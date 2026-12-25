@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planLineFill, unwrapLineFill } from "../web/core/hakogumi-fit.mjs";
+import { computeLineOpenings, planLineFill, unwrapLineFill } from "../web/core/hakogumi-fit.mjs";
 import * as editorial from "../web/editorial.mjs";
 
 test("planLineFill: spreads each non-final line's shortfall over its gaps", () => {
@@ -16,6 +16,18 @@ test("planLineFill: spreads each non-final line's shortfall over its gaps", () =
   assert.equal(plan[1], 0);
   assert.equal(plan[2], 0);
   assert.equal(plan[3], 0);
+});
+
+test("a line that ends at a <br> or a block is not set to the edge, nor counted as open", () => {
+  const lines = [
+    { endPx: 950, units: 21, endsWithUnit: true },
+    { endPx: 300, units: 6, endsWithUnit: true, hard: true },
+    { endPx: 950, units: 21, endsWithUnit: true },
+    { endPx: 600, units: 12, endsWithUnit: true },
+  ];
+  const plan = planLineFill(lines, 1000, { safetyPx: 0 });
+  assert.deepEqual(plan, [2.5, 0, 2.5, 0]);
+  assert.deepEqual([...computeLineOpenings(lines, 1000, 10)], [0.25, 0, 0.25, 0]);
 });
 
 test("planLineFill: a line ending in Latin uses all its Japanese gaps; the cap holds", () => {

@@ -805,6 +805,115 @@ function _measuredOnce(el, what, value) {
   return _measured.values.get(key);
 }
 
+const _RUBY_TAG_RE = /^(RUBY|RT|RP|RB|RTC)$/;
+const _ATOMIC_TAG_RE = /^(IMG|SVG|CANVAS|VIDEO|INPUT|BUTTON|SELECT|TEXTAREA|IFRAME|OBJECT|MATH)$/i;
+
+/**
+ * What stands in `el` besides its own running text.
+ * `blocks`: the blocks inside it (a nested list, a `<footer>`): their text is theirs, set to their own width.
+ * `aside`: those of them that are out of the flow (floats, positioned boxes) and so end no line.
+ * `preserve`: line feeds in the text break the line (`white-space: pre-line` and the like).
+ * `breaks`: a line of `el` can end at a `<br>`, a line feed or a block; `hard`: one does, with text after it.
+ * `tails`: inline boxes that can reach past the last glyph of a line (an icon, a padded or `::after` box).
+ */
+function _flowOf(el) {
+  if (_measured && _measured.el === el) return (_measured.flow ||= _readFlow(el));
+  return _readFlow(el);
+}
+
+function _readFlow(el) {
+  const blocks = new Set();
+  const aside = new Set();
+  const tails = [];
+  let br = false;
+  for (const n of el.getElementsByTagName("*")) {
+    // The engine's own spans are inline, and there are many of them
+    if (n.tagName === "WBR" || _RUBY_TAG_RE.test(n.tagName)) continue;
+    if (n.tagName === "SPAN" && (/(^|\s)ed-/.test(n.className) || n.getAttributeNames().some((a) => a.startsWith("data-ed-")))) continue;
+    if (n.tagName === "BR") {
+      br = true;
+      continue;
+    }
+    const cs = getComputedStyle(n);
+    if (cs.display === "none") continue;
+    if (/^(block|flow-root|flex|grid|list-item|table)/.test(cs.display)) {
+      blocks.add(n);
+      if (cs.float !== "none" || /^(absolute|fixed)$/.test(cs.position)) aside.add(n);
+      continue;
+    }
+    const vertical = cs.writingMode.startsWith("vertical");
+    const margin = parseFloat(vertical ? cs.marginBottom : cs.marginRight) || 0;
+    const pad = (parseFloat(vertical ? cs.paddingBottom : cs.paddingRight) || 0) + (parseFloat(vertical ? cs.borderBottomWidth : cs.borderRightWidth) || 0);
+    const after = getComputedStyle(n, "::after").content;
+    const atomic = _ATOMIC_TAG_RE.test(n.tagName);
+    if (margin > 0 || pad > 0 || atomic || /^inline-/.test(cs.display) || (after && !/^(none|normal|""|'')$/.test(after))) tails.push({ el: n, margin, atomic });
+  }
+  const preserve = /^(pre|pre-wrap|pre-line|break-spaces)$/.test(getComputedStyle(el).whiteSpace) && /\n/.test(el.textContent || "");
+  const flow = { blocks, aside, tails: tails.filter((t) => _blockAround(t.el, el, blocks) === el), preserve, breaks: br || preserve || blocks.size > 0, hard: false };
+  if (flow.breaks) {
+    let seen = false;
+    let fed = false;
+    for (const { node, broken } of _ownText(el, flow)) {
+      const text = node.nodeValue || "";
+      const lines = preserve ? text.split("\n") : [text];
+      const has = lines.map((t) => /[^\s\u200b\u2060]/.test(t));
+      if (seen && (broken || fed) && has.includes(true)) flow.hard = true;
+      if (has.indexOf(true) !== has.lastIndexOf(true) || (seen && has.indexOf(true) > 0)) flow.hard = true;
+      if (has.includes(true)) {
+        seen = true;
+        fed = !has[has.length - 1];
+      } else if (lines.length > 1) fed = true;
+    }
+  }
+  return flow;
+}
+
+/** How many icons of `el` have dropped to the line after the character they stand behind (browsers break there). */
+function _looseBoxes(el, flow, range, isVertical) {
+  const boxes = flow.tails.filter((t) => t.atomic);
+  if (!boxes.length) return 0;
+  const texts = Array.from(_ownText(el, flow), (t) => t.node).filter((n) => /\S/.test(n.nodeValue));
+  return boxes.filter(({ el: box }) => {
+    const before = texts.filter((n) => box.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING).pop();
+    if (!before) return false;
+    const end = before.nodeValue.trimEnd().length;
+    range.setStart(before, end - 1);
+    range.setEnd(before, end);
+    const a = range.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    return isVertical ? b.right < a.left + 1 : b.top > a.bottom - 1;
+  }).length;
+}
+
+/** The block `node` is set in: the nearest one of `blocks` around it, or `el`. */
+function _blockAround(node, el, blocks) {
+  for (let p = node.parentElement; p && p !== el; p = p.parentElement) if (blocks.has(p)) return p;
+  return el;
+}
+
+/** The text nodes `el` sets itself, in order; `broken`: a `<br>` or a block stands before this one. */
+function* _ownText(el, flow = _flowOf(el)) {
+  if (!flow.breaks) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) yield { node: w.currentNode, broken: false };
+    return;
+  }
+  let broken = false;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode(n) {
+      if (n.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
+      if (n.tagName === "BR") broken = true;
+      if (!flow.blocks.has(n)) return NodeFilter.FILTER_SKIP;
+      if (!flow.aside.has(n)) broken = true;
+      return NodeFilter.FILTER_REJECT;
+    },
+  });
+  while (w.nextNode()) {
+    yield { node: w.currentNode, broken };
+    if ((w.currentNode.nodeValue || "").trim()) broken = false;
+  }
+}
+
 function _measureParagraphHakogumi(el, gSeg, range, isVertical = false) {
   return _measuredOnce(el, "lines", () => _measureParagraphNow(el, gSeg, range, isVertical));
 }
@@ -819,24 +928,21 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
   const padEnd = parseFloat(isVertical ? cs.paddingBottom : cs.paddingRight) || 0;
   const contentDimPx = (isVertical ? box.height : box.width) - padStart - padEnd;
 
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const p = node.parentElement;
-      if (p) {
-        if (p.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) return NodeFilter.FILTER_REJECT;
-        if (p.closest("ul, ol") && p.closest("ul, ol") !== el.closest("ul, ol")) return NodeFilter.FILTER_REJECT;
-      }
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-
+  const flow = _flowOf(el);
   const lines = [];
-  let tNode;
-  while ((tNode = walker.nextNode())) {
+  const endLine = () => {
+    if (lines.length) lines[lines.length - 1].hard = true;
+  };
+  for (const { node: tNode, broken } of _ownText(el, flow)) {
+    if (tNode.parentElement?.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) continue;
+    if (broken) endLine();
     const str = tNode.nodeValue || "";
     if (!str) continue;
     const stripped = str.replace(/[\u2060\u200b\r\n]+/g, "");
-    if (!stripped) continue;
+    if (!stripped) {
+      if (flow.preserve && str.includes("\n")) endLine();
+      continue;
+    }
     const pEl = tNode.parentElement;
     const inCode = Boolean(pEl && pEl.closest("code"));
 
@@ -844,7 +950,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
     // record it in 1 `getClientRects()` call instead of probing every grapheme individually.
     range.selectNodeContents(tNode);
     const wholeRects = range.getClientRects();
-    if (wholeRects.length === 1) {
+    if (wholeRects.length === 1 && !(flow.preserve && str.includes("\n"))) {
       const r = wholeRects[0];
       const span = isVertical ? r.height : r.width;
       if (!(span === 0 && /^\s+$/.test(stripped))) {
@@ -863,6 +969,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
     let u16 = 0;
     for (const ch of gs) {
       const len16 = ch.length;
+      if (flow.preserve && /\n/.test(ch)) endLine();
       if (ch !== "\u2060" && ch !== "\u200b" && ch !== "\r" && ch !== "\n") {
         range.setStart(tNode, u16);
         range.setEnd(tNode, u16 + len16);
@@ -938,7 +1045,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
 
   for (let i = 0; i < visLines.length; i++) {
     if (visLines[i].spanPx > maxLineSpanPx) maxLineSpanPx = visLines[i].spanPx;
-    if (i < visLines.length - 1 && contentDimPx > 0) {
+    if (i < visLines.length - 1 && !visLines[i].hard && contentDimPx > 0) {
       const fr = fillsLater && !visLines[i].allCode ? Math.max(1, visLines[i].spanPx / contentDimPx) : visLines[i].spanPx / contentDimPx;
       if (fr < minNonFinalFillRatio) minNonFinalFillRatio = fr;
     }
@@ -955,6 +1062,7 @@ function _measureParagraphNow(el, gSeg, range, isVertical) {
 
   for (let i = 0; i < visLines.length - 1; i++) {
     const ln = visLines[i];
+    if (ln.hard) continue;
     if (fillsLater) {
       if (!ln.allCode && ln.vis.length >= 2 && contentDimPx > 0) {
         let extraEm;
@@ -1099,6 +1207,8 @@ function _isElementHidden(el) {
 
 function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0, extractOpts = {}) {
   if (el.querySelector(_KP_SKIP_BLOCK_DESC_SEL)) return null;
+  const flow = _flowOf(el);
+  if (flow.hard) return null;
   // A soft fold (`<wbr data-ed-soft>`) is a boundary only while it is live: not dormant at this level, not taken back.
   // An inner fold (`<wbr data-ed-inner>`) is one only once it is on, or while the composer is asked to consider them.
   const softLive = _softFoldsLive(el);
@@ -1202,7 +1312,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
           continue;
         }
         if (_isElementHidden(child)) continue;
-        if ((child.tagName === "UL" || child.tagName === "OL") && child !== el) continue;
+        if (flow.blocks.has(child)) continue;
 
         const childInCode = inCode || child.tagName === "CODE";
         const isProtectedInline = child.matches(_KP_PROTECTED_INLINE_SEL);
@@ -1832,7 +1942,7 @@ function _openingsNow(el, gSeg, range, isVertical, offsetEm) {
   const hangs = /end/.test(getComputedStyle(el).hangingPunctuation || "");
   const afterUnitsOnly = _ideographJustifyCache === false;
   const lines = geo.lines.map((L, i) => {
-    if (i === geo.lines.length - 1) return { openEm: 0, peakEm: 0 };
+    if (i === geo.lines.length - 1 || L.hard) return { openEm: 0, peakEm: 0 };
     let seams = 0;
     for (let k = 1; k < L.items.length; k++) {
       if (L.items[k].unit && !L.items[k - 1].unit && !L.spaces.some((sp) => sp.after === k)) seams++;
@@ -2261,7 +2371,7 @@ function _passDownToStub(el, gSeg, range, isVertical, opts) {
       const now = k === 0 ? geo.lines : measure().lines;
       const line = now[N - 1 - k];
       const above = now[N - 2 - k];
-      const from = above && above.items[above.items.length - (k === 0 ? take : 1)];
+      const from = above && !above.hard && above.items[above.items.length - (k === 0 ? take : 1)];
       // The closing punctuation after the last character never starts a line, so the run need not reach over it
       // (`<strong>お願いします</strong>。`)
       const to = line && (k === 0 ? line.items.find((it) => _stripCorePunct(it.node.nodeValue.slice(it.start, it.end))) : line.items[0]);
@@ -2423,20 +2533,14 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
   const cs = getComputedStyle(el);
   const fs = parseFloat(cs.fontSize) || 16;
   const lsPx = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing) || 0;
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const p = node.parentElement;
-      if (p) {
-        if (p.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) return NodeFilter.FILTER_REJECT;
-        if (p.closest("ul, ol") && p.closest("ul, ol") !== el.closest("ul, ol")) return NodeFilter.FILTER_REJECT;
-      }
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-
+  const flow = _flowOf(el);
   const lines = [];
-  let tNode;
-  while ((tNode = walker.nextNode())) {
+  const endLine = () => {
+    if (lines.length) lines[lines.length - 1].hard = true;
+  };
+  for (const { node: tNode, broken } of _ownText(el, flow)) {
+    if (tNode.parentElement?.closest("pre, svg, rt, rp, .ed-sr-only, .sr-only")) continue;
+    if (broken) endLine();
     const str = tNode.nodeValue || "";
     if (!str) continue;
     const pEl = tNode.parentElement;
@@ -2446,6 +2550,7 @@ function _measureDetailedLinesForLastLine(el, gSeg, range, isVertical) {
     let u16 = 0;
     for (const ch of gs) {
       const len16 = ch.length;
+      if (flow.preserve && /\n/.test(ch)) endLine();
       if (ch !== "\u2060" && ch !== "\u200b" && ch !== "\r" && ch !== "\n") {
         range.setStart(tNode, u16);
         range.setEnd(tNode, u16 + len16);
@@ -2634,7 +2739,7 @@ function _applyLastLinePitchMatch(el, gSeg, range, isVertical, bestFitDeltaEm, o
 
   for (let i = 0; i < lines.length - 1; i++) {
     const ln = lines[i];
-    if (ln.allCode || ln.vis.length < 4 || ln.spanPx < contentDimPx * 0.85) continue;
+    if (ln.hard || ln.allCode || ln.vis.length < 4 || ln.spanPx < contentDimPx * 0.85) continue;
     if (ln.kanjiPitchesEm.length >= 1) {
       expansions.push(_medianNumber(ln.kanjiPitchesEm) - (1.0 + lsTotalEm));
     } else {
@@ -2728,7 +2833,7 @@ export function planLineFill(lines, edgePx, opts = {}) {
   const safety = Number.isFinite(opts.safetyPx) ? opts.safetyPx : _FILL_SAFETY_PX;
   const maxPer = Number.isFinite(opts.maxPerGapEm) && Number.isFinite(opts.fontSizePx) ? opts.maxPerGapEm * opts.fontSizePx : Infinity;
   return lines.map((L, i) => {
-    if (i === lines.length - 1) return 0;
+    if (i === lines.length - 1 || L.hard) return 0;
     const slack = edgePx - L.endPx - safety;
     const gaps = L.units - (L.endsWithUnit ? 1 : 0);
     if (!(slack > minPx - safety) || gaps <= 0) return 0;
@@ -2738,6 +2843,11 @@ export function planLineFill(lines, edgePx, opts = {}) {
 
 function _restoreFillAlign(host) {
   if (!host || !host.hasAttribute || !host.hasAttribute("data-ed-fill-align")) return;
+  for (const b of host.querySelectorAll("[data-ed-fill-keep]")) {
+    b.style.textAlign = b.getAttribute("data-ed-fill-keep");
+    b.removeAttribute("data-ed-fill-keep");
+    if (!b.getAttribute("style")?.trim()) b.removeAttribute("style");
+  }
   const prev = host.getAttribute("data-ed-fill-align");
   host.removeAttribute("data-ed-fill-align");
   host.style.removeProperty("text-align");
@@ -2772,10 +2882,11 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
   const edge = isVertical
     ? box.bottom - parseFloat(cs.paddingBottom || "0") - parseFloat(cs.borderBottomWidth || "0")
     : box.right - parseFloat(cs.paddingRight || "0") - parseFloat(cs.borderRightWidth || "0");
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const flow = _flowOf(el);
   const items = [];
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
+  let glyph = null;
+  for (const { node, broken } of _ownText(el, flow)) {
+    if (broken && glyph) glyph.hard = true;
     const text = node.nodeValue || "";
     if (!text) continue;
     const parent = node.parentElement;
@@ -2804,7 +2915,10 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         if (!verbatim) items.push({ node, start, end: off, space: true });
         continue;
       }
-      if (/^\s+$/.test(g)) continue;
+      if (/^\s+$/.test(g)) {
+        if (flow.preserve && glyph && /\n/.test(g)) glyph.hard = true;
+        continue;
+      }
       let r = whole;
       if (!r) {
         range.setStart(node, start);
@@ -2813,7 +2927,7 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         r = rects[rects.length - 1];
       }
       if (!r) continue;
-      items.push({
+      glyph = {
         node,
         start,
         end: off,
@@ -2823,7 +2937,8 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
         endPx: isVertical ? (box || r).bottom : r.right,
         boxed: r === whole && !box,
         unit: !skip && _FILL_UNIT_RE.test(g),
-      });
+      };
+      items.push(glyph);
     }
   }
   // Lines: consecutive glyphs whose cross-axis extents overlap (scaled Latin sits a little off the kana)
@@ -2843,6 +2958,8 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
     }
   }
   for (const L of lines) {
+    // It ends at a `<br>`, a line feed or a block: like the last line, it is not set to the edge
+    L.hard = L.items.some((it) => it.hard);
     // only spaces between two glyphs of the line count (a trailing space hangs at the break)
     L.spaces = (L.spaces || []).filter((sp) => sp.after < L.items.length);
     L.units = L.items.filter((x) => x.unit).length;
@@ -2864,6 +2981,15 @@ function _lineFillGeometry(el, gSeg, range, isVertical) {
       range.setEnd(last.node, last.end);
       const r = range.getBoundingClientRect();
       L.hungFromPx = isVertical ? r.top : r.left;
+    }
+  }
+  for (const { el: box, margin } of flow.tails) {
+    for (const r of box.getClientRects()) {
+      const at = isVertical ? (r.left + r.right) / 2 : (r.top + r.bottom) / 2;
+      const L = lines.find((x) => at > x.lo && at < x.hi);
+      if (!L) continue;
+      L.endPx = Math.max(L.endPx, (isVertical ? r.bottom : r.right) + margin);
+      L.boxes = (L.boxes || 0) + 1;
     }
   }
   return { edge, lines, fontSizePx: parseFloat(cs.fontSize) || 16 };
@@ -2903,6 +3029,11 @@ function _wholeNodeTargets(targets) {
 
 function _lineText(L) {
   return L.items.map((it) => it.node.nodeValue.slice(it.start, it.end)).join("");
+}
+
+/** What stands on a line: its text and how many inline boxes (an icon that drops to the next line changes this one). */
+function _lineHolds(L) {
+  return `${_lineText(L)}${"\ufffc".repeat(L.boxes || 0)}`;
 }
 
 /** Wrap the given graphemes of one line in `span[data-ed-line-fill]` runs (one span per contiguous run per text node). */
@@ -2989,6 +3120,12 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
   // (`LINE      Seed      JP`), so the fill takes over every line: alignment goes to start (it never moves a
   // break) and each line gets its gaps widened evenly, spaces keeping their calibrated width.
   if (!el.hasAttribute("data-ed-fill-align")) {
+    // A block inside takes its alignment from here, and has lines of its own
+    for (const b of _flowOf(el).blocks) {
+      if (b.hasAttribute("data-ed-fill-keep") || getComputedStyle(b).textAlign !== "justify") continue;
+      b.setAttribute("data-ed-fill-keep", b.style.textAlign || "");
+      b.style.textAlign = "justify";
+    }
     el.setAttribute("data-ed-fill-align", el.style.textAlign || "");
     // `important`: utility classes such as `.ed-prose-justify` set `text-align: justify !important`
     el.style.setProperty("text-align", "start", "important");
@@ -2999,12 +3136,13 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
     return false;
   }
   const maxPer = (Number.isFinite(opts.lineFillMaxEm) ? opts.lineFillMaxEm : 1) * geo.fontSizePx;
-  const texts = geo.lines.map(_lineText);
+  const texts = geo.lines.map(_lineHolds);
   const blockBefore = isVertical ? el.getBoundingClientRect().width : el.getBoundingClientRect().height;
   let filled = 0;
 
   for (let i = 0; i < geo.lines.length - 1; i++) {
     const L = geo.lines[i];
+    if (L.hard) continue;
     const slack0 = geo.edge - L.endPx - _FILL_SAFETY_PX;
     if (!(slack0 > _FILL_MIN_PX - _FILL_SAFETY_PX)) continue;
     const fillTargets = (line) => {
@@ -3026,7 +3164,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
         _setFill(spans, per);
         geo = _lineFillGeometry(el, gSeg, range, isVertical);
         const now = geo.lines[i];
-        const intact = now && _lineText(now) === texts[i] && geo.lines.length === texts.length;
+        const intact = now && _lineHolds(now) === texts[i] && geo.lines.length === texts.length;
         if (!intact || now.endPx > geo.edge + 0.5) {
           // The line rewrapped: WebKit's line breaker can need a few px more than the glyph boxes show
           bad = per;
@@ -3061,7 +3199,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
       // through the text nodes that take the fill whole, which need no cut.
       dropSpans();
       const again = geo.lines.length === texts.length ? geo.lines[i] : null;
-      targets = again && _lineText(again) === texts[i] ? _wholeNodeTargets(fillTargets(again)) : [];
+      targets = again && _lineHolds(again) === texts[i] ? _wholeNodeTargets(fillTargets(again)) : [];
       if (targets.length) {
         tryFill(again);
         if (!(good > 0)) dropSpans();
@@ -3075,7 +3213,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
       // A line end that kept its 1/8 em 和欧アキ (dropping it would have pulled the next word up): now that the line
       // is full the next word no longer fits, so the アキ goes and its width is spread over the line as well.
       if (tailHost && good < maxPer) {
-        const holds = (g) => g.lines.length === texts.length && g.lines[i] && _lineText(g.lines[i]) === texts[i] && g.lines[i].endPx <= g.edge + 0.5;
+        const holds = (g) => g.lines.length === texts.length && g.lines[i] && _lineHolds(g.lines[i]) === texts[i] && g.lines[i].endPx <= g.edge + 0.5;
         tailHost.setAttribute("data-ed-as-edge", "1");
         let g2 = _lineFillGeometry(el, gSeg, range, isVertical);
         if (holds(g2)) {
@@ -3115,7 +3253,7 @@ function _applyLineFill(el, gSeg, range, isVertical, opts = {}) {
   // Breaks must not move: same lines, same text on each, same block size
   const after = _lineFillGeometry(el, gSeg, range, isVertical);
   const blockAfter = isVertical ? el.getBoundingClientRect().width : el.getBoundingClientRect().height;
-  const moved = after.lines.length !== texts.length || after.lines.some((Lx, k) => _lineText(Lx) !== texts[k]);
+  const moved = after.lines.length !== texts.length || after.lines.some((Lx, k) => _lineHolds(Lx) !== texts[k]);
   if (moved || Math.abs(blockAfter - blockBefore) > 0.5) {
     unwrapLineFill(el);
     return false;
@@ -3160,12 +3298,12 @@ function _trimAutospaceAtLineEdges(el, gSeg, range, isVertical) {
   if (!marks.length) return 0;
   // One edge at a time: a line that loses its 1/8 em may now take the next word, which would move the breaks the
   // earlier stages chose, so such an edge keeps its space (the line then ends at most 1/8 em short).
-  const texts = geo.lines.map(_lineText);
+  const texts = geo.lines.map(_lineHolds);
   let kept = 0;
   for (const m of marks) {
     m.setAttribute("data-ed-as-edge", "1");
     const after = _lineFillGeometry(el, gSeg, range, isVertical);
-    if (after.lines.length !== texts.length || after.lines.some((Lx, k) => _lineText(Lx) !== texts[k])) {
+    if (after.lines.length !== texts.length || after.lines.some((Lx, k) => _lineHolds(Lx) !== texts[k])) {
       m.removeAttribute("data-ed-as-edge");
     } else {
       kept++;
@@ -3248,8 +3386,8 @@ function _naturalLineGeometry(el, gSeg, range, isVertical) {
 
 /**
  * Pure helper: how far each non-final line has to open to reach the edge, in em per gap (a gap = the space after a
- * Japanese character, or a word space). The last line is `0`.
- * @param {{ endPx: number, units: number, endsWithUnit: boolean, spaces?: unknown[] }[]} lines
+ * Japanese character, or a word space). The last line is `0`, and so is a `hard` one (it ends at a `<br>`).
+ * @param {{ endPx: number, units: number, endsWithUnit: boolean, spaces?: unknown[], hard?: boolean }[]} lines
  * @param {number} edgePx
  * @param {number} fontSizePx
  * @returns {number[]}
@@ -3257,7 +3395,7 @@ function _naturalLineGeometry(el, gSeg, range, isVertical) {
 export function computeLineOpenings(lines, edgePx, fontSizePx) {
   const fs = fontSizePx > 0 ? fontSizePx : 16;
   return lines.map((L, i) => {
-    if (i === lines.length - 1) return 0;
+    if (i === lines.length - 1 || L.hard) return 0;
     const slack = edgePx - L.endPx;
     if (!(slack > 0)) return 0;
     const gaps = L.units - (L.endsWithUnit ? 1 : 0) + (Array.isArray(L.spaces) ? L.spaces.length : 0);
@@ -3343,10 +3481,13 @@ export function measureLineOpenings(el) {
     unwrapLineFill(copy);
     unwrapLastLineSpans(copy);
     const range = document.createRange();
-    const geo = _naturalLineGeometry(copy, _GRAPHEME_SEG, range, isVertical);
-    const openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
-    const lines = geo.lines.map((L, i) => ({ text: _lineText(L), openingEm: Number(openings[i].toFixed(4)) }));
-    return { lines, maxOpeningEm: lines.reduce((m, l) => Math.max(m, l.openingEm), 0), fontSizePx: geo.fontSizePx };
+    const fontSizePx = parseFloat(cs.fontSize) || 16;
+    const lines = [copy, ..._flowOf(copy).blocks].flatMap((b) => {
+      const geo = _naturalLineGeometry(b, _GRAPHEME_SEG, range, isVertical);
+      const openings = computeLineOpenings(geo.lines, geo.edge, geo.fontSizePx);
+      return geo.lines.map((L, i) => ({ text: _lineText(L), openingEm: Number(openings[i].toFixed(4)) }));
+    });
+    return { lines, maxOpeningEm: lines.reduce((m, l) => Math.max(m, l.openingEm), 0), fontSizePx };
   } finally {
     copy.remove();
   }
@@ -3414,6 +3555,7 @@ function _browserJustifiesIdeographs() {
 function _needsLineFill(el, gSeg, range, isVertical) {
   const geo = _lineFillGeometry(el, gSeg, range, isVertical);
   return geo.lines.slice(0, -1).some((L) => {
+    if (L.hard) return false;
     const short = geo.edge - L.endPx;
     if (!(short > _FILL_MIN_PX) || L.units - (L.endsWithUnit ? 1 : 0) <= 0) return false;
     // a line that only keeps its 1/8 em 和欧アキ before Latin (see _trimAutospaceAtLineEdges) is justified already
@@ -3619,8 +3761,21 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
   if (!root || typeof document === "undefined") return 0;
   alignVerticalFigures(root, { force: Boolean(opts.force) });
   const sel = typeof opts.selector === "string" && opts.selector ? opts.selector : _DEFAULT_SELECTOR;
-  const blocks = root.querySelectorAll ? Array.from(root.querySelectorAll(sel)) : [];
-  if (!blocks.length) return 0;
+  const chosen = root.querySelectorAll ? Array.from(root.querySelectorAll(sel)) : [];
+  if (!chosen.length) return 0;
+  // A block inside a chosen one (`<footer>` in a quote, `<p>` in `<div class="ed-prose">`) is a paragraph of its own.
+  // It comes after the block it is in: that one, set anew, takes out what was done to the blocks in it.
+  const owners = new Map(chosen.map((el) => [el, el]));
+  const blocks = [];
+  for (const el of chosen) {
+    blocks.push(el);
+    if (!el.firstElementChild || el.closest("pre, code, svg, .not-prose")) continue;
+    for (const b of _flowOf(el).blocks) {
+      if (owners.has(b) || b.matches("h1, h2, h3, h4, h5, h6, .ed-heading, pre, table, thead, tbody, tfoot, tr, ul, ol, dl")) continue;
+      owners.set(b, el);
+      blocks.push(b);
+    }
+  }
 
   const allowFitOffset = opts.fitOffset !== false;
   const balanceOpt = opts.balanceParagraph !== undefined ? opts.balanceParagraph : true;
@@ -3668,8 +3823,9 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     const shownRect = hadRuntime ? el.getBoundingClientRect() : rect;
     const shownBlockPx = isVertical ? shownRect.width : shownRect.height;
 
-    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom");
+    const isNonReactOrOptIn = !isReactManagedElement(el) || el.hasAttribute("data-ed-static-dom") || owners.get(el).hasAttribute("data-ed-static-dom");
     _measured = { el, values: new Map() };
+    for (const b of _flowOf(el).blocks) b._edFitKey = null;
     let bestDelta = 0;
     let changed = false;
     let rawBaseMetrics = null;
@@ -3709,6 +3865,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
       if (needsStage1) {
         let bestScore = scoreHakogumiCandidate(base, 0, base);
         let bestMetrics = base;
+        const loose = _looseBoxes(el, _flowOf(el), range, isVertical);
         for (const d of candidates) {
           el.style.setProperty("--ed-fit-offset", `${d}em`);
           const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
@@ -3716,6 +3873,7 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
           // with it. Soft folds make that common (a small squeeze pulls a lone particle up a line), so such an
           // offset is not a candidate unless reflow is allowed.
           if (!opts.allowReflow && m.lineCount !== base.lineCount) continue;
+          if (_looseBoxes(el, _flowOf(el), range, isVertical) > loose) continue;
           const sc = scoreHakogumiCandidate(m, d, base);
           if (sc < bestScore - 0.015) {
             bestScore = sc;

@@ -543,8 +543,10 @@ export interface LineFillLine {
   units: number;
   /** Whether the line ends with such a character (its trailing spacing is not counted). */
   endsWithUnit: boolean;
+  /** The line ends at a `<br>`, a line feed or a block: like the last line, it is not set to the edge. */
+  hard?: boolean;
 }
-/** Pure planner for the Stage 4 line fill: extra px per gap for each line (the last line is always `0`). */
+/** Pure planner for the Stage 4 line fill: extra px per gap for each line (`0` for the last line and for `hard` ones). */
 export declare function planLineFill(
   lines: LineFillLine[],
   edgePx: number,
@@ -556,7 +558,7 @@ export declare function unwrapLineFill(el: ParentNode | null): number;
 export declare function unwrapSoftFolds(el: ParentNode | null): number;
 /**
  * Pure helper: how far each non-final line has to open to reach the edge, in `em` per gap (a gap is the space after
- * a Japanese character, or a word space). The last line is `0`.
+ * a Japanese character, or a word space). The last line and `hard` ones are `0`.
  */
 export declare function computeLineOpenings(
   lines: Array<LineFillLine & { spaces?: unknown[] }>,
