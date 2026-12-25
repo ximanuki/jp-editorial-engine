@@ -64,8 +64,13 @@
  *  21. openings  — the same settings, for text with URLs, file names, code, ruby, form controls and `inline-block`s: after
  *                  the fit the widest line opens no further than the allowance of the preset (0.25em or 0.3em) or than
  *                  the browser set it, whichever is wider (+0.02em). A line opens by the room it has left over the
- *                  number of places that can take it. The text inside an `inline-block` keeps its pitch
+ *                  number of places that can take it; two places weigh as three, one as 2.5, and a line of Latin letters
+ *                  alone, which ends short and has no hole, as if it had eight (`seenOpening`). The text inside an
+ *                  `inline-block` keeps its pitch
  *  22. parents   — a table cell, a grid or flex item or a `fit-content` box around a paragraph keeps its width (±2px)
+ *  23. links     — the same settings, web text with mail addresses, URLs, paths and long numbers: checks 20 and 21 hold,
+ *                  and in nine of ten the widest line is within 0.1em of the least that any choice of breaks with the
+ *                  same number of lines allows, at the folds of the text and those the browser takes inside long words
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -456,6 +461,17 @@ const GUARD_INLINE = {
   "sup and sub": "水は H<sub>2</sub>O、面積は 10m<sup>2</sup>です。図書館の入口は建物の北側にあります。開館は平日の9時から19時まで、土曜と日曜は17時までです。",
   code: "まず <code>git switch -c feature/login</code> で枝を作ります。次に<code>npm install --save-dev playwright</code>を動かし、終わるまで待ちます。",
 };
+// Long Latin words among Japanese text, as in manuals and notices, and a number longer than a narrow column
+const GUARD_LINKS = {
+  mail: "予約の変更は reservation-desk@example.co.jp までお知らせください。お返事には2日ほどかかります。急ぎのときは電話でお願いします。",
+  "PDF by URL": "申込書は https://www.example.or.jp/files/2026/application-form.pdf にあります。印刷して、名前と住所を書いてから窓口へ出してください。",
+  query: "検索の結果は https://shop.example.com/items?category=stationery&sort=price のように、住所の後ろへ条件が付きます。並べ方もここで変わります。",
+  path: "書体の設定は /usr/local/share/example/fonts/settings.yaml にまとめてあります。直したあとは、いちど画面を閉じて開き直してください。",
+  "log in code": "動きがおかしいときは <code>/var/log/example-server/error.log</code> の終わりの10行を見ます。時刻と番号が書いてあります。",
+  "package in code": "はじめに <code>@example/text-layout-tools</code> を入れます。終わったら <code>layout.config.mjs</code> を開き、用紙の大きさを決めます。",
+  repository: "見本の一式は github.com/example-studio/vertical-writing-samples にあります。気づいた点は、だれでも書きこめます。",
+  "long number": "受付の番号は 1234567890123-20270115-000042 です。お問い合わせのときに、この番号をお伝えください。",
+};
 const GUARD_PARENTS = {
   "grid auto auto": (p, q) => `<div style="display:grid;grid-template-columns:auto auto;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
   "flex": (p, q) => `<div style="display:flex;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
@@ -468,18 +484,19 @@ PAGES["guards.html"] = page(
     .flatMap((direction) => {
       const p = (t, style = "") => `<p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" style="font-size:17px;${style}">${formatEditorialHtml(t, { direction })}</p>`;
       const own = "inline-size:calc(var(--ic) * 17px)";
-      const cells = [
+      const cells = (preset) => [
         ...Object.entries(GUARD_COLUMNS).map(([k, [n, box, style = "", pad = 0]]) => {
           const inline = `inline-size:calc((var(--ic) * 17px + ${pad}px) * ${n} + ${(n - 1) * 34}px)`;
           const text = GUARD_TEXTS.slice(0, n).join("");
           return ["columns", k, box ? `<div style="${box};column-gap:34px;${inline}">${p(text, style)}</div>` : p(text, `${style};${inline}`)];
         }),
         ...Object.entries({ plain: GUARD_TEXTS[0], ...GUARD_INLINE }).map(([k, t]) => ["openings", k, p(t, own)]),
+        ...Object.entries(preset === "editorial" ? GUARD_LINKS : {}).map(([k, t]) => ["links", k, p(t, own)]),
         ["openings", "10px border", p(GUARD_TEXTS[0], "border:10px solid #999;box-sizing:content-box;" + own)],
         ...Object.entries(GUARD_PARENTS).map(([k, wrap]) => ["parents", k, wrap(p(GUARD_TEXTS[0]), p(GUARD_TEXTS[1]))]),
       ];
       return ["editorial", "book"].flatMap((preset) =>
-        cells.map(([check, k, html]) => `<section class="guard ${direction}" data-ed-preset="${preset}" data-gu="${check}" data-gk="${direction} ${preset} ${k}">${html}</section>`)
+        cells(preset).map(([check, k, html]) => `<section class="guard ${direction}" data-ed-preset="${preset}" data-gu="${check}" data-gk="${direction} ${preset} ${k}">${html}</section>`)
       );
     })
     .join("\n") +
@@ -1573,7 +1590,7 @@ for (const name of BROWSERS) {
   if (hd.issues.length || !hd.reflow) fail(name, "headings", `${hd.issues.length} issue(s) in ${hd.total} settings (${hd.reflow} change their lines), e.g. ${hd.issues.slice(0, 6).join("; ")}`);
   else pass("headings", `${hd.total} kerned, ${hd.reflow} of them with other lines; those ${hd.kept} stay as served with allowReflow: false`);
 
-  // 20–22. columns, openings, parents: what stands around a paragraph and in it
+  // 20–23. columns, openings, parents, links: what stands around a paragraph and in it
   await tab.goto(`${BASE}/guards.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
@@ -1581,7 +1598,7 @@ for (const name of BROWSERS) {
     const JA = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff60々〆]/;
     const FS = 17;
     const range = document.createRange();
-    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, parents: { issues: [], total: 0 } };
+    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], total: 0 }, parents: { issues: [], total: 0 } };
     const all = [...document.querySelectorAll("[data-gu]")];
     const html = all.map((el) => el.innerHTML);
     const upright = (el) => el.classList.contains("vertical");
@@ -1590,6 +1607,7 @@ for (const name of BROWSERS) {
       const list = [];
       const w = document.createTreeWalker(el.querySelector(".ed-prose"), NodeFilter.SHOW_TEXT);
       let space = false;
+      let after = false;
       for (let n; (n = w.nextNode()); ) {
         const host = n.parentElement;
         if (host.closest("rt")) continue;
@@ -1601,13 +1619,14 @@ for (const name of BROWSERS) {
           if (/[\u2060\u200b\n]/.test(ch)) continue;
           if (/\s/.test(ch)) {
             space = !verbatim;
+            after = true;
             continue;
           }
           range.setStart(n, i);
           range.setEnd(n, i + 1);
           const b = tcy ? tcy.getBoundingClientRect() : [...range.getClientRects()].filter((r) => r.width > 0.01 || r.height > 0.01).pop() || range.getBoundingClientRect();
-          list.push({ ch, a: v ? b.top : b.left, z: v ? b.bottom : b.right, mid: v ? (b.left + b.right) / 2 : (b.top + b.bottom) / 2, space, box, ja: JA.test(ch) && !host.closest(".ed-tcy, .ed-latin, code") });
-          space = false;
+          list.push({ ch, a: v ? b.top : b.left, z: v ? b.bottom : b.right, mid: v ? (b.left + b.right) / 2 : (b.top + b.bottom) / 2, space, after, box, ja: JA.test(ch) && !host.closest(".ed-tcy, .ed-latin, code") });
+          space = after = false;
         }
       }
       return list;
@@ -1631,11 +1650,15 @@ for (const name of BROWSERS) {
     // Set on one line, each character has its natural place
     reset(12);
     const nat = all.map((el) => {
-      if (el.dataset.gu !== "openings") return null;
+      if (!/openings|links/.test(el.dataset.gu)) return null;
       const p = el.querySelector(".ed-prose");
       for (const [k, x] of [["position", "absolute"], ["inline-size", "max-content"], ["max-inline-size", "none"], ["text-align", "start"], ["white-space", "nowrap"]]) p.style.setProperty(k, x, "important");
       return chars(el);
     });
+    // How open a line looks: the room it has left over the places that can take it. Two places count as three, one as
+    // 2.5, and a line of Latin letters alone, which ends short and has no hole, as if it had eight (`seenOpening` in the engine)
+    const gap = (N, j) => !(N[j].box && N[j].box === N[j + 1].box) && (N[j + 1].space || N[j].ja || N[j + 1].ja);
+    const seen = (free, places) => Math.max(0, free) / (places > 1 ? Math.max(3, places) : places ? 2.5 : 8) / FS;
     const widest = (cs, N, width) =>
       Math.max(
         0,
@@ -1643,10 +1666,44 @@ for (const name of BROWSERS) {
           .slice(0, -1)
           .map(([from, to]) => {
             let places = 0;
-            for (let j = from; j < to; j++) if (!(N[j].box && N[j].box === N[j + 1].box) && (N[j + 1].space || N[j].ja || N[j + 1].ja)) places++;
-            return places ? (width - (N[to].z - N[from].a)) / places / FS : 0;
+            for (let j = from; j < to; j++) if (gap(N, j)) places++;
+            return seen(width - (N[to].z - N[from].a), places);
           })
       );
+    // The characters a line may begin with at any width: after a `<wbr>` or a space
+    const starts = (el, N) => {
+      const w = document.createTreeWalker(el.querySelector(".ed-prose"), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      const at = new Set([0]);
+      let count = 0;
+      for (let n; (n = w.nextNode()); ) {
+        if (n.nodeType === 3) count += n.nodeValue.replace(/[\u2060\u200b\s]/g, "").length;
+        else if (n.tagName === "WBR") at.add(count);
+      }
+      N.forEach((c, k) => c.after && at.add(k));
+      return at;
+    };
+    // The least the widest line of a paragraph has to look open, over every way to set it on `lines` lines
+    const reach = (N, at, width, lines) => {
+      const from = [...at].filter((k) => k < N.length).sort((a, b) => a - b);
+      let best = new Map();
+      for (const i of from) if (N.length - i >= 5 && N[N.length - 1].z - N[i].a <= width) best.set(i, 0);
+      for (let k = 2; k <= lines; k++) {
+        const next = new Map();
+        for (const i of from) {
+          let v = Infinity;
+          let places = 0;
+          for (let j = i; j + 1 < N.length; j++) {
+            const free = width - (N[j].z - N[i].a);
+            if (free < 0) break;
+            if (best.has(j + 1)) v = Math.min(v, Math.max(seen(free, places), best.get(j + 1)));
+            if (gap(N, j)) places++;
+          }
+          if (v < Infinity) next.set(i, v);
+        }
+        best = next;
+      }
+      return best.get(0) ?? Infinity;
+    };
     const inner = (el) => {
       const v = upright(el);
       return [...el.querySelectorAll(".ed-prose, td, div")].map((x) => x.getBoundingClientRect()[v ? "height" : "width"]);
@@ -1654,7 +1711,9 @@ for (const name of BROWSERS) {
     for (const ic of [12, 14, 16, 18, 20, 25, 32]) {
       reset(ic);
       const width = ic * FS;
-      const before = all.map((el, i) => (el.dataset.gu === "parents" ? inner(el) : el.dataset.gu === "openings" ? widest(chars(el), nat[i], width) : null));
+      // …and those a line begins with at this width: a browser folds a long word at a `-`, a `/` or a `?`, or where it must
+      const served = all.map((el) => (el.dataset.gu === "links" ? linesOf(chars(el), width).map(([from]) => from) : null));
+      const before = all.map((el, i) => (el.dataset.gu === "parents" ? inner(el) : nat[i] ? widest(chars(el), nat[i], width) : null));
       all.forEach((el, i) => {
         const o = out[el.dataset.gu];
         const tag = `${el.dataset.gk}@${ic}ic`;
@@ -1670,19 +1729,24 @@ for (const name of BROWSERS) {
           return;
         }
         const cs = chars(el);
-        if (el.dataset.gu === "columns") {
+        if (/columns|links/.test(el.dataset.gu)) {
           for (const [from, to] of linesOf(cs, width)) {
             // A hanging 、 or 。 stands outside
             const end = /[、。]/.test(cs[to].ch) && cs[to].a - cs[from].a <= width + 1 ? cs[to].a : cs[to].z;
             const past = end - cs[from].a - width;
             if (past > 1) o.issues.push(`${tag}: ${cs.slice(from, to + 1).map((c) => c.ch).join("")} passes its column by ${past.toFixed(1)}px`);
           }
-          return;
+          if (el.dataset.gu === "columns") return;
         }
         const N = nat[i];
         const open = widest(cs, N, width);
         const limit = Math.max(el.dataset.edPreset === "book" ? 0.25 : 0.3, before[i]);
         if (open > limit + 0.02) o.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${before[i].toFixed(2)}em before`);
+        if (el.dataset.gu === "links") {
+          const lines = linesOf(cs, width);
+          const least = reach(N, new Set([...starts(el, N), ...served[i], ...lines.map(([from]) => from)]), width, lines.length);
+          if (open > Math.max(0.3, least) + 0.1) o.far.push(`${tag}: opens to ${open.toFixed(2)}em, ${least.toFixed(2)}em is in reach`);
+        }
         // Box by box and line by line, since WebKit gives the places of characters in whole pixels
         const runs = new Map();
         for (let j = 0; j + 1 < cs.length; j++) {
@@ -1696,8 +1760,10 @@ for (const name of BROWSERS) {
     return out;
   });
   await tab.screenshot({ path: path.join(OUT, `${name}-guards.png`) });
-  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["parents", "boxes keep their width"]]) {
-    const { issues, total } = gu[check];
+  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.total - gu.links.far.length} of them as closed as their folds allow`], ["parents", "boxes keep their width"]]) {
+    const { issues, total, far = [] } = gu[check];
+    // One in ten may stay further off: the folds inside a word come last, and a few of them are not tried
+    if (far.length * 10 > total) issues.push(...far);
     if (issues.length || !total) fail(name, check, `${issues.length} issue(s) in ${total} settings, e.g. ${issues.slice(0, 6).join("; ")}`);
     else pass(check, `${total} ${what}`);
   }

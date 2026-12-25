@@ -31,7 +31,8 @@ import {
   formatPresetCss,
   formatBreakLevelCss,
 } from "../web/core/presets.mjs";
-import { lineOpening, solveBreaksWithinAllowance } from "../web/core/hakogumi-fit.mjs";
+import * as fit from "../web/core/hakogumi-fit.mjs";
+const { lineOpening, solveBreaksWithinAllowance } = fit;
 import { tokenizeWaoSegment, waoTokenClass, NUMBER_GROUP_RE } from "../web/core/wao-tokens.mjs";
 import rehypeEditorial from "../web/rehype-editorial.mjs";
 import { evaluateBlockIssues, estimateNaturalEm } from "../scripts/audit_web.mjs";
@@ -449,6 +450,42 @@ test("fitter: a line's opening counts every gap the browser widens, and no space
   // Where the engine fills the line itself (Stage 4), only the space after Japanese characters opens
   near(lineOpening({ ...line, seams: 5, spaces: 3 }, 16, { afterUnitsOnly: true }).openEm, 0.2);
   near(lineOpening({ ...line, slackPx: -3 }, 16).openEm, 0);
+});
+
+test("fitter: a line of Latin letters alone weighs less than Japanese text set apart", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  // The same 6em: eight places, one place, none (a piece of a URL)
+  assert.ok(typeof fit.seenOpening === "function", "lines are weighed by how open they look");
+  near(fit.seenOpening(6, 8), 0.75);
+  near(fit.seenOpening(6, 2), 2);
+  near(fit.seenOpening(6, 1), 2.4);
+  near(fit.seenOpening(6, 0), 0.75);
+  near(fit.seenOpening(-1, 0), 0);
+  // A space inside a `<code>` is a place a browser opens, where the line has no other
+  const code = { slackPx: 48, units: 0, endsWithUnit: false, seams: 0, spaces: 0, codeSpaces: 1 };
+  near(lineOpening(code, 16).seenEm, 1);
+  near(lineOpening({ ...code, codeSpaces: 0 }, 16).seenEm, 3 / 8);
+
+  // `案内は` + a URL that folds after its host + Japanese text, on lines of 200px at 10px. Japanese segments are given by
+  // their length in characters, Latin ones by their width
+  const ja = (n) => ({ w: n * 10, coreLen: n, units: n, firstUnit: true, lastUnit: true });
+  const latin = (w) => ({ w, coreLen: Math.round(w / 6), units: 0, firstUnit: false, lastUnit: false });
+  const plan = (list, extra) => {
+    let at = 0;
+    const segs = list.map(({ w, ...g }) => {
+      const seg = { startPx: at, endPx: at + w, seams: 0, spaces: 0, ...g };
+      at += w;
+      return seg;
+    });
+    return solveBreaksWithinAllowance(segs, { targetLines: 3, contentDimPx: 200, fontSizePx: 10, minLastCore: 1, safetyMarginPx: 0, ...extra });
+  };
+  // The URL (40px + 110px) can stand alone, 5em short, below 17 characters that close to the edge; or take in the last
+  // 5 of them, and the 12 left over stand 0.73em apart
+  const got = plan([ja(12), ja(5), latin(40), latin(110), ja(8), ja(9)]);
+  assert.deepEqual(got.breaks, [1, 3]);
+  near(got.maxSeenEm, 5 / 8);
+  // Where it ends far short, it counts: 9em
+  assert.deepEqual(plan([ja(12), ja(5), latin(110), ja(10), ja(8)]).breaks, [0, 2]);
 });
 
 test("fitter: past the allowance, the widest line comes first and evenness second; the line count never changes", () => {
