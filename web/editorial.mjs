@@ -89,6 +89,14 @@ export {
   formatBreakLevelCss,
 } from "./core/presets.mjs";
 
+export {
+  FONT_PAIRINGS,
+  FONT_PAIRING_NAMES,
+  getFontPairing,
+  listFontPairings,
+  formatFontPairingCss,
+} from "./core/font-pairings.mjs";
+
 import { getMediumPreset } from "./core/presets.mjs";
 import { resolveTrackingEm, formatEmValue } from "./core/wao-tokens.mjs";
 

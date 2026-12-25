@@ -46,6 +46,10 @@
       "types": "./web/presets.d.ts",
       "default": "./web/core/presets.mjs"
     },
+    "./pairings": {
+      "types": "./web/font-pairings.d.ts",
+      "default": "./web/core/font-pairings.mjs"
+    },
     "./wao": {
       "types": "./web/wao-calibrate.d.ts",
       "default": "./web/wao-calibrate.mjs"

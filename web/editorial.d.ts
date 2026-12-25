@@ -23,6 +23,7 @@ import type {
   BreakLevelName,
   BreakLevel,
 } from "./presets.js";
+import type { FontPairing, FontPairingName, FontPairingWeightKey } from "./font-pairings.js";
 
 export type {
   WritingDirection,
@@ -47,6 +48,9 @@ export type {
   MediumPresetRecommendation,
   BreakLevelName,
   BreakLevel,
+  FontPairing,
+  FontPairingName,
+  FontPairingWeightKey,
 };
 
 export {
@@ -127,6 +131,14 @@ export {
   DEFAULT_BREAK_LEVEL,
   resolveBreakLevel,
 } from "./presets.js";
+
+export {
+  FONT_PAIRINGS,
+  FONT_PAIRING_NAMES,
+  getFontPairing,
+  listFontPairings,
+  formatFontPairingCss,
+} from "./font-pairings.js";
 
 export interface EditorialOptions extends OpticalKerningOptions {
   /** Additional proper nouns or brand terms that must never split internally. */
