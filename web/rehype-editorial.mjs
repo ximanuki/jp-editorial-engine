@@ -19,6 +19,10 @@ function softWbrHast() {
   return { type: "element", tagName: "wbr", properties: { dataEdSoft: "" }, children: [] };
 }
 
+function linkWbrHast() {
+  return { type: "element", tagName: "wbr", properties: { dataEdLink: "" }, children: [] };
+}
+
 /**
  * Same boxes as `formatEditorialHtml` (`renderChunkBoxes`): inseparable groups (`data-ed-keep`), the glue that
  * keeps a token whole instead of a U+2060 joiner (`data-ed-glue`, `data-ed-split`) and the soft folds of the 語
@@ -369,18 +373,21 @@ const HAST_SPACING_ADAPTER = {
     if (tag === "wbr") return { t: "wbr" };
     if (SKIP_TAGS.has(tag)) return { t: "break" };
     const cls = node.properties?.className;
+    const glue = hasProp(node, "dataEdGlue", "data-ed-glue") || hasProp(node, "dataEdKeep", "data-ed-keep");
     const box = classifyEngineBox(Array.isArray(cls) ? cls.join(" ") : String(cls || ""), {
-      glue: hasProp(node, "dataEdGlue", "data-ed-glue") || hasProp(node, "dataEdKeep", "data-ed-keep"),
+      glue,
       marked: hasProp(node, "dataEdPt", "data-ed-pt") || hasProp(node, "dataEdAs", "data-ed-as"),
     });
     // Blocks inside a target are targets themselves and were marked on their own.
     if (box === "break" || (!box && !RUN_TAGS.has(tag))) return { t: "break" };
-    return { t: "inline", k: box || "other", children: node.children || [] };
+    return { t: "inline", k: box || "other", nowrap: glue, children: node.children || [] };
   },
   text(node, pieces) {
     return pieces.map((x) =>
       typeof x === "string"
         ? { type: "text", value: x }
+        : x.fold
+        ? linkWbrHast()
         : {
             type: "element",
             tagName: "span",
@@ -388,6 +395,9 @@ const HAST_SPACING_ADAPTER = {
             children: [{ type: "text", value: x.s }],
           }
     );
+  },
+  after(node) {
+    return [node, linkWbrHast()];
   },
   box(node, children, classes) {
     if (Array.isArray(node)) return children.flat();
@@ -579,6 +589,7 @@ export default function rehypeEditorial(options = {}) {
     breakLevel,
     softBreaks = true,
     innerBreaks = true,
+    linkBreaks = true,
     tone,
     tracking,
     strength,
@@ -729,6 +740,7 @@ export default function rehypeEditorial(options = {}) {
               atBlockStart: BLOCK_START_TAGS.has(tag),
               punctTrim: options.punctTrim !== false,
               autospace: options.autospace !== false && direction === "horizontal",
+              linkBreaks: linkBreaks && !isHeading && options.joiner !== "wj",
             })[0];
       }
       return;

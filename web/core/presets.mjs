@@ -426,6 +426,7 @@ export function formatBreakLevelCss(level) {
     `  --ed-word-break: ${lv.wordBreak};`,
     `  --ed-break-glue: ${lv.id === "char" ? "normal" : "nowrap"};`,
     `  --ed-break-soft: ${lv.softBreaks ? "inline" : "none"};`,
+    `  --ed-break-link: ${lv.linkBreaks ? "inline" : "none"};`,
     `  --ed-break-split: ${lv.id === "phrase" ? "nowrap" : "normal"};`,
   ];
   if (lv.maxStretchEm !== null) lines.push(`  --ed-stretch-max: ${lv.maxStretchEm}em;`);

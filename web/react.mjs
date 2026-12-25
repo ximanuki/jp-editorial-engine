@@ -34,7 +34,7 @@ import {
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
 import { planChunk, planLeadBoxes, cutHeld, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
-import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
+import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, NO_LINK_TAG_RE, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
 /** One word of a lead from its runs, the element twin of `renderLeadRuns` in `editorial.mjs`. `props`: of the run's span. */
 function renderLeadRunNodes(runs, key, direction) {
@@ -156,21 +156,25 @@ const REACT_SPACING_ADAPTER = {
     const tag = typeof type === "string" ? type.toLowerCase() : "";
     if (tag === "wbr") return { t: "wbr" };
     if (UNTOUCHED_TAGS.has(tag) || !children.length) return { t: "break" };
+    const glue = props["data-ed-glue"] !== undefined || props["data-ed-keep"] !== undefined;
     const box = classifyEngineBox(typeof props.className === "string" ? props.className : "", {
-      glue: props["data-ed-glue"] !== undefined || props["data-ed-keep"] !== undefined,
+      glue,
       marked: props["data-ed-pt"] !== undefined || props["data-ed-as"] !== undefined,
     });
     if (box === "break") return { t: "break" };
     // A component (`<Link>`) is taken as inline: its children are part of the sentence around it.
-    if (box || !tag || INLINE_PHRASING_TAGS.has(tag)) return { t: "inline", k: box || "other", children };
-    return { t: "block", children, start: BLOCK_START_TAGS.has(tag) };
+    if (box || !tag || INLINE_PHRASING_TAGS.has(tag)) return { t: "inline", k: box || "other", nowrap: glue, children };
+    return { t: "block", children, start: BLOCK_START_TAGS.has(tag), noLinks: NO_LINK_TAG_RE.test(tag) };
   },
   text(node, pieces) {
     return createElement(
       Fragment,
       null,
-      ...pieces.map((x) => (typeof x === "string" ? x : createElement("span", { className: x.cls, [`data-ed-${x.mark}`]: "" }, x.s)))
+      ...pieces.map((x) => (typeof x === "string" ? x : x.fold ? createElement("wbr", { "data-ed-link": "" }) : createElement("span", { className: x.cls, [`data-ed-${x.mark}`]: "" }, x.s)))
     );
+  },
+  after(node) {
+    return createElement(Fragment, { key: node.key ?? undefined }, node, createElement("wbr", { "data-ed-link": "" }));
   },
   box(node, children, classes) {
     if (Array.isArray(node)) return children.map((c, i) => (React.isValidElement(c) && c.key == null ? React.cloneElement(c, { key: `sp-${i}` }) : c));
@@ -185,6 +189,7 @@ function markReactSpacing(nodes, options, atBlockStart) {
     atBlockStart,
     punctTrim: options.punctTrim !== false,
     autospace: options.autospace !== false && (options.direction || "horizontal") === "horizontal",
+    linkBreaks: options.linkBreaks !== false && options.joiner !== "wj",
   })[0];
 }
 
@@ -247,7 +252,7 @@ function pushBreak(nodes, key, prevText, next) {
  * punctuation-trim and 和欧アキ marks as `formatEditorialHtml` (`punctTrim`, `autospace`). An opening bracket at the very
  * start is left alone: only the caller knows whether the nodes start a block.
  * The soft folds of the 語 level (`<wbr data-ed-soft />`) are part of the markup; the stylesheet decides whether
- * they are live (`softBreaks: false` leaves them out).
+ * they are live (`softBreaks: false` leaves them out). `linkBreaks: false` leaves out the folds in long URLs.
  */
 export function renderEditorialNodes(rawText, options = {}) {
   const nodes = renderBodyNodes(rawText, options);
@@ -518,6 +523,7 @@ export function EditorialText({
   breakLevel,
   softBreaks = true,
   innerBreaks = true,
+  linkBreaks = true,
   tone,
   tracking,
   darkMode = false,
@@ -552,6 +558,7 @@ export function EditorialText({
         direction,
         softBreaks,
         innerBreaks,
+        linkBreaks: linkBreaks && !NO_LINK_TAG_RE.test(as),
         joiner,
         punctTrim,
         autospace,
@@ -561,7 +568,7 @@ export function EditorialText({
   return createElement(
     as,
     props,
-    renderBodyChildren(as, children, { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks, innerBreaks, joiner, punctTrim, autospace })
+    renderBodyChildren(as, children, { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks, innerBreaks, linkBreaks: linkBreaks && !NO_LINK_TAG_RE.test(as), joiner, punctTrim, autospace })
   );
 }
 
@@ -577,6 +584,7 @@ export function EditorialLead({
   joiner,
   punctTrim = true,
   autospace = true,
+  linkBreaks = true,
   vertical = false,
   preset,
   tone = "neutral",
@@ -616,24 +624,22 @@ export function EditorialLead({
         darkMode,
         fontSizePx,
         joiner,
+        linkBreaks,
       })
     );
   }
-  return createElement(
-    as,
-    props,
-    transformChildren(children, "lead", {
-      protect,
-      minTailChars: effMinTail,
-      waoIsolate,
-      tcy,
-      direction,
-      tone,
-      darkMode,
-      fontSizePx,
-      joiner,
-    })
-  );
+  const nodes = transformChildren(children, "lead", {
+    protect,
+    minTailChars: effMinTail,
+    waoIsolate,
+    tcy,
+    direction,
+    tone,
+    darkMode,
+    fontSizePx,
+    joiner,
+  });
+  return createElement(as, props, markReactSpacing(nodes, { punctTrim: false, autospace: false, linkBreaks, joiner }, false));
 }
 
 /**
@@ -696,13 +702,14 @@ export function EditorialHeading({
     joiner,
     punctTrim,
     autospace,
+    linkBreaks: false,
   };
 
   const plainHeading = htmlMode ? plainChildrenText(children) : null;
   if (plainHeading !== null) {
     const text = normalizeJapaneseKana(plainHeading);
     if (!optical) {
-      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, joiner, punctTrim, autospace }));
+      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, joiner, punctTrim, autospace, linkBreaks: false }));
     }
     return htmlHost(
       as,

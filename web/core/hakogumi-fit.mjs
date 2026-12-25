@@ -202,6 +202,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
   const maxCompressionEm = typeof opts.maxCompressionEm === "number" ? opts.maxCompressionEm : -0.02;
   const softBreakCost = typeof opts.softBreakCost === "number" ? opts.softBreakCost : 0.012;
   const innerBreakCost = typeof opts.innerBreakCost === "number" ? opts.innerBreakCost : 0.4;
+  const linkBreakCost = typeof opts.linkBreakCost === "number" ? opts.linkBreakCost : LINK_BREAK_COST;
 
   if (N < 2 || M < N || contentDimPx <= 0 || fontSizePx <= 0) return null;
 
@@ -319,6 +320,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
           // Ending a line at an inner fold splits a word (`問い／合わせ`): a last resort, worth it only where it takes
           // a line out of the range the river surcharges above punish.
           if (segments[j].innerAfter) cost += innerBreakCost;
+          if (segments[j].linkAfter) cost += linkBreakCost;
           if (cost < dp[line][j]) {
             dp[line][j] = cost;
             prevBreak[line][j] = i - 1;
@@ -369,6 +371,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
     let minExtra = 0;
     let protectedSplits = 0;
     let innerSplits = 0;
+    let linkSplits = 0;
     let sStart = 0;
     for (let l = 0; l < N; l++) {
       const sEnd = l < N - 1 ? breaks[l] : M - 1;
@@ -377,6 +380,7 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
       if (l < N - 1) {
         if (segments[sEnd].insideProtectedAfter) protectedSplits++;
         if (segments[sEnd].innerAfter) innerSplits++;
+        if (segments[sEnd].linkAfter) linkSplits++;
         if (!info.allCode && info.visLen >= 4) validExps.push(info.expEm);
         if (!info.allCode && info.visLen >= 2) {
           if (info.expEm > maxStretch) maxStretch = info.expEm;
@@ -414,7 +418,8 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
       widowPen +
       meanPen +
       protectedSplits * 0.002 +
-      innerSplits * innerBreakCost;
+      innerSplits * innerBreakCost +
+      linkSplits * linkBreakCost;
 
     if (!bestResult || trueObj < bestResult.trueObj - 1e-9) {
       bestResult = {
@@ -433,6 +438,12 @@ export function solveKnuthPlassLineBreaks(segments, opts = {}) {
 
   return bestResult;
 }
+
+/**
+ * What a break at a link fold (`report.／pdf`) costs a plan, in squared em like the openings of its lines: a space or a
+ * `/` is taken instead where the lines come out about as closed.
+ */
+const LINK_BREAK_COST = 0.03;
 
 /**
  * A line with two places to open is weighed as if it had three, one with a single place as if it had 2.5: wide as they
@@ -493,9 +504,9 @@ export function lineOpening(line, fontSizePx, opts = {}) {
  * `allowanceEm` (`seenOpening`), or as little past it as any plan with `targetLines` lines allows; (2) the same for the widest glyph
  * advance (`peakEm`); (3) among those plans, the most even one.
  *
- * @param {Array<{ startPx: number, endPx: number, fitEndPx?: number, coreLen: number, units: number, seams: number, spaces: number, firstUnit: boolean, lastUnit: boolean, spaceAfter?: boolean, softAfter?: boolean, innerAfter?: boolean, codeAfter?: boolean, codeSpaces?: number, tracked?: number }>} segments
+ * @param {Array<{ startPx: number, endPx: number, fitEndPx?: number, coreLen: number, units: number, seams: number, spaces: number, firstUnit: boolean, lastUnit: boolean, spaceAfter?: boolean, softAfter?: boolean, innerAfter?: boolean, linkAfter?: boolean, codeAfter?: boolean, codeSpaces?: number, tracked?: number }>} segments
  *        `tracked`: characters the paragraph's own tracking reaches. `codeAfter`: a space inside a `<code>` follows
- * @param {{ targetLines: number, contentDimPx: number, fontSizePx: number, textIndentPx?: number, minLastCore?: number, allowanceEm?: number, afterUnitsOnly?: boolean, safetyMarginPx?: number, softBreakCost?: number, innerBreakCost?: number, wholeWords?: boolean, offsetPx?: number }} opts
+ * @param {{ targetLines: number, contentDimPx: number, fontSizePx: number, textIndentPx?: number, minLastCore?: number, allowanceEm?: number, afterUnitsOnly?: boolean, safetyMarginPx?: number, softBreakCost?: number, innerBreakCost?: number, linkBreakCost?: number, wholeWords?: boolean, offsetPx?: number }} opts
  *        `wholeWords`: never break inside a word. `offsetPx`: tracking the plan will be set with, on top of the measured
  *        widths. It decides what fits, and it opens a line as the justification does, so it counts as opening
  * @returns {{ breaks: number[], lineRanges: number[][], maxOpenEm: number, maxSeenEm: number, maxPeakEm: number, cost: number } | null}
@@ -511,6 +522,7 @@ export function solveBreaksWithinAllowance(segments, opts = {}) {
   const maxFit = W - (Number.isFinite(opts.safetyMarginPx) ? opts.safetyMarginPx : Math.max(1, fs * 0.08));
   const softCost = Number.isFinite(opts.softBreakCost) ? opts.softBreakCost : 0.012;
   const innerCost = Number.isFinite(opts.innerBreakCost) ? opts.innerBreakCost : 0.4;
+  const linkCost = Number.isFinite(opts.linkBreakCost) ? opts.linkBreakCost : LINK_BREAK_COST;
   const offsetPx = Number.isFinite(opts.offsetPx) ? opts.offsetPx : 0;
 
   // Every line a plan may use: `lines[i]` = the lines that start at segment i, `tail[i]` = segments i… fit as the last one
@@ -541,7 +553,7 @@ export function solveBreaksWithinAllowance(segments, opts = {}) {
       if (opts.wholeWords && g.innerAfter) continue;
       const slackPx = W - (g.endPx - segments[i].startPx + indent);
       const o = _openingWithOffset({ ...L, slackPx, endsWithUnit: g.lastUnit, tracked }, fs, offsetPx, opts);
-      const fold = g.softAfter || g.codeAfter ? softCost : g.innerAfter ? innerCost : 0;
+      const fold = g.softAfter || g.codeAfter ? softCost : g.innerAfter ? innerCost : g.linkAfter ? linkCost : 0;
       // The widest advance of a line with few places weighs as little as the line itself
       const peak = o.openEm > 0 ? o.peakEm * (o.seenEm / o.openEm) : o.peakEm;
       lines[i].push({ j, open: o.openEm, seen: o.seenEm, peak, cost: o.seenEm * o.seenEm + fold });
@@ -723,7 +735,7 @@ export function unwrapLastLineSpans(el) {
  * Unwrap all Stage 2 Knuth-Plass `<span data-ed-kp-join="1">` glue spans, restore suppressed
  * `<wbr data-ed-kp-wbr="1">` nodes, and (unless `keepCodeMitigation` is set) remove oversized
  * `<code>` soft-break `<wbr data-ed-kp-codewbr="1">` hints and CSS `data-ed-kp-codewrap="1"` fallbacks.
- * Soft folds taken back by Stage 0 (`<wbr data-ed-soft="off">`) are put back too unless `keepSoftFolds` is set.
+ * Soft folds taken back by Stage 0 (`<wbr data-ed-soft="off">`) and link folds are put back too unless `keepSoftFolds` is set.
  */
 export function unwrapParagraphBalance(el, opts = {}) {
   if (!el || !el.querySelectorAll) return 0;
@@ -788,7 +800,11 @@ export function unwrapParagraphBalance(el, opts = {}) {
     if (typeof p.normalize === "function") p.normalize();
   }
   // Soft folds the fitter took back (Stage 0) are runtime state too; the fitter's own mid-run calls keep them.
-  if (!opts.keepSoftFolds) count += unwrapSoftFolds(el);
+  if (!opts.keepSoftFolds) {
+    count += unwrapSoftFolds(el);
+    // (the fitter sets a paragraph with its link folds and without: which of the two is not for a stage to change)
+    if (!opts.keepLinkFolds) count += _setLinkFolds(el, false);
+  }
   return count;
 }
 
@@ -1440,6 +1456,16 @@ function _codeWord(code, node, start, end) {
   return { from: texts[i], start: from, to: texts[j], end: to };
 }
 
+/** Is this link fold (`<wbr data-ed-link>`) live: at a level that has them, and not taken back by the fitter? */
+function _isLiveLink(w) {
+  return w.getAttribute("data-ed-link") !== "off" && (w.hasAttribute("data-ed-kp-wbr") || getComputedStyle(w).display !== "none");
+}
+
+/** A Latin word a line may break in (`report.／pdf`) is not one piece to the composer. */
+function _holdsLiveLink(el) {
+  return el.matches(".ed-latin") && Array.from(el.querySelectorAll("wbr[data-ed-link]")).some(_isLiveLink);
+}
+
 function _isElementHidden(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.matches("pre, svg, rt, rp, .ed-sr-only, .sr-only, script, style")) return true;
@@ -1459,7 +1485,8 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
   const offerCode = Boolean(extractOpts.codeFolds);
   const isDeadSoft = (w) =>
     (w.hasAttribute("data-ed-soft") && (!softLive || w.getAttribute("data-ed-soft") === "off")) ||
-    (w.hasAttribute("data-ed-inner") && !offerInner && w.getAttribute("data-ed-inner") !== "on");
+    (w.hasAttribute("data-ed-inner") && !offerInner && w.getAttribute("data-ed-inner") !== "on") ||
+    (w.hasAttribute("data-ed-link") && !_isLiveLink(w));
 
   const segs = [];
   const bounds = [];
@@ -1523,6 +1550,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         pendingBound.wbrs.push(meta.node);
         if (meta.node.hasAttribute("data-ed-soft")) pendingBound.soft = true;
         if (meta.node.hasAttribute("data-ed-inner")) pendingBound.inner = true;
+        if (meta.node.hasAttribute("data-ed-link")) pendingBound.link = true;
       }
       if (type === "space") pendingBound.hasSpace = true;
       if (type === "punct") pendingBound.hasPunct = true;
@@ -1577,6 +1605,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
         const isOpaque =
           !isOpenSplit &&
           !isOpenCode &&
+          !_holdsLiveLink(child) &&
           (child.matches(_KP_OPAQUE_SEL) || (isProtectedInline && !/[ \t\r\n]/.test(childText)));
 
         if (isOpaque) {
@@ -1674,6 +1703,7 @@ function _extractParagraphSegments(el, gSeg, range, isVertical, contentDimPx = 0
     segs[b].insideProtectedAfter = bounds[b].insideProtected;
     segs[b].softAfter = Boolean(bounds[b].soft);
     segs[b].innerAfter = Boolean(bounds[b].inner) && !bounds[b].soft && !bounds[b].hasSpace && !bounds[b].hasPunct;
+    segs[b].linkAfter = Boolean(bounds[b].link);
   }
 
   const spans = _measuredOnce(el, `segments ${offerInner} ${offerCode} ${contentDimPx}`, () => _measureSegments(el, segs, range, isVertical, contentDimPx));
@@ -1878,6 +1908,12 @@ function _applyParagraphBalance(el, extracted, solution, contentDimPx, { strict 
       const first = { node: startNode, start: firstPart.el ? 0 : firstPart.startU16 };
       const last = { node: endNode, end: lastPart.el ? 0 : lastPart.endU16 };
       _joinRun(el, first, last, { closed: true });
+      continue;
+    }
+
+    // Nor is a Latin word taken in whole where the line starts or ends at a link fold in it
+    if ((sStart > 0 && segs[sStart - 1].linkAfter) || segs[sEnd].linkAfter) {
+      _joinRun(el, { node: startNode, start: firstPart.el ? 0 : firstPart.startU16 }, { node: endNode, end: lastPart.el ? 0 : lastPart.endU16 }, { closed: true });
       continue;
     }
 
@@ -2181,7 +2217,7 @@ function _countSegmentGaps(segs, gSeg, el, fs) {
       } else add(part.node, part.startU16, part.endU16);
     }
     // A line that ends here still holds the 1/8 em 和欧アキ of its last box while the browser breaks the line
-    const aki = lastNode && lastNode.parentElement ? lastNode.parentElement.closest(".ed-as-e") : null;
+    const aki = lastNode && !seg.linkAfter && lastNode.parentElement ? lastNode.parentElement.closest(".ed-as-e") : null;
     if (aki && el.contains(aki)) seg.fitEndPx = seg.endPx + fs * 0.125;
   }
 }
@@ -2216,8 +2252,15 @@ function _naturalLines(el, gSeg, range, isVertical) {
       return { hard, endPx, edgePx, hungFromPx, units, endsWithUnit, codeSpaces, seams, places, spaces: L.spaces.length, tracked };
     });
     const { fontSizePx } = geo;
+    // A word wider than the column, cut where its line happened to end
+    const cuts = geo.lines.filter((L, i) => {
+      const a = i && geo.lines[i - 1].items[geo.lines[i - 1].items.length - 1];
+      const b = L.items[0];
+      return a && b && a.node === b.node && /[a-z0-9]$/i.test(_itemText(a)) && /^[a-z0-9]/i.test(_itemText(b)) && a.start + _itemText(a).length === b.start;
+    }).length;
     return {
       lines,
+      cuts,
       fontSizePx,
       fill: computeLineOpenings(geo.lines, geo.edge, fontSizePx),
       lastCore: geo.lines.length ? _stripCorePunct(_lineText(geo.lines[geo.lines.length - 1])).length : 0,
@@ -2226,16 +2269,16 @@ function _naturalLines(el, gSeg, range, isVertical) {
 }
 
 function _openingsNow(el, gSeg, range, isVertical, offsetEm) {
-  const { lines: set, fontSizePx, lastCore } = _naturalLines(el, gSeg, range, isVertical);
+  const { lines: set, fontSizePx, lastCore, cuts } = _naturalLines(el, gSeg, range, isVertical);
   const hangs = /end/.test(getComputedStyle(el).hangingPunctuation || "");
   const afterUnitsOnly = _ideographJustifyCache === false;
   const offsetPx = offsetEm * fontSizePx;
   const lines = set.map((L, i) => {
-    if (i === set.length - 1 || L.hard) return { openEm: 0, peakEm: 0, seenEm: 0 };
+    if (i === set.length - 1 || L.hard) return { openEm: 0, peakEm: 0, seenEm: 0, places: L.places };
     const line = { ...L, slackPx: L.edgePx - L.endPx + offsetPx * L.tracked };
     const o = _openingWithOffset(line, fontSizePx, offsetPx, { afterUnitsOnly });
     // (`places`: every place between two things on the line, whether this browser widens there or not)
-    return { ...o, peakEm: o.openEm > 0 ? o.peakEm * (o.seenEm / o.openEm) : o.peakEm, spreadEm: seenOpening(line.slackPx / fontSizePx, L.places, L.codeSpaces) };
+    return { ...o, places: L.places, peakEm: o.openEm > 0 ? o.peakEm * (o.seenEm / o.openEm) : o.peakEm, spreadEm: seenOpening(line.slackPx / fontSizePx, L.places, L.codeSpaces) };
   });
   return {
     lines,
@@ -2248,6 +2291,7 @@ function _openingsNow(el, gSeg, range, isVertical, offsetEm) {
     // glyph before it on a whole pixel
     fitsHanging: set.every((L) => L.endPx <= L.edgePx + 0.5 || (hangs && L.hungFromPx <= L.edgePx + 1)),
     lastCore,
+    cuts,
   };
 }
 
@@ -2472,7 +2516,7 @@ function _joinRun(el, first, last, { closed = false } = {}) {
     let top = null;
     for (let p = node.parentElement; p && p !== el; p = p.parentElement) {
       if (p.tagName === "CODE" && _foldsAtSpaces(p)) continue;
-      const open = closed && p.hasAttribute("data-ed-split") && p.getAttribute("data-ed-split") !== "off";
+      const open = closed && ((p.hasAttribute("data-ed-split") && p.getAttribute("data-ed-split") !== "off") || _holdsLiveLink(p));
       if (!open && p.matches(_KP_PROTECTED_INLINE_SEL)) top = p;
     }
     return top;
@@ -3702,6 +3746,13 @@ export function unwrapSoftFolds(el) {
   return offs.length;
 }
 
+/** Take the link folds of a paragraph out of play, or put them back. Returns how many were changed. */
+function _setLinkFolds(el, off) {
+  const links = Array.from(el.querySelectorAll(off ? 'wbr[data-ed-link]:not([data-ed-link="off"])' : 'wbr[data-ed-link="off"]'));
+  for (const w of links) w.setAttribute("data-ed-link", off ? "off" : "");
+  return links.length;
+}
+
 /**
  * The text in an `inline-block` is not the paragraph's to space: what the fit sets on the paragraph or around the box is
  * kept out of it. Returns how many boxes were changed.
@@ -4298,327 +4349,376 @@ export function fitProseParagraphs(root = typeof document !== "undefined" ? docu
     const asServed = () => {
       unwrapLineFill(el);
       unwrapLastLineSpans(el);
-      unwrapParagraphBalance(el);
+      unwrapParagraphBalance(el, { keepLinkFolds: true });
       if (allowFitOffset) el.style.removeProperty("--ed-fit-offset");
     };
-    let bestDelta = 0;
-    let changed = false;
-    let rawBaseMetrics = null;
-    let postStage1Metrics = null;
+    // How open the lines look as they are set now: asked before the line fill, whose letter spacing would count as text
+    const linked = Array.from(el.querySelectorAll("wbr[data-ed-link]")).some(_isLiveLink);
+    let looks = null;
+    const look = () => {
+      if (!linked) return;
+      const { lines, lastCore, cuts } = _currentOpenings(el, _GRAPHEME_SEG, range, isVertical, parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0);
+      // A line of Latin letters alone ends short, and no line of Japanese text is opened for it (`short`: the most one does)
+      const by = (l) => Math.max(l.seenEm, l.spreadEm || 0);
+      const open = lines.filter((l) => l.places > 0).map(by);
+      const short = Math.max(0, ...lines.filter((l) => !l.places).map(by));
+      looks = { worst: Math.max(0, ...open), sum: open.reduce((acc, v) => acc + v * v, 0), short, lastCore, cuts };
+    };
+    const set = () => {
+      natural = null;
+      let bestDelta = 0;
+      let changed = false;
+      let rawBaseMetrics = null;
+      let postStage1Metrics = null;
 
-    // Stage 0 (opt-in): keep the phrase whole wherever a soft fold is not needed (attributes only, safe on React trees).
-    if (opts.preferPhraseBreaks === true && _softFoldsLive(el) && !_breaksAtCharLevel(el)) {
-      if (_preferPhraseBreaks(el, _GRAPHEME_SEG, range, isVertical, _stretchAllowanceEm(el, opts)) > 0) changed = true;
-    }
-
-    if (allowFitOffset) {
-      el.style.removeProperty("--ed-fit-offset");
-      let base = seen(_measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical));
-      // MF-1: mitigate severe pre-code rivers caused by oversized inline `<code>` identifiers before Stage 1 scoring
-      const mitigated = _mitigateOversizedCodeRivers(
-        el,
-        _GRAPHEME_SEG,
-        range,
-        isVertical,
-        base,
-        isNonReactOrOptIn
-      );
-      if (mitigated) {
-        base = mitigated;
-        changed = true;
+      // Stage 0 (opt-in): keep the phrase whole wherever a soft fold is not needed (attributes only, safe on React trees).
+      if (opts.preferPhraseBreaks === true && _softFoldsLive(el) && !_breaksAtCharLevel(el)) {
+        if (_preferPhraseBreaks(el, _GRAPHEME_SEG, range, isVertical, _stretchAllowanceEm(el, opts)) > 0) changed = true;
       }
-      rawBaseMetrics = base;
-      postStage1Metrics = base;
-      const needsStage1 =
-        base.lineCount >= 2 &&
-        !(
-          base.maxStretch <= 0.14 &&
-          base.minExtra >= -0.02 &&
-          base.lastCoreLen > 3 &&
-          base.pitchSpread <= 0.035
+
+      if (allowFitOffset) {
+        el.style.removeProperty("--ed-fit-offset");
+        let base = seen(_measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical));
+        // MF-1: mitigate severe pre-code rivers caused by oversized inline `<code>` identifiers before Stage 1 scoring
+        const mitigated = _mitigateOversizedCodeRivers(
+          el,
+          _GRAPHEME_SEG,
+          range,
+          isVertical,
+          base,
+          isNonReactOrOptIn
         );
-      if (needsStage1) {
-        let bestScore = scoreHakogumiCandidate(base, 0, base);
-        let bestMetrics = base;
-        const loose = _looseBoxes(el, _flowOf(el), range, isVertical);
-        for (const d of candidates) {
-          el.style.setProperty("--ed-fit-offset", `${d}em`);
-          const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-          // An offset that adds or drops a line would be undone by the layout-shift guard below, and the whole fit
-          // with it. Soft folds make that common (a small squeeze pulls a lone particle up a line), so such an
-          // offset is not a candidate unless reflow is allowed.
-          if (!opts.allowReflow && m.lineCount !== base.lineCount) continue;
-          if (_looseBoxes(el, _flowOf(el), range, isVertical) > loose) continue;
-          const sc = scoreHakogumiCandidate(m, d, base);
-          if (sc < bestScore - 0.015) {
-            bestScore = sc;
-            bestDelta = d;
-            bestMetrics = m;
-            if (
-              m.lineCount === base.lineCount &&
-              m.maxStretch <= 0.135 &&
-              m.minExtra >= -0.015 &&
-              m.lastCoreLen > 3 &&
-              m.pitchSpread <= 0.025 &&
-              Math.abs(d) <= 0.016
-            ) {
-              break;
+        if (mitigated) {
+          base = mitigated;
+          changed = true;
+        }
+        rawBaseMetrics = base;
+        postStage1Metrics = base;
+        const needsStage1 =
+          base.lineCount >= 2 &&
+          !(
+            base.maxStretch <= 0.14 &&
+            base.minExtra >= -0.02 &&
+            base.lastCoreLen > 3 &&
+            base.pitchSpread <= 0.035
+          );
+        if (needsStage1) {
+          let bestScore = scoreHakogumiCandidate(base, 0, base);
+          let bestMetrics = base;
+          const loose = _looseBoxes(el, _flowOf(el), range, isVertical);
+          for (const d of candidates) {
+            el.style.setProperty("--ed-fit-offset", `${d}em`);
+            const m = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+            // An offset that adds or drops a line would be undone by the layout-shift guard below, and the whole fit
+            // with it. Soft folds make that common (a small squeeze pulls a lone particle up a line), so such an
+            // offset is not a candidate unless reflow is allowed.
+            if (!opts.allowReflow && m.lineCount !== base.lineCount) continue;
+            if (_looseBoxes(el, _flowOf(el), range, isVertical) > loose) continue;
+            const sc = scoreHakogumiCandidate(m, d, base);
+            if (sc < bestScore - 0.015) {
+              bestScore = sc;
+              bestDelta = d;
+              bestMetrics = m;
+              if (
+                m.lineCount === base.lineCount &&
+                m.maxStretch <= 0.135 &&
+                m.minExtra >= -0.015 &&
+                m.lastCoreLen > 3 &&
+                m.pitchSpread <= 0.025 &&
+                Math.abs(d) <= 0.016
+              ) {
+                break;
+              }
             }
           }
-        }
 
-        // Character level: an offset that sends a word (`git branch ｜-d`) to the next line can leave the line before it
-        // wider open than the browser's own setting, past the allowance. No later stage closes it there
-        if (bestDelta !== 0 && el.querySelector("code") && _breaksAtCharLevel(el)) {
-          const openAt = (d) => {
-            if (d === 0) el.style.removeProperty("--ed-fit-offset");
-            else el.style.setProperty("--ed-fit-offset", `${d}em`);
-            return _currentOpenings(el, _GRAPHEME_SEG, range, isVertical, d).maxOpenEm;
-          };
-          const open = openAt(bestDelta);
-          if (open > _stretchAllowanceEm(el, opts) + 1e-3 && open > openAt(0) + 1e-3) bestDelta = 0;
-        }
+          // Character level: an offset that sends a word (`git branch ｜-d`) to the next line can leave the line before it
+          // wider open than the browser's own setting, past the allowance. No later stage closes it there
+          if (bestDelta !== 0 && el.querySelector("code") && _breaksAtCharLevel(el)) {
+            const openAt = (d) => {
+              if (d === 0) el.style.removeProperty("--ed-fit-offset");
+              else el.style.setProperty("--ed-fit-offset", `${d}em`);
+              return _currentOpenings(el, _GRAPHEME_SEG, range, isVertical, d).maxOpenEm;
+            };
+            const open = openAt(bestDelta);
+            if (open > _stretchAllowanceEm(el, opts) + 1e-3 && open > openAt(0) + 1e-3) bestDelta = 0;
+          }
 
-        if (bestDelta !== 0) {
-          el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
-          postStage1Metrics = bestMetrics;
+          if (bestDelta !== 0) {
+            el.style.setProperty("--ed-fit-offset", `${bestDelta}em`);
+            postStage1Metrics = bestMetrics;
+            changed = true;
+          } else {
+            el.style.removeProperty("--ed-fit-offset");
+          }
+        }
+      } else {
+        const base = seen(_measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical));
+        const mitigated = _mitigateOversizedCodeRivers(
+          el,
+          _GRAPHEME_SEG,
+          range,
+          isVertical,
+          base,
+          isNonReactOrOptIn || balanceOpt === "force"
+        );
+        if (mitigated) {
+          postStage1Metrics = mitigated;
           changed = true;
         } else {
-          el.style.removeProperty("--ed-fit-offset");
+          postStage1Metrics = base;
         }
       }
-    } else {
-      const base = seen(_measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical));
-      const mitigated = _mitigateOversizedCodeRivers(
-        el,
-        _GRAPHEME_SEG,
-        range,
-        isVertical,
-        base,
-        isNonReactOrOptIn || balanceOpt === "force"
-      );
-      if (mitigated) {
-        postStage1Metrics = mitigated;
-        changed = true;
-      } else {
-        postStage1Metrics = base;
-      }
-    }
 
-    const canBalanceParagraph =
-      balanceOpt === "force" || (balanceOpt !== false && isNonReactOrOptIn);
-    if (canBalanceParagraph) {
-      const stage2Base = postStage1Metrics || _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-      const afterAtDelta = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, stage2Base, opts);
-      if (afterAtDelta) changed = true;
+      const canBalanceParagraph =
+        balanceOpt === "force" || (balanceOpt !== false && isNonReactOrOptIn);
+      if (canBalanceParagraph) {
+        const stage2Base = postStage1Metrics || _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+        const afterAtDelta = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, stage2Base, opts);
+        if (afterAtDelta) changed = true;
 
-      // Synergy check: if Stage 1 shifted `--ed-fit-offset` away from 0em and Stage 2 at that delta
-      // either couldn't apply or still leaves noticeable dispersion, also compare against Stage 2 at 0em
-      // (and, for high-dispersion blocks, compact positive/negative anchors) keeping the lowest-scoring valid plan.
-      const curAfter = afterAtDelta || stage2Base;
-      if (allowFitOffset && rawBaseMetrics && (!afterAtDelta || curAfter.pitchSpread > 0.05 || curAfter.maxStretch > 0.14)) {
-        let bestComboDelta = bestDelta;
-        let bestComboBalanced = Boolean(afterAtDelta);
-        let bestComboScore = scoreHakogumiCandidate(curAfter, bestDelta, rawBaseMetrics);
-        let bestComboBase = stage2Base;
+        // Synergy check: if Stage 1 shifted `--ed-fit-offset` away from 0em and Stage 2 at that delta
+        // either couldn't apply or still leaves noticeable dispersion, also compare against Stage 2 at 0em
+        // (and, for high-dispersion blocks, compact positive/negative anchors) keeping the lowest-scoring valid plan.
+        const curAfter = afterAtDelta || stage2Base;
+        if (allowFitOffset && rawBaseMetrics && (!afterAtDelta || curAfter.pitchSpread > 0.05 || curAfter.maxStretch > 0.14)) {
+          let bestComboDelta = bestDelta;
+          let bestComboBalanced = Boolean(afterAtDelta);
+          let bestComboScore = scoreHakogumiCandidate(curAfter, bestDelta, rawBaseMetrics);
+          let bestComboBase = stage2Base;
 
-        const altDeltas = [];
-        if (bestDelta !== 0) altDeltas.push(0);
-        if (curAfter.pitchSpread > 0.08 || curAfter.maxStretch > 0.22) {
-          for (const ad of [-0.024, 0.022, 0.042]) {
-            if (ad !== bestDelta && !altDeltas.includes(ad)) altDeltas.push(ad);
+          const altDeltas = [];
+          if (bestDelta !== 0) altDeltas.push(0);
+          if (curAfter.pitchSpread > 0.08 || curAfter.maxStretch > 0.22) {
+            for (const ad of [-0.024, 0.022, 0.042]) {
+              if (ad !== bestDelta && !altDeltas.includes(ad)) altDeltas.push(ad);
+            }
+          }
+
+          for (let ai = 0; ai < altDeltas.length; ai++) {
+            const ad = altDeltas[ai];
+            unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+            if (ad === 0) el.style.removeProperty("--ed-fit-offset");
+            else el.style.setProperty("--ed-fit-offset", `${ad}em`);
+            const altBase = ad === 0 ? rawBaseMetrics : _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+            if (altBase.lineCount !== rawBaseMetrics.lineCount) continue;
+            const altAfter = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, altBase, opts);
+            if (altAfter) {
+              const altScore = scoreHakogumiCandidate(altAfter, ad, rawBaseMetrics);
+              if (altScore < bestComboScore - 0.015) {
+                bestComboScore = altScore;
+                bestComboDelta = ad;
+                bestComboBalanced = true;
+                bestComboBase = altBase;
+              }
+            }
+          }
+
+          // Restore winning (delta, Stage 2) combination cleanly
+          unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+          if (bestComboDelta === 0) el.style.removeProperty("--ed-fit-offset");
+          else el.style.setProperty("--ed-fit-offset", `${bestComboDelta}em`);
+          if (bestComboBalanced) {
+            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, bestComboBase, opts);
+            changed = true;
+          }
+          bestDelta = bestComboDelta;
+        }
+
+        const hasPlan = () => el.querySelector('span[data-ed-kp-join="1"], wbr[data-ed-kp-wbr="1"]') !== null;
+        // Sets the plan chosen so far again after a trial took it out of the DOM
+        let redo = (more) => _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical), opts, more);
+        const balance = redo;
+
+        // Stage 2b: a line still opens past the level's allowance → choose the breaks with that line first
+        let applyWithin = null;
+        let innerWanted = false;
+        if (_softFoldsLive(el) && !_breaksAtCharLevel(el)) {
+          const soFar = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+          innerWanted = _wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, soFar, opts);
+          const wasBalanced = hasPlan();
+          const deltas = allowFitOffset ? [bestDelta, 0, -0.008, -0.016, 0.008].filter((d, i, a) => a.indexOf(d) === i && Math.abs(d) <= Math.max(fitCap, Math.abs(bestDelta)) + 1e-9) : [bestDelta];
+          const within = _applyBreaksWithinAllowance(el, _GRAPHEME_SEG, range, isVertical, stage2Base.contentDimPx, deltas, opts);
+          if (within) {
+            applyWithin = within.apply;
+            bestDelta = within.delta;
+            innerWanted = innerWanted && within.wide;
+            changed = true;
+            redo = within.apply;
+          } else if (wasBalanced && !hasPlan()) {
+            redo();
           }
         }
 
-        for (let ai = 0; ai < altDeltas.length; ai++) {
-          const ad = altDeltas[ai];
-          unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
-          if (ad === 0) el.style.removeProperty("--ed-fit-offset");
-          else el.style.setProperty("--ed-fit-offset", `${ad}em`);
-          const altBase = ad === 0 ? rawBaseMetrics : _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-          if (altBase.lineCount !== rawBaseMetrics.lineCount) continue;
-          const altAfter = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, altBase, opts);
-          if (altAfter) {
-            const altScore = scoreHakogumiCandidate(altAfter, ad, rawBaseMetrics);
-            if (altScore < bestComboScore - 0.015) {
-              bestComboScore = altScore;
-              bestComboDelta = ad;
-              bestComboBalanced = true;
-              bestComboBase = altBase;
+        // Inner folds (`問い／合わせ`): a word is split only where the best setting that keeps every word whole, the one
+        // just chosen, still opens a line past the level's allowance. The composer then plans the whole paragraph
+        // again with those folds on offer, at the chosen offset and at none; line count and block size stay.
+        if (opts.innerFolds !== false && el.querySelector("wbr[data-ed-inner]")) {
+          const whole = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+          if (innerWanted || _wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, whole, opts)) {
+            const wasBalanced = hasPlan();
+            const setDelta = (d) => {
+              unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+              if (d === 0) el.style.removeProperty("--ed-fit-offset");
+              else el.style.setProperty("--ed-fit-offset", `${d}em`);
+              return _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
+            };
+            let best = null;
+            for (const d of allowFitOffset && bestDelta !== 0 ? [bestDelta, 0] : [bestDelta]) {
+              const base = setDelta(d);
+              if (base.lineCount !== whole.lineCount) continue;
+              const after = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
+              if (!after) continue;
+              const score = scoreHakogumiCandidate(after, d, rawBaseMetrics || base);
+              if (!best || score < best.score - 0.015) best = { d, score };
+            }
+            const base = setDelta(best ? best.d : bestDelta);
+            if (best) {
+              _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
+              bestDelta = best.d;
+              changed = true;
+              redo = () => balance({ mustBeat: whole });
+            } else if (applyWithin) {
+              applyWithin();
+            } else if (wasBalanced) {
+              _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts);
             }
           }
         }
 
-        // Restore winning (delta, Stage 2) combination cleanly
-        unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
-        if (bestComboDelta === 0) el.style.removeProperty("--ed-fit-offset");
-        else el.style.setProperty("--ed-fit-offset", `${bestComboDelta}em`);
-        if (bestComboBalanced) {
-          _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, bestComboBase, opts);
-          changed = true;
-        }
-        bestDelta = bestComboDelta;
-      }
-
-      const hasPlan = () => el.querySelector('span[data-ed-kp-join="1"], wbr[data-ed-kp-wbr="1"]') !== null;
-      // Sets the plan chosen so far again after a trial took it out of the DOM
-      let redo = (more) => _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical), opts, more);
-      const balance = redo;
-
-      // Stage 2b: a line still opens past the level's allowance → choose the breaks with that line first
-      let applyWithin = null;
-      let innerWanted = false;
-      if (_softFoldsLive(el) && !_breaksAtCharLevel(el)) {
-        const soFar = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-        innerWanted = _wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, soFar, opts);
-        const wasBalanced = hasPlan();
-        const deltas = allowFitOffset ? [bestDelta, 0, -0.008, -0.016, 0.008].filter((d, i, a) => a.indexOf(d) === i && Math.abs(d) <= Math.max(fitCap, Math.abs(bestDelta)) + 1e-9) : [bestDelta];
-        const within = _applyBreaksWithinAllowance(el, _GRAPHEME_SEG, range, isVertical, stage2Base.contentDimPx, deltas, opts);
-        if (within) {
-          applyWithin = within.apply;
-          bestDelta = within.delta;
-          innerWanted = innerWanted && within.wide;
-          changed = true;
-          redo = within.apply;
-        } else if (wasBalanced && !hasPlan()) {
-          redo();
-        }
-      }
-
-      // Inner folds (`問い／合わせ`): a word is split only where the best setting that keeps every word whole, the one
-      // just chosen, still opens a line past the level's allowance. The composer then plans the whole paragraph
-      // again with those folds on offer, at the chosen offset and at none; line count and block size stay.
-      if (opts.innerFolds !== false && el.querySelector("wbr[data-ed-inner]")) {
-        const whole = _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-        if (innerWanted || _wantsInnerFolds(el, _GRAPHEME_SEG, range, isVertical, whole, opts)) {
+        if (_softFoldsLive(el) && !_breaksAtCharLevel(el)) {
           const wasBalanced = hasPlan();
-          const setDelta = (d) => {
-            unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
-            if (d === 0) el.style.removeProperty("--ed-fit-offset");
-            else el.style.setProperty("--ed-fit-offset", `${d}em`);
-            return _measureParagraphHakogumi(el, _GRAPHEME_SEG, range, isVertical);
-          };
-          let best = null;
-          for (const d of allowFitOffset && bestDelta !== 0 ? [bestDelta, 0] : [bestDelta]) {
-            const base = setDelta(d);
-            if (base.lineCount !== whole.lineCount) continue;
-            const after = _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
-            if (!after) continue;
-            const score = scoreHakogumiCandidate(after, d, rawBaseMetrics || base);
-            if (!best || score < best.score - 0.015) best = { d, score };
-          }
-          const base = setDelta(best ? best.d : bestDelta);
-          if (best) {
-            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts, { mustBeat: whole });
-            bestDelta = best.d;
+          const deltas = allowFitOffset ? [0, -0.008, -0.016].filter((d) => -d <= fitCap + 1e-9) : [0];
+          if (_closeWidestLine(el, _GRAPHEME_SEG, range, isVertical, stage2Base.contentDimPx, deltas, opts)) {
+            bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
             changed = true;
-            redo = () => balance({ mustBeat: whole });
-          } else if (applyWithin) {
-            applyWithin();
-          } else if (wasBalanced) {
-            _applyKnuthPlassBalance(el, _GRAPHEME_SEG, range, isVertical, base, opts);
+          } else if (wasBalanced && !hasPlan()) {
+            redo();
           }
         }
-      }
 
-      if (_softFoldsLive(el) && !_breaksAtCharLevel(el)) {
-        const wasBalanced = hasPlan();
-        const deltas = allowFitOffset ? [0, -0.008, -0.016].filter((d) => -d <= fitCap + 1e-9) : [0];
-        if (_closeWidestLine(el, _GRAPHEME_SEG, range, isVertical, stage2Base.contentDimPx, deltas, opts)) {
+        // Character level: a last line of one character gets company
+        const offsets = allowFitOffset ? [0, 0.008, 0.016].filter((d) => d <= fitCap + 1e-9) : [];
+        if (_breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts, offsets)) {
           bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
           changed = true;
-        } else if (wasBalanced && !hasPlan()) {
-          redo();
         }
       }
 
-      // Character level: a last line of one character gets company
-      const offsets = allowFitOffset ? [0, 0.008, 0.016].filter((d) => d <= fitCap + 1e-9) : [];
-      if (_breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts, offsets)) {
-        bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
-        changed = true;
-      }
-    }
-
-    // Whatever stands in the paragraph, setting it anew must not leave it looking more open than the browser had it,
-    // past the allowance of its preset: every stage weighs its own work, and this one looks at what they left together.
-    // The paragraph is held against itself as a whole (its worst line, by `seenOpening`): a line of Latin letters that
-    // now ends an em shorter is no reason to give back a line of Japanese text that is closed
-    const settled = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
-    const worst = (r) => (r ? Math.max(r.maxSeenEm, r.maxSpreadEm) : 0);
-    const wider = (now) => worst(now) > Math.max(allowance, worst(natural)) + 0.01;
-    if (changed && wider(_currentOpenings(el, _GRAPHEME_SEG, range, isVertical, settled))) {
-      asServed();
-      bestDelta = 0;
-      changed = false;
-      const offsets = allowFitOffset ? [0, 0.008, 0.016].filter((d) => d <= fitCap + 1e-9) : [];
-      if (canBalanceParagraph && _breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts, offsets)) {
-        bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
-        changed = true;
-      }
-    }
-
-    const canWrapLastLine =
-      matchLastLineOpt === "force" || (matchLastLineOpt !== false && isNonReactOrOptIn);
-    if (canWrapLastLine) {
-      if (_applyLastLinePitchMatch(el, _GRAPHEME_SEG, range, isVertical, bestDelta, opts)) {
-        changed = true;
-      }
-    }
-
-    // Stage 4: fill lines the browser left short of the edge (WebKit does not widen gaps between ideographs).
-    const lineFillOpt = opts.lineFill !== undefined ? opts.lineFill : true;
-    const canFillLines = lineFillOpt === "force" || (lineFillOpt !== false && isNonReactOrOptIn);
-    if (canFillLines && _trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
-    if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
-      if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
-    }
-
-    // Never move the content below: if fitting changed the paragraph's block size (a line more or fewer), fall
-    // back to the natural setting. Fitting is a refinement and must not cost layout shift (CLS).
-    if (!opts.allowReflow) {
-      // The font of a `<code>` makes its line a fraction of a pixel taller (0.6px for the monospace default at 17px), so
-      // the size also tells how many lines hold one. That is no line more or fewer, and browsers count a layout shift
-      // from 3px on
-      const room = el.querySelector("code") ? 2.9 : 0.5;
-      const moved = () => {
-        return Math.abs(_blockSizeOf(el, isVertical) - shownBlockPx) > room;
-      };
-      if (moved()) {
-        // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out
-        // from scratch: have it do so before believing the size
-        const ws = el.style.wordSpacing;
-        el.style.wordSpacing = "0.01px";
-        moved();
-        el.style.wordSpacing = ws;
-      }
-      if (moved()) {
-        // The oversized-<code> break hints stay: they remove a visible hole in the line before the code, which is a
-        // defect, not a refinement (prekern_html.mjs bakes them in, so static pages do not shift at all).
-        unwrapLineFill(el);
-        unwrapLastLineSpans(el);
-        unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
-        unwrapSoftFolds(el);
-        el.style.removeProperty("--ed-fit-offset");
-        changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
-        // The natural setting still has to reach the edge where the browser does not justify Japanese: the line
-        // fill never moves a break (it takes itself back if one would move), so it is safe to run here.
-        if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
-          if (_trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
-          if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
-        }
-      }
-    }
-
-    // A box that takes its width from the text in it (a table cell, an `auto` column of a grid, `fit-content`) would take
-    // a new one from what the fit adds, and the text beside it would move
-    const resized = () => inlineSizes().some((x, i) => Math.abs(x - shownInline[i]) > 1);
-    if (resized()) {
-      asServed();
-      changed = canFillLines && !_browserJustifiesIdeographs() && _applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts);
-      if (changed && resized()) {
-        unwrapLineFill(el);
+      // Whatever stands in the paragraph, setting it anew must not leave it looking more open than the browser had it,
+      // past the allowance of its preset: every stage weighs its own work, and this one looks at what they left together.
+      // The paragraph is held against itself as a whole (its worst line, by `seenOpening`): a line of Latin letters that
+      // now ends an em shorter is no reason to give back a line of Japanese text that is closed
+      const settled = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
+      const worst = (r) => (r ? Math.max(r.maxSeenEm, r.maxSpreadEm) : 0);
+      const wider = (now) => worst(now) > Math.max(allowance, worst(natural)) + 0.01;
+      if (changed && wider(_currentOpenings(el, _GRAPHEME_SEG, range, isVertical, settled))) {
+        asServed();
+        bestDelta = 0;
         changed = false;
+        const offsets = allowFitOffset ? [0, 0.008, 0.016].filter((d) => d <= fitCap + 1e-9) : [];
+        if (canBalanceParagraph && _breaksAtCharLevel(el) && _fillLastLineStub(el, _GRAPHEME_SEG, range, isVertical, opts, offsets)) {
+          bestDelta = parseFloat(el.style.getPropertyValue("--ed-fit-offset")) || 0;
+          changed = true;
+        }
+      }
+
+      const canWrapLastLine =
+        matchLastLineOpt === "force" || (matchLastLineOpt !== false && isNonReactOrOptIn);
+      if (canWrapLastLine) {
+        if (_applyLastLinePitchMatch(el, _GRAPHEME_SEG, range, isVertical, bestDelta, opts)) {
+          changed = true;
+        }
+      }
+
+      look();
+      // Stage 4: fill lines the browser left short of the edge (WebKit does not widen gaps between ideographs).
+      const lineFillOpt = opts.lineFill !== undefined ? opts.lineFill : true;
+      const canFillLines = lineFillOpt === "force" || (lineFillOpt !== false && isNonReactOrOptIn);
+      if (canFillLines && _trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
+      if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
+        if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
+      }
+
+      // Never move the content below: if fitting changed the paragraph's block size (a line more or fewer), fall
+      // back to the natural setting. Fitting is a refinement and must not cost layout shift (CLS).
+      if (!opts.allowReflow) {
+        // The font of a `<code>` makes its line a fraction of a pixel taller (0.6px for the monospace default at 17px), so
+        // the size also tells how many lines hold one. That is no line more or fewer, and browsers count a layout shift
+        // from 3px on
+        const room = el.querySelector("code") ? 2.9 : 0.5;
+        const moved = () => {
+          return Math.abs(_blockSizeOf(el, isVertical) - shownBlockPx) > room;
+        };
+        if (moved()) {
+          // Chromium keeps 2px for emphasis dots that stood on the first line at some trial until the lines are laid out
+          // from scratch: have it do so before believing the size
+          const ws = el.style.wordSpacing;
+          el.style.wordSpacing = "0.01px";
+          moved();
+          el.style.wordSpacing = ws;
+        }
+        if (moved()) {
+          // The oversized-<code> break hints stay: they remove a visible hole in the line before the code, which is a
+          // defect, not a refinement (prekern_html.mjs bakes them in, so static pages do not shift at all).
+          unwrapLineFill(el);
+          unwrapLastLineSpans(el);
+          unwrapParagraphBalance(el, { keepCodeMitigation: true, keepSoftFolds: true });
+          unwrapSoftFolds(el);
+          el.style.removeProperty("--ed-fit-offset");
+          look();
+          changed = el.querySelector('wbr[data-ed-kp-codewbr="1"], [data-ed-kp-codewrap="1"]') !== null;
+          // The natural setting still has to reach the edge where the browser does not justify Japanese: the line
+          // fill never moves a break (it takes itself back if one would move), so it is safe to run here.
+          if (canFillLines && (!_browserJustifiesIdeographs() || _needsLineFill(el, _GRAPHEME_SEG, range, isVertical))) {
+            if (_trimAutospaceAtLineEdges(el, _GRAPHEME_SEG, range, isVertical)) changed = true;
+            if (_applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts)) changed = true;
+          }
+        }
+      }
+
+      // A box that takes its width from the text in it (a table cell, an `auto` column of a grid, `fit-content`) would take
+      // a new one from what the fit adds, and the text beside it would move
+      const resized = () => inlineSizes().some((x, i) => Math.abs(x - shownInline[i]) > 1);
+      if (resized()) {
+        asServed();
+        look();
+        changed = canFillLines && !_browserJustifiesIdeographs() && _applyLineFill(el, _GRAPHEME_SEG, range, isVertical, opts);
+        if (changed && resized()) {
+          unwrapLineFill(el);
+          changed = false;
+        }
+      }
+      return changed;
+    };
+
+    let changed = false;
+    if (!linked) changed = set();
+    else {
+      // A line ends at `report.` or `example.` only where that shows: the paragraph is set without its link folds first,
+      // and with them if it could look better. (Without them it may need a line more than the reader saw: then they stay)
+      // Where words are kept a last line has four characters, where any two may part it has two
+      const minLastCore = _breaksAtCharLevel(el) ? 2 : 4;
+      const better = (b, a) =>
+        b.lastCore >= Math.min(minLastCore, a.lastCore) &&
+        (b.worst < a.worst - 0.05 ||
+          (b.worst <= a.worst + 0.005 && (b.sum < a.sum - LINK_BREAK_COST || b.cuts < a.cuts || (a.short > allowance && b.short < a.short - 0.05))));
+      const setWith = (links) => {
+        asServed();
+        _setLinkFolds(el, !links);
+        return set();
+      };
+      _setLinkFolds(el, true);
+      let without = null;
+      if (Math.abs(_blockSizeOf(el, isVertical) - shownBlockPx) <= 0.5) {
+        set();
+        changed = true;
+        without = looks;
+      }
+      if (!without || without.sum > LINK_BREAK_COST || without.cuts || without.short > allowance) {
+        const now = setWith(true);
+        if (without && !better(looks, without)) setWith(false);
+        else changed = now;
       }
     }
 

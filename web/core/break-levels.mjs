@@ -18,6 +18,9 @@
  *   phrase (文節単位 / UI・図解: ui, slide, poster)
  *          Left-aligned; breaks only at phrase boundaries, soft folds stay dormant.
  *
+ * In justified text (`char` and `word`) a line may also break inside a long URL, address, path or file name, after `.`
+ * `_` `=` `&` `?`: the link folds, `<wbr data-ed-link>` (`findLinkBreakOffsets`).
+ *
  * Never broken at any level: kinsoku, and a figure with its separators, sign, unit or counter (`¥12,800`, `25℃`,
  * `10:30`, `30万円`) — see `findKeepRanges` in `kinsoku.mjs`.
  *
@@ -27,9 +30,9 @@ import { isBreakAllowed, findNativeBreaksToSuppress, findKeepRanges, OPENING_BRA
 import { findNumberGroups, tokenizeWaoSegment } from "./wao-tokens.mjs";
 
 export const BREAK_LEVELS = Object.freeze({
-  char: Object.freeze({ id: "char", labelJa: "字単位（書籍の基準）", justify: true, maxStretchEm: 0.25, softBreaks: false, wordBreak: "normal" }),
-  word: Object.freeze({ id: "word", labelJa: "語単位（Web本文）", justify: true, maxStretchEm: 0.3, softBreaks: true, wordBreak: "keep-all" }),
-  phrase: Object.freeze({ id: "phrase", labelJa: "文節単位（UI・図解）", justify: false, maxStretchEm: null, softBreaks: false, wordBreak: "keep-all" }),
+  char: Object.freeze({ id: "char", labelJa: "字単位（書籍の基準）", justify: true, maxStretchEm: 0.25, softBreaks: false, linkBreaks: true, wordBreak: "normal" }),
+  word: Object.freeze({ id: "word", labelJa: "語単位（Web本文）", justify: true, maxStretchEm: 0.3, softBreaks: true, linkBreaks: true, wordBreak: "keep-all" }),
+  phrase: Object.freeze({ id: "phrase", labelJa: "文節単位（UI・図解）", justify: false, maxStretchEm: null, softBreaks: false, linkBreaks: false, wordBreak: "keep-all" }),
 });
 export const BREAK_LEVEL_NAMES = Object.freeze(Object.keys(BREAK_LEVELS));
 /** Level used when no preset (and no `data-ed-break`) says otherwise: body text on the web. */
@@ -246,6 +249,31 @@ const WORD = `[${WORD_CHARS}]+(?:'[${WORD_CHARS}]+)*`;
 const HYPHENED_RE = new RegExp(`(?:-+${WORD}|${WORD}(?=-))(?:-+${WORD})*[.+#_]?`, "g");
 /** One word, or several joined by the marks of an address, a path or a file name. */
 const LINKED_RE = new RegExp(`${WORD}(?:[-._+#@:/\\\\&=~]+${WORD})*`, "g");
+
+/** Letters and marks written without a space between them: a URL, an address, a path, a file or an account name. */
+const CHAIN_RE = new RegExp(`[${WORD_CHARS}._~:/?#@!$&'*+,;=%\\-]+`, "g");
+/** A chain has to be this long before a line may break after a mark in it: `Next.js` and `example.com` never are. */
+export const LINK_MIN_CHARS = 16;
+/** After one of these, between two letters or figures on each side; never after the point of a number (`192.168.10.24`). */
+const LINK_BREAK_RE = new RegExp(`(?<=[${WORD_CHARS}]{2})(?:[_=&?]|(?<![0-9])\\.|\\.(?![0-9]))(?=[${WORD_CHARS}]{2})`, "g");
+
+/**
+ * Where a line may break inside a long URL, address, path, file or account name, besides the places it has anyway
+ * (around `/` `:` `@`): after `.` `_` `=` `&` `?`, so that no line begins with the mark (`report.／pdf`).
+ *
+ * @param {string} text the text of a whole run; the length that counts is that of the chain, from `https://` to its end
+ * @returns {number[]} sorted code-unit offsets. The renderers leave out those inside a `nowrap` box
+ */
+export function findLinkBreakOffsets(text) {
+  const out = [];
+  for (const { 0: chain, index } of String(text || "").matchAll(CHAIN_RE)) {
+    // (the full stop or the comma of the sentence is not part of it)
+    if (chain.replace(/[.,:;!?']+$/, "").length < LINK_MIN_CHARS) continue;
+    for (const m of chain.matchAll(LINK_BREAK_RE)) out.push(index + m.index + 1);
+  }
+  return out;
+}
+
 /** What a box around Japanese text may take in from Latin text: a plain word or a figure, but no address. */
 const PLAIN_RE = new RegExp(`^(?:${WORD}|[0-9]+(?:[.,:/][0-9]+)*)$`);
 

@@ -102,7 +102,7 @@ import { tokenizeWaoSegment, tokenizeWaoRun, waoTokenClass, computeOpticalWbrInd
 import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { findSoftBreakOffsets, findInnerBreakOffsets, planChunk, planChunkBoxes, planLeadBoxes, cutHeld, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
-import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, planRunSpacing, cutWraps } from "./core/run-spacing.mjs";
+import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, NO_LINK_TAG_RE, planRunSpacing, cutWraps } from "./core/run-spacing.mjs";
 
 export {
   BREAK_LEVELS,
@@ -590,6 +590,10 @@ function normalizeForFlatSegment(text) {
 const SOFT_WBR = "<wbr data-ed-soft>";
 /** An inner fold (`問い／合わせ`): dormant until the fitter turns it on in a paragraph that opens past the allowance. */
 const INNER_WBR = "<wbr data-ed-inner>";
+/** A link fold: inside a long URL, address, path or file name (`report.／pdf`), in body text and leads. */
+const LINK_WBR = "<wbr data-ed-link>";
+/** Link folds go with the engine's own boxes: `joiner: "wj"` holds words with characters instead, and has no folds. */
+const wantsLinkBreaks = (options) => options.linkBreaks !== false && options.joiner !== "wj";
 
 const GLUE_OPEN = '<span class="ed-nowrap" data-ed-glue>';
 
@@ -684,26 +688,31 @@ function spacingToken(part) {
     if (/\/>$/.test(part) || /^<(?:br|img|input|hr|x-ed-stash|!)/i.test(part)) return { t: "none" };
     if (/^<(?:code|kbd|samp|var)\b/i.test(part)) return { t: "open", k: "skip" };
     if (AUTOSPACE_SPAN_RE.test(part)) return { t: "open", k: "latin" };
-    return { t: "open", k: /^<span\b/i.test(part) && /\bed-tcy\b/.test(part) ? "skip" : "other" };
+    return { t: "open", k: /^<span\b/i.test(part) && /\bed-tcy\b/.test(part) ? "skip" : "other", nowrap: /\bdata-ed-(?:glue|keep)\b/.test(part) };
   }
   if (part.startsWith("&") && part.endsWith(";")) return { t: "text", s: unescapeHtmlEntities(part), mark: false, atom: true };
   return { t: "text", s: part };
 }
 
 /**
- * Write the 約物 (`.ed-pt`) and 和欧間 (`.ed-as-*`) marks into the rendered HTML of one block-level run, across inline
- * tags and `<wbr>`. Which characters are marked is decided in `core/run-spacing.mjs`, shared with React and rehype.
+ * Write the 約物 (`.ed-pt`) and 和欧間 (`.ed-as-*`) marks and the link folds into the rendered HTML of one block-level run,
+ * across inline tags and `<wbr>`. Which characters are marked is decided in `core/run-spacing.mjs`, shared with React and rehype.
  */
 function applyRunSpacingHtml(html, options) {
   const parts = html.split(/(<[^>]+>|&[A-Za-z0-9#]+;)/);
-  const { wraps, boxes } = planRunSpacing(parts.map(spacingToken), options);
-  if (!wraps.size && !boxes.size) return html;
+  const tokens = parts.map(spacingToken);
+  const { wraps, boxes, breaks } = planRunSpacing(tokens, options);
+  if (!wraps.size && !boxes.size && !breaks.size) return html;
   for (const [p, cls] of boxes) {
     parts[p] = parts[p].replace(/class="([^"]*)"/, (m, c) => `class="${[...new Set([...c.split(/\s+/), ...cls])].join(" ")}"`);
   }
-  for (const [p, list] of wraps) {
-    parts[p] = cutWraps(parts[p], list)
-      .map((x) => (typeof x === "string" ? x : `<span class="${x.cls}" data-ed-${x.mark}>${x.s}</span>`))
+  for (const p of new Set([...wraps.keys(), ...breaks.keys()])) {
+    if (tokens[p].t === "close" || tokens[p].atom) {
+      parts[p] += LINK_WBR;
+      continue;
+    }
+    parts[p] = cutWraps(parts[p], wraps.get(p) || [], breaks.get(p))
+      .map((x) => (typeof x === "string" ? x : x.fold ? LINK_WBR : `<span class="${x.cls}" data-ed-${x.mark}>${x.s}</span>`))
       .join("");
   }
   return parts.join("");
@@ -912,8 +921,8 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
 export function formatEditorialHtml(htmlStr, options = {}) {
   if (!htmlStr) return "";
   const stashed = [];
-  // Soft folds from an earlier pass go first, so the text on both sides is one run again (idempotency).
-  const staged = unwrapGlueSpans(String(htmlStr).replace(/<wbr\b[^>]*\bdata-ed-(?:soft|inner)\b[^>]*>/gi, "")).replace(
+  // Folds from an earlier pass go first, so the text on both sides is one run again (idempotency).
+  const staged = unwrapGlueSpans(String(htmlStr).replace(/<wbr\b[^>]*\bdata-ed-(?:soft|inner|link)\b[^>]*>/gi, "")).replace(
     /<(svg|pre|code|style|script|textarea|rt|rp)\b[^>]*>[\s\S]*?<\/\1>/gi,
     (match) => {
       stashed.push(match);
@@ -928,6 +937,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
   let runParts = [];
   let runPrecededByCloseTag = false;
   let lastTextSeen = "";
+  let linksOff = 0;
 
   const flushRun = () => {
     if (!runParts.length) return;
@@ -937,6 +947,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
       atBlockStart: out.length === 0 || Boolean(prevTag && !prevTag.isClose && !prevTag.isSelfClose && BLOCK_START_TAGS.has(prevTag.name)),
       punctTrim: options.punctTrim !== false,
       autospace: options.autospace !== false && (options.direction || "horizontal") === "horizontal",
+      linkBreaks: wantsLinkBreaks(options) && linksOff === 0,
     });
     out.push(runHtml);
     runParts = [];
@@ -978,6 +989,7 @@ export function formatEditorialHtml(htmlStr, options = {}) {
         runParts.push(part);
       } else {
         flushRun();
+        if (info && NO_LINK_TAG_RE.test(info.name)) linksOff = Math.max(0, linksOff + (info.isClose ? -1 : 1));
         out.push(part);
       }
     } else {
@@ -1091,7 +1103,7 @@ export function formatOpticalHeadingHtml(rawText, options = {}) {
 
   const graphemes = splitGraphemes(text);
   if (graphemes.length > maxOpticalLength) {
-    return formatEditorialLeadHtml(text, options);
+    return formatEditorialLeadHtml(text, { ...options, linkBreaks: false });
   }
 
   // Segment into phrase/word groups first so `<wbr>` only lands at valid semantic boundaries!
@@ -1227,5 +1239,5 @@ export function formatEditorialLeadHtml(text, options = {}) {
     }
     out.push(renderedWords[i]);
   }
-  return addHangGaps(out.join(""));
+  return applyRunSpacingHtml(addHangGaps(out.join("")), { punctTrim: false, autospace: false, linkBreaks: wantsLinkBreaks(options) });
 }

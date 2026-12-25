@@ -57,7 +57,7 @@ test("held ranges: a line may break at every space, whatever hyphen or bracket t
 
 test("held ranges: only what a hyphen joins is held, inside the span of its word", () => {
   const has = (s, ...parts) => {
-    const html = formatEditorialHtml(s);
+    const html = formatEditorialHtml(s, { linkBreaks: false });
     for (const p of parts) assert.ok(html.includes(p), `${p}\n${html}`);
     assert.equal(html.replace(/<[^>]+>/g, ""), s);
   };
@@ -80,7 +80,7 @@ test("held ranges: a word of Latin letters stays one span, so it is shaped as on
     "棚の「The Elements of Style」は": ["The Elements of Style"],
   };
   for (const [s, want] of Object.entries(cases)) {
-    for (const html of [formatEditorialHtml(s), formatEditorialLeadHtml(s)]) {
+    for (const html of [formatEditorialHtml(s), formatEditorialLeadHtml(s)].map((h) => h.replaceAll("<wbr data-ed-link>", ""))) {
       const spans = Array.from(html.matchAll(/<span class="ed-latin[^>]*>((?:[^<]|<span class="ed-nowrap" data-ed-glue>[^<]*<\/span>)*)<\/span>/g), (m) => m[1].replace(/<[^>]+>/g, ""));
       assert.equal(spans.join(" "), want.join(" "), html);
     }

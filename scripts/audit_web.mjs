@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
 import { findKinsokuViolations, isRangeBreak } from "../web/core/kinsoku.mjs";
+import { findLinkBreakOffsets } from "../web/core/break-levels.mjs";
 import { NUMBER_GROUP_SOURCE } from "../web/core/wao-tokens.mjs";
 import { launchChromeCdp } from "./lib/cdp.mjs";
 
@@ -134,6 +135,8 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
       acc += vt.length;
       validBreaks.add(acc);
     }
+    // Inside a long URL, address or file name a line may also break after `.` `_` `=` `&` `?` (link folds)
+    for (const off of findLinkBreakOffsets(sourceText)) validBreaks.add(cleanVisible(sourceText.slice(0, off)).length);
 
     let curPos = 0;
     for (let i = 0; i < lines.length - 1; i++) {

@@ -28,6 +28,8 @@ export interface BreakLevel {
   readonly maxStretchEm: number | null;
   /** Soft folds (`<wbr data-ed-soft>`) are live at this level. */
   readonly softBreaks: boolean;
+  /** Link folds (`<wbr data-ed-link>`) are live at this level. */
+  readonly linkBreaks: boolean;
   /** CSS `word-break` of body text at this level. */
   readonly wordBreak: "normal" | "keep-all";
 }

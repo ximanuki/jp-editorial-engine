@@ -81,6 +81,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
+  --ed-break-link: none;
   --ed-break-split: nowrap;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
@@ -101,6 +102,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
   --ed-vfig-orientation: mixed;
@@ -122,6 +124,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
   --ed-vfig-orientation: mixed;
@@ -143,6 +146,7 @@
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
   --ed-vfig-orientation: upright;
@@ -164,6 +168,7 @@
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
   --ed-vfig-orientation: upright;
@@ -185,6 +190,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
   --ed-vfig-orientation: mixed;
@@ -206,6 +212,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
+  --ed-break-link: none;
   --ed-break-split: nowrap;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
@@ -226,6 +233,7 @@
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
   --ed-vfig-orientation: upright;
@@ -247,6 +255,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
+  --ed-break-link: none;
   --ed-break-split: nowrap;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
@@ -261,11 +270,13 @@
             (`<wbr data-ed-soft>`: before a particle after a content word, between number groups); about 0.3em.
             Where a line still opens past that, the fitter may break inside a word at a meaning boundary
             (`<wbr data-ed-inner>`, `問い／合わせ`), in that paragraph only.
+            At both levels a long URL or file name may break after its marks as well (`<wbr data-ed-link>`).
    - phrase (文節単位 / UI・図解): breaks at phrase boundaries only; soft folds stay dormant. */
 [data-ed-break="char"] {
   --ed-word-break: normal;
   --ed-break-glue: normal;
   --ed-break-soft: none;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.25em;
 }
@@ -273,6 +284,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: inline;
+  --ed-break-link: inline;
   --ed-break-split: normal;
   --ed-stretch-max: 0.3em;
 }
@@ -280,6 +292,7 @@
   --ed-word-break: keep-all;
   --ed-break-glue: nowrap;
   --ed-break-soft: none;
+  --ed-break-link: none;
   --ed-break-split: nowrap;
 }
 
@@ -907,5 +920,13 @@ wbr[data-ed-inner] {
 }
 wbr[data-ed-inner="on"] {
   display: inline;
+}
+/* Link fold: inside a long URL, address, path or file name, after `.` `_` `=` `&` `?`. Live in justified text (the char
+   and word levels); `="off"`: the fitter found a break at a space or a `/` that does as well. */
+wbr[data-ed-link] {
+  display: var(--ed-break-link, inline);
+}
+wbr[data-ed-link="off"] {
+  display: none;
 }
 } /* end @layer editorial */

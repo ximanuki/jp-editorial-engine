@@ -73,6 +73,10 @@
  *                  same number of lines allows, at the folds of the text and those the browser takes after a `/` or a `-`.
  *                  Settings where a word is wider than the column and cut in two are left out of that count, and
  *                  no more than a few may be. The log lists every setting that stays further off, with its lines
+ *  24. folds     — text with a long URL, address or file name at the same settings, web and book text, with its link folds
+ *                  (`<wbr data-ed-link>`, after `.` `_` `=` `&` `?`) and without: some lines open far less with them, and
+ *                  with as many lines none opens more. Both keep to checks 20 and 21. The text selected for copying is
+ *                  the source text
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -476,6 +480,11 @@ const GUARD_LINKS = {
 };
 // How many of the 112 settings have to stay comparable, a little under the 107, 104 and 90 of today: WebKit cuts more words
 const LINKS_WEIGHED = { chromium: 98, firefox: 95, webkit: 80 };
+const GUARD_FOLDS = {
+  "museum by URL": "展示の一覧は https://collection.example-museum.or.jp/works/2027_spring_list.html で見られます。写真は撮れません。音声の案内は受付で借りられます。",
+  "form by mail": "用紙は membership.renewal@office.example.co.jp まで送ってください。届いたら、三日のうちに確かめの返事をします。",
+  "backup name": "控えは monthly_backup_photos_and_videos.tar.gz という名前で残します。古いものから順に消えるので、要るものは先に移しておきます。",
+};
 const GUARD_PARENTS = {
   "grid auto auto": (p, q) => `<div style="display:grid;grid-template-columns:auto auto;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
   "flex": (p, q) => `<div style="display:flex;gap:8px;inline-size:calc(var(--ic) * 34px)">${p}${q}</div>`,
@@ -486,7 +495,7 @@ PAGES["guards.html"] = page(
   "guards",
   ["horizontal", "vertical"]
     .flatMap((direction) => {
-      const p = (t, style = "") => `<p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" style="font-size:17px;${style}">${formatEditorialHtml(t, { direction })}</p>`;
+      const p = (t, style = "", options = {}) => `<p class="ed-prose${direction === "vertical" ? " ed-vertical" : ""}" style="font-size:17px;${style}">${formatEditorialHtml(t, { direction, ...options })}</p>`;
       const own = "inline-size:calc(var(--ic) * 17px)";
       const cells = (preset) => [
         ...Object.entries(GUARD_COLUMNS).map(([k, [n, box, style = "", pad = 0]]) => {
@@ -496,6 +505,7 @@ PAGES["guards.html"] = page(
         }),
         ...Object.entries({ plain: GUARD_TEXTS[0], ...GUARD_INLINE }).map(([k, t]) => ["openings", k, p(t, own)]),
         ...Object.entries(preset === "editorial" ? GUARD_LINKS : {}).map(([k, t]) => ["links", k, p(t, own)]),
+        ...Object.entries(GUARD_FOLDS).flatMap(([k, t]) => [true, false].map((linkBreaks) => ["folds", `${linkBreaks ? "with" : "without"} ${k}`, p(t, own, { linkBreaks })])),
         ["openings", "10px border", p(GUARD_TEXTS[0], "border:10px solid #999;box-sizing:content-box;" + own)],
         ...Object.entries(GUARD_PARENTS).map(([k, wrap]) => ["parents", k, wrap(p(GUARD_TEXTS[0]), p(GUARD_TEXTS[1]))]),
       ];
@@ -1594,7 +1604,7 @@ for (const name of BROWSERS) {
   if (hd.issues.length || !hd.reflow) fail(name, "headings", `${hd.issues.length} issue(s) in ${hd.total} settings (${hd.reflow} change their lines), e.g. ${hd.issues.slice(0, 6).join("; ")}`);
   else pass("headings", `${hd.total} kerned, ${hd.reflow} of them with other lines; those ${hd.kept} stay as served with allowReflow: false`);
 
-  // 20–23. columns, openings, parents, links: what stands around a paragraph and in it
+  // 20–24. columns, openings, parents, links, folds: what stands around a paragraph and in it
   await tab.goto(`${BASE}/guards.html`);
   await tab.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
   await tab.evaluate(() => document.fonts.ready);
@@ -1602,7 +1612,7 @@ for (const name of BROWSERS) {
     const JA = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff60々〆]/;
     const FS = 17;
     const range = document.createRange();
-    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], log: [], weighed: 0, total: 0 }, parents: { issues: [], total: 0 } };
+    const out = { columns: { issues: [], total: 0 }, openings: { issues: [], total: 0 }, links: { issues: [], far: [], log: [], weighed: 0, total: 0 }, folds: { issues: [], set: {}, total: 0 }, parents: { issues: [], total: 0 } };
     const all = [...document.querySelectorAll("[data-gu]")];
     const html = all.map((el) => el.innerHTML);
     const upright = (el) => el.classList.contains("vertical");
@@ -1654,7 +1664,7 @@ for (const name of BROWSERS) {
     // Set on one line, each character has its natural place
     reset(12);
     const nat = all.map((el) => {
-      if (!/openings|links/.test(el.dataset.gu)) return null;
+      if (!/openings|links|folds/.test(el.dataset.gu)) return null;
       const p = el.querySelector(".ed-prose");
       for (const [k, x] of [["position", "absolute"], ["inline-size", "max-content"], ["max-inline-size", "none"], ["text-align", "start"], ["white-space", "nowrap"]]) p.style.setProperty(k, x, "important");
       return chars(el);
@@ -1674,6 +1684,11 @@ for (const name of BROWSERS) {
             return seen(width - (N[to].z - N[from].a), places);
           })
       );
+    for (const el of all.filter((x) => x.dataset.gu === "folds")) {
+      getSelection().selectAllChildren(el.querySelector(".ed-prose"));
+      if (getSelection().toString().trim() !== el.textContent.trim()) out.folds.issues.push(`${el.dataset.gk}: selected as ${getSelection()}`);
+    }
+    getSelection().removeAllRanges();
     // The characters a line may begin with at any width: after a `<wbr>` or a space
     const starts = (el, N) => {
       const w = document.createTreeWalker(el.querySelector(".ed-prose"), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
@@ -1746,10 +1761,10 @@ for (const name of BROWSERS) {
           return;
         }
         const cs = chars(el);
-        if (/columns|links/.test(el.dataset.gu)) {
+        if (/columns|links|folds/.test(el.dataset.gu)) {
           for (const [from, to] of linesOf(cs, width)) {
-            // A hanging 、 or 。 stands outside
-            const end = /[、。]/.test(cs[to].ch) && cs[to].a - cs[from].a <= width + 1 ? cs[to].a : cs[to].z;
+            // A hanging 、 or 。 stands outside, and so does the `.` of a link fold in Safari
+            const end = (el.dataset.gu === "folds" ? /[、。.]/ : /[、。]/).test(cs[to].ch) && cs[to].a - cs[from].a <= width + 1 ? cs[to].a : cs[to].z;
             const past = end - cs[from].a - width;
             if (past > 1) o.issues.push(`${tag}: ${cs.slice(from, to + 1).map((c) => c.ch).join("")} passes its column by ${past.toFixed(1)}px`);
           }
@@ -1759,6 +1774,7 @@ for (const name of BROWSERS) {
         const open = widest(cs, N, width);
         const limit = Math.max(el.dataset.edPreset === "book" ? 0.25 : 0.3, before[i]);
         if (open > limit + 0.02) o.issues.push(`${tag}: opens to ${open.toFixed(2)}em, ${before[i].toFixed(2)}em before`);
+        if (el.dataset.gu === "folds") o.set[tag] = [open, linesOf(cs, width).length];
         if (el.dataset.gu === "links") {
           const from = linesOf(cs, width).map(([k]) => k);
           // A word wider than the column is cut where its line happens to end. That place follows from the line before,
@@ -1794,8 +1810,15 @@ for (const name of BROWSERS) {
     }
     return out;
   });
+  const pairs = Object.entries(gu.folds.set).filter(([tag]) => / with /.test(tag)).map(([tag, at]) => [tag, ...at, ...gu.folds.set[tag.replace(" with ", " without ")]]);
+  const closer = pairs.filter(([, open, , bare]) => open < bare - 0.3).length;
+  // A `<wbr>` ends the kerning between the two letters beside it, so a line that only just fits may come to set otherwise
+  gu.folds.far = pairs.filter(([, open, lines, bare, bareLines]) => lines === bareLines && open > bare + 0.1).map(([tag, open, , bare]) => `${tag}: opens to ${open.toFixed(2)}em, ${bare.toFixed(2)}em without its link folds`);
+  gu.folds.log = gu.folds.far;
+  if (gu.folds.far.length > pairs.length / 20) gu.folds.issues.push(...gu.folds.far);
+  if (closer < 6) gu.folds.issues.push(`only ${closer} of ${pairs.length} settings are closer by 0.3em with link folds`);
   await tab.screenshot({ path: path.join(OUT, `${name}-guards.png`) });
-  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.weighed - gu.links.far.length} of ${gu.links.weighed} without a cut word as closed as their folds allow`], ["parents", "boxes keep their width"]]) {
+  for (const [check, what] of [["columns", "paragraphs stay in their columns"], ["openings", "paragraphs open no further than allowed or served"], ["links", `paragraphs with URLs and file names, ${gu.links.weighed - gu.links.far.length} of ${gu.links.weighed} without a cut word as closed as their folds allow`], ["folds", `paragraphs, ${closer} of ${pairs.length} pairs closer by 0.3em with link folds and ${gu.folds.far.length} wider by 0.1em`], ["parents", "boxes keep their width"]]) {
     const { issues, total, far = [], log = [], weighed } = gu[check];
     // One in ten may stay further off: the folds inside a word come last, and a few of them are not tried
     if (far.length * 10 > weighed) issues.push(...far);
@@ -1804,7 +1827,7 @@ for (const name of BROWSERS) {
     if (issues.length || !total) fail(name, check, `${issues.length} issue(s) in ${total} settings, e.g. ${issues.slice(0, 6).join("; ")}`);
     else pass(check, `${total} ${what}`);
     // Every setting that stays further off, whether the check passes or not
-    if (log.length) console.log(`    ${far.length} of ${weighed} further off (px to the edge / places that open):\n${log.map((x) => `      ${x}`).join("\n")}`);
+    if (log.length) console.log(`    ${far.length} of ${weighed ?? pairs.length} further off (px to the edge / places that open):\n${log.map((x) => `      ${x}`).join("\n")}`);
   }
 
   // 7. CLS (Layout Instability API is Chromium-only)

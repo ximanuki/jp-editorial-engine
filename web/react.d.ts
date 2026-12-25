@@ -53,6 +53,8 @@ export type EditorialHeadingProps<T extends ElementType = "h2"> = BaseEditorialP
 
 export type EditorialLeadProps<T extends ElementType = "p"> = BaseEditorialProps<T> & {
   fontSizePx?: number;
+  /** Emit the link folds (`<wbr data-ed-link>` after `.` `_` `=` `&` `?` inside a long URL or file name; default `true`). */
+  linkBreaks?: boolean;
 };
 
 export type EditorialTextProps<T extends ElementType = "p"> = BaseEditorialProps<T> & {
@@ -65,6 +67,8 @@ export type EditorialTextProps<T extends ElementType = "p"> = BaseEditorialProps
   softBreaks?: boolean;
   /** Emit the inner folds (`<wbr data-ed-inner>`, dormant until the fitter turns one on; default `true`). */
   innerBreaks?: boolean;
+  /** Emit the link folds (`<wbr data-ed-link>` after `.` `_` `=` `&` `?` inside a long URL or file name; default `true`). */
+  linkBreaks?: boolean;
 };
 
 export declare function EditorialText<T extends ElementType = "p">(

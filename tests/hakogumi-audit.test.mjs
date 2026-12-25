@@ -319,6 +319,14 @@ test("audit_web: a line may end after the dash of a range at every level; before
   }
 });
 
+test("audit_web: a line may end at a link fold of a long URL; a cut anywhere else in it stays a violation", () => {
+  const mid = (lines) =>
+    evaluateBlockIssues({ tag: "p", textAlign: "left", wordBreak: "keep-all", lines: lines.map((text, i) => ({ text, top: i * 30, right: 300 })) })
+      .filter((i) => i.type === "MID_WORD").length;
+  assert.equal(mid(["資料は https://example.", "com/docs/annual_", "report.pdf です。"]), 0);
+  assert.equal(mid(["資料は https://example.", "com/docs/annual_rep", "ort.pdf です。"]), 1);
+});
+
 test("Point 4: audit_web CLI arg parser supports --color-scheme, --dark, --media-only and keeps --ed-irradiation-offset untouched", () => {
   assert.equal(parseAuditArgs(["node", "audit_web.mjs", "a.html"]).colorScheme, "light");
   assert.equal(parseAuditArgs(["node", "audit_web.mjs", "a.html", "--dark"]).colorScheme, "dark");

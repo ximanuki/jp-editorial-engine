@@ -175,6 +175,14 @@ export interface EditorialOptions extends OpticalKerningOptions {
    * `false` leaves them out of the markup.
    */
   innerBreaks?: boolean;
+  /**
+   * Emit the link folds (`<wbr data-ed-link>`): inside a long URL, mail address, path, file or account name (16
+   * characters or more without a space), after `.` `_` `=` `&` `?` with two letters or figures on each side; never after
+   * the point of a number, inside letters joined by a hyphen, in headings or in code. Live in justified body text and in
+   * leads, dormant at the `phrase` level; `fitProseParagraphs` takes one only where the lines come out better for it.
+   * Default `true`.
+   */
+  linkBreaks?: boolean;
   /** `segmentJapaneseWords` only: also split the returned chunks at the soft folds (default `false`). */
   softSplit?: boolean;
   /** `segmentJapaneseWords` only, with `softSplit`: also split at the inner folds (default `false`). */
