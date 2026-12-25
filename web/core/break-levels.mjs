@@ -197,8 +197,9 @@ export function findInnerBreakOffsets(chunk, bounds = [], soft = [], opts = {}) 
   return out;
 }
 
-/** Tokens longer than this are left breakable (an over-long nowrap box would overflow narrow columns). */
+/** What is longer than this is left breakable (an over-long nowrap box would overflow narrow columns). */
 export const GLUE_MAX_GRAPHEMES = 24;
+const fitsBox = (s) => ([a, b]) => countGraphemes(s.slice(a, b)) <= GLUE_MAX_GRAPHEMES;
 
 const LATIN_TOKEN_RE = /[A-Za-z][A-Za-z0-9.+#\-_']*(?:\u00a0+[A-Za-z0-9][A-Za-z0-9.+#\-_']*)*|[0-9]+(?:[.,:][0-9]+)*/g;
 
@@ -210,8 +211,7 @@ const LATIN_TOKEN_RE = /[A-Za-z][A-Za-z0-9.+#\-_']*(?:\u00a0+[A-Za-z0-9][A-Za-z0
  */
 function keepRangesFor(text, protect, vertical) {
   const ranges = findKeepRanges(text, { protect });
-  // (a number longer than a narrow column stays breakable, as an over-long glue box does)
-  const groups = vertical ? findNumberGroups(text).filter(([a, b]) => b - a <= GLUE_MAX_GRAPHEMES) : [];
+  const groups = vertical ? findNumberGroups(text).filter(fitsBox(text)) : [];
   for (const [a, b] of groups) if (/[-．，：／－]/.test(text.slice(a, b))) ranges.push([a, b]);
   if (!ranges.length) return ranges;
   ranges.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
@@ -231,7 +231,10 @@ function keepRangesFor(text, protect, vertical) {
     if (ranges[i][0] < last[1]) last[1] = Math.max(last[1], ranges[i][1]);
     else merged.push(ranges[i]);
   }
-  return merged;
+  // A number longer than a narrow column stays breakable, as an over-long glue box does. A word the caller asked for not
+  const terms = (Array.isArray(protect) ? protect : []).filter((t) => typeof t === "string" && countGraphemes(t) > GLUE_MAX_GRAPHEMES);
+  const fits = fitsBox(text);
+  return merged.filter((r) => fits(r) || terms.some((t) => text.slice(r[0], r[1]).includes(t)));
 }
 
 function countGraphemes(s) {
@@ -361,7 +364,9 @@ function findHeldRanges(s, native, keeps, direction) {
     if (last && box[0] <= last[1]) last[1] = Math.max(last[1], box[1]);
     else merged.push(box);
   }
-  return { boxes: merged, held: held.filter(([a, b]) => !merged.some(([x, y]) => a >= x && b <= y)) };
+  // Each on its own: a long phrase, or several addresses in a row, is no reason to let go of the short words in it
+  const kept = merged.filter(fitsBox(s));
+  return { boxes: kept, held: held.filter(fitsBox(s)).filter(([a, b]) => !kept.some(([x, y]) => a >= x && b <= y)) };
 }
 
 /**
@@ -407,8 +412,7 @@ export function planChunkBoxes(text, soft = [], opts = {}) {
  */
 export function planChunk(text, soft = [], opts = {}) {
   const c = readChunk(text, soft, opts);
-  // A chunk over the limit has no box at all, as ever: browsers break it where they can
-  const { boxes, held } = c.tooLong || !c.native.length ? { boxes: [], held: [] } : findHeldRanges(c.s, c.native, c.keeps, opts.direction);
+  const { boxes, held } = !c.native.length ? { boxes: [], held: [] } : findHeldRanges(c.s, c.native, c.keeps, opts.direction);
   const out = [];
   const add = (a, b, glued) => {
     if (a >= b) return;
@@ -434,7 +438,7 @@ export function planChunk(text, soft = [], opts = {}) {
  */
 export function planLeadBoxes(runs, opts = {}) {
   const c = readChunk(runs.map((r) => r.text).join(""), [], { keep: false });
-  const { boxes, held } = c.tooLong || !c.native.length ? { boxes: [], held: [] } : findHeldRanges(c.s, c.native, [], opts.direction);
+  const { boxes, held } = !c.native.length ? { boxes: [], held: [] } : findHeldRanges(c.s, c.native, [], opts.direction);
   const out = [];
   let at = 0;
   const add = (run, text, from, glue) => {

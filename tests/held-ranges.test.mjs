@@ -42,6 +42,8 @@ const TEXTS = [
   "10:30〜18:00の間、2026-12-25に30-40代の人が「問い合わせ」をした。",
   "コードは my_file-v2.csvを、C++-basedの型番 AX-200HEPA-W で。",
   "机には MacBook Air 2台とWindows Server 2025 Standard 3本、Adobe Creative Cloud All Apps 15台。",
+  "お問い合わせは customer-support@my-company.co.jp または info@sub-domain.example.org まで。",
+  "使うのは --save-dev と -d と --prefer-offline を。",
   "iPhone15台と iPhone 15台、USB 3.2 Gen 2対応の Web Summit 2027年版。",
 ];
 
@@ -94,6 +96,20 @@ test("held ranges: a figure keeps its counter and the word before it, not the wh
     assert.ok(of("机には MacBook Air 2台がある。", direction).includes(`<span class="ed-latin">MacBook </span>${kept}<span class="ed-latin">Air\u00a02</span>台</span>`));
     assert.ok(of("これは iPhone15台です。", direction).includes(`${kept}<span class="ed-latin">iPhone15</span>台</span>`));
   }
+});
+
+test("held ranges: the limit counts for each box, not for the phrase it is in", () => {
+  for (const direction of ["horizontal", "vertical"]) {
+    for (const format of [formatEditorialHtml, formatEditorialLeadHtml]) {
+      const of = (s) => boxes(format(s, { direction, linkBreaks: false }));
+      assert.deepEqual(of("customer-support@my-company.co.jp または info@sub-domain.example.org まで"), ["customer-support", "my-company.", "sub-domain."]);
+      assert.deepEqual(of("--save-dev と -d と --prefer-offline を"), ["--save-dev", "-d", "--prefer-offline"]);
+      assert.deepEqual(of("合計は 123,456,789,012,345,678,901,234件です。"), []);
+    }
+  }
+  // …but a word the caller asked for stays whole
+  const word = "東京都立みどりの丘総合文化芸術会館附属図書資料室別館";
+  assert.deepEqual(boxes(formatEditorialHtml(`場所は${word}です。`, { protect: [word] })), [word]);
 });
 
 test("held ranges: nothing longer than a narrow column is held", () => {
