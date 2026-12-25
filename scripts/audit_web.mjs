@@ -10,6 +10,9 @@
  *   - WIDOW    (短行落ち: final line <= N non-punctuation characters, default 3 on responsive Web)
  *   - STRETCH  (字間爆発: justified line stretched above limit, including short 2–9 char lines before `<code>`)
  *   - RAG      (行末欠け: non-final line in a justified desktop block stopping short of right edge)
+ *   - KINSOKU  (禁則違反: JLREQ line-start/line-end prohibited characters, split `——`/`……`, a number split
+ *              from its separator, sign, unit or counter). Checked independently of the engine's segmenter,
+ *              so it also catches breaks the engine itself put in the wrong place.
  *
  * Usage:
  *   node scripts/audit_web.mjs http://localhost:3000
@@ -19,6 +22,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
+import { findKinsokuViolations } from "../web/core/kinsoku.mjs";
 import { launchChromeCdp } from "./lib/cdp.mjs";
 
 export function cleanVisible(s) {
@@ -50,7 +54,7 @@ export function estimateNaturalEm(visStr, isVertical = false) {
 /**
  * Pure block-level typesetting auditor used by both the CDP runner and unit tests.
  */
-export function evaluateBlockIssues(blk, { minLast = 3, protect = [] } = {}) {
+export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLimitEm, ragLimitEm = 0.85 } = {}) {
   const issues = [];
   if (!blk || !Array.isArray(blk.lines)) return issues;
   const isHeading = /^h[1-6]$/.test(String(blk.tag || ""));
@@ -135,6 +139,21 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [] } = {}) {
     }
   }
 
+  // 2b. JLREQ kinsoku check (headings included), independent of the segmenter
+  // A line that ended at a space broke at a legitimate opportunity: keep the space so the check skips it.
+  const rawLines = lines.map(
+    (l) => String(typeof l.text === "string" ? l.text : l.vis).replace(/[\u200b\u2060]/g, "") + (l.endsWithSpace ? " " : "")
+  );
+  for (const v of findKinsokuViolations(rawLines)) {
+    issues.push({
+      type: "KINSOKU",
+      tag: blk.tag,
+      rule: v.rule,
+      y: lines[v.line - 1] ? lines[v.line - 1].top : 0,
+      context: `${v.context} -> 禁則違反 (${v.rule})`,
+    });
+  }
+
   // 3. Stretch & Rag checks on justified prose blocks
   const isJustified = blk.textAlign === "justify";
   if (isJustified && !isHeading) {
@@ -142,7 +161,9 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [] } = {}) {
     const fs = blk.fontSize || 16;
     const lsPx = blk.letterSpacingPx || 0;
     const capEm = Math.max(12, blk.contentWidth / fs);
-    const stretchLimit = Math.max(0.19, 5.2 / capEm);
+    // Extra space per character gap a justified line may take before it reads as loose (em). Default: 0.19em, or
+    // 5.2em spread over the line for very short measures. `--stretch-limit` overrides it for stricter house rules.
+    const stretchLimit = Number.isFinite(stretchLimitEm) ? stretchLimitEm : Math.max(0.19, 5.2 / capEm);
 
     for (let i = 0; i < lines.length - 1; i++) {
       const ln = lines[i];
@@ -195,7 +216,7 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [] } = {}) {
 
       if (blk.contentWidth >= 260) {
         const gapEm = (colRight - ln.right) / fs;
-        if (gapEm > 0.85) {
+        if (gapEm > ragLimitEm) {
           issues.push({
             type: "RAG",
             tag: blk.tag,
@@ -396,6 +417,7 @@ const DOM_EXTRACT_SCRIPT = `
             const width = l.right - l.left;
             return {
               text: l.text.trim(),
+              endsWithSpace: /\s$/.test(l.text),
               hasCode: l.hasCode,
               allCode: l.visCount > 0 && l.nonCodeCount === 0,
               nonCodeText: l.nonCodeText,
@@ -432,6 +454,14 @@ export function parseAuditArgs(argv) {
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--stretch-limit" && argv[i + 1]) {
+      opts.stretchLimitEm = parseFloat(argv[++i]);
+      continue;
+    }
+    if (a === "--rag-limit" && argv[i + 1]) {
+      opts.ragLimitEm = parseFloat(argv[++i]);
+      continue;
+    }
     if (a === "--viewports" && argv[i + 1]) {
       opts.viewports = argv[++i]
         .split(",")
@@ -468,7 +498,7 @@ export function parseAuditArgs(argv) {
 
 function printUsage() {
   console.log(
-    "Usage: node scripts/audit_web.mjs <url-or-html-path> [--viewports 375,768,1280] [--min-last 3] [--protect WORD ...] [--color-scheme light|dark|both] [--dark] [--media-only] [--json]"
+    "Usage: node scripts/audit_web.mjs <url-or-html-path> [--viewports 375,768,1280] [--min-last 3] [--protect WORD ...] [--color-scheme light|dark|both] [--dark] [--media-only] [--stretch-limit EM] [--rag-limit EM] [--json]"
   );
 }
 
@@ -614,7 +644,14 @@ async function main() {
         const vpIssues = [];
 
         for (const blk of blocks) {
-          vpIssues.push(...evaluateBlockIssues(blk, { minLast: opts.minLast, protect: opts.protect }));
+          vpIssues.push(
+            ...evaluateBlockIssues(blk, {
+              minLast: opts.minLast,
+              protect: opts.protect,
+              stretchLimitEm: opts.stretchLimitEm,
+              ragLimitEm: Number.isFinite(opts.ragLimitEm) ? opts.ragLimitEm : 0.85,
+            })
+          );
         }
 
         schemeViewports[String(width)] = {

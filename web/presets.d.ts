@@ -39,13 +39,22 @@ export interface MediumPreset {
     trackingEm: number;
     lineHeight: number;
     justify: boolean;
+    /** @deprecated `ch` is half an ideograph wide; use `measureIc`. */
     measureCh: readonly [number, number];
+    /** Comfortable line length in full-width characters (CSS `ic`), [min, max]. */
+    measureIc: readonly [number, number];
   }>;
   readonly caps: Readonly<{
     trackingRatio: number;
   }>;
   readonly minTailChars: number;
   readonly tcy: boolean;
+  /**
+   * The preset asks for hanging punctuation (ぶら下げ, CSS `hanging-punctuation: allow-end`). Only Safari renders it
+   * (as of 2026-12, no Chromium or Firefox support); other browsers push the punctuation in (追い込み) or carry a
+   * character to the next line (追い出し) instead. The engine does not emulate hanging in script, because that
+   * would fight its own line-break balancing.
+   */
   readonly hanging: boolean;
   readonly fontPairingHint: string;
 }

@@ -1,0 +1,34 @@
+{
+  "_comment": "Shared by tests/kinsoku.test.mjs (web) and tests/test_kinsoku.py (PDF). Each `glued` pair must end up in one token; each `breakable` pair must stay a legal break.",
+  "breaks": [
+    { "before": "言った—", "after": "—「待って", "allowed": false, "rule": "inseparable" },
+    { "before": "待って…", "after": "…」。", "allowed": false, "rule": "inseparable" },
+    { "before": "言った", "after": "——", "allowed": true },
+    { "before": "25", "after": "℃で", "allowed": false, "rule": "line-start" },
+    { "before": "68", "after": "％でした", "allowed": false, "rule": "line-start" },
+    { "before": "価格は¥", "after": "12,800", "allowed": false, "rule": "prefix-unit" },
+    { "before": "送料は$", "after": "9.99", "allowed": false, "rule": "prefix-unit" },
+    { "before": "12,", "after": "800", "allowed": false, "rule": "number" },
+    { "before": "10:30", "after": "〜18:00", "allowed": false, "rule": "line-start" },
+    { "before": "10:30〜", "after": "18:00", "allowed": false, "rule": "number-range" },
+    { "before": "3月1日", "after": "〜です", "allowed": false, "rule": "line-start" },
+    { "before": "二〇", "after": "二六年", "allowed": false, "rule": "kanji-number" },
+    { "before": "全部で25", "after": "匹", "allowed": false, "rule": "number-counter" },
+    { "before": "100", "after": "€", "allowed": false, "rule": "postfix-unit" },
+    { "before": "距離は12", "after": "㎞", "allowed": false, "rule": "line-start" },
+    { "before": "キャ", "after": "ッシュ", "allowed": false, "rule": "line-start" },
+    { "before": "ユ", "after": "ーザー", "allowed": false, "rule": "line-start" },
+    { "before": "「", "after": "ここ」", "allowed": false, "rule": "line-end" },
+    { "before": "彼は", "after": "言った", "allowed": true },
+    { "before": "続いた。", "after": "そして", "allowed": true },
+    { "before": "Claude ", "after": "Code", "allowed": true }
+  ],
+  "segments": [
+    { "text": "彼は言った——「待って……」。", "glued": ["——", "……」。"] },
+    { "text": "今日の最高気温は25℃で、湿度は68％でした。", "glued": ["25℃", "68％"] },
+    { "text": "新しいモデルの価格は¥12,800からで、送料は$9.99です。", "glued": ["¥12,800", "$9.99"] },
+    { "text": "受付は毎日10:30〜18:00で、発売は3月1日〜です。", "glued": ["10:30〜18:00", "1日〜"] },
+    { "text": "二〇二六年十二月二十一日、令和八年の冬。", "glued": ["二〇二六年", "二十一日"] },
+    { "text": "ちょっとしたキャッシュレス決済のアップデートで、ユーザー体験は良くなった。", "glued": ["キャッシュレス", "アップデート", "ユーザー"] }
+  ]
+}

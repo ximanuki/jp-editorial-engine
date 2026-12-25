@@ -1139,13 +1139,16 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
  *   - Leaves `.ed-latin` mixed/lowercase words 100% unbroken (preserving native GPOS `kern` & `liga`).
  *   - Leaves `.ed-caps` and `.ed-tcy` intact, applying trailing boundary cushions via `--ed-wao-right` (`margin-inline-end`).
  */
-export async function hydrateOpticalElements(root = typeof document !== "undefined" ? document : null) {
+export async function hydrateOpticalElements(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined") return 0;
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
   const nodes = root.querySelectorAll ? Array.from(root.querySelectorAll(".ed-optical")) : [];
   let updated = 0;
+  // Solve everything first (async: fonts, canvas), then write all results in one synchronous pass, so the page
+  // re-lays out once instead of once per heading.
+  const pending = [];
 
   for (const optEl of nodes) {
     // Respect SSR pre-kerned headings populated from `prekern_html.mjs --emit-map` (0-canvas, hydration-safe).
@@ -1154,8 +1157,8 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const cs = getComputedStyle(host);
     const isVertical = Boolean(cs.writingMode && cs.writingMode.startsWith("vertical"));
 
-    const visualRoot = optEl.querySelector('[aria-hidden="true"]');
-    if (!visualRoot) continue;
+    // Two-layer markup keeps the kerned spans under `[aria-hidden]`; single-layer markup puts them directly in `.ed-optical`.
+    const visualRoot = optEl.querySelector(':scope > [aria-hidden="true"]') || optEl;
 
     const latProbe = visualRoot.querySelector(".ed-latin") || visualRoot.querySelector(".ed-caps-phrase, .ed-caps");
     const capsProbe = visualRoot.querySelector(".ed-caps");
@@ -1224,37 +1227,79 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
             fontVariationSettings: cs.fontVariationSettings,
           });
       if (solved.length === unitEls.length) {
-        for (let i = 0; i < solved.length; i++) {
-          const el = unitEls[i];
-          const s = solved[i];
-          // Apply inline-end cushion via `--ed-wao-right` (`margin-inline-end`) so `.ed-latin` / `.ed-caps` / `.ed-tcy` internal spacing stays untouched!
-          if (
-            el.classList.contains("ed-tcy") ||
-            el.classList.contains("ed-caps") ||
-            el.classList.contains("ed-caps-phrase") ||
-            el.classList.contains("ed-caps-optical") ||
-            el.classList.contains("ed-latin")
-          ) {
-            if (Math.abs(s.trackingEm) >= 0.004) {
-              el.style.setProperty("--ed-wao-right", `${s.trackingEm}em`);
-            } else {
-              el.style.removeProperty("--ed-wao-right");
-            }
-          } else if (Math.abs(s.trackingEm) >= 0.004) {
-            el.style.letterSpacing = `${s.trackingEm}em`;
-          } else {
-            el.style.removeProperty("letter-spacing");
-          }
-          if (i === 0) {
-            if (s.leadTrimEm) el.style.marginInlineStart = `${s.leadTrimEm}em`;
-            else el.style.removeProperty("margin-inline-start");
-          }
-          if (i === solved.length - 1) el.setAttribute("data-ed-end", "1");
-          else el.removeAttribute("data-ed-end");
-        }
-        optEl.setAttribute("data-ed-hydrated", isVertical ? "htls-vertical-canvas" : "htls-canvas");
-        updated++;
+        pending.push({ optEl, host, unitEls, solved, isVertical });
       }
+    }
+  }
+
+  const blockSize = (el) => {
+    const r = el.getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  };
+  const before = pending.map((p) => blockSize(p.host));
+  const saved = [];
+  for (const { optEl, unitEls, solved, isVertical } of pending) {
+    saved.push(
+      unitEls.map((el) => ({
+        ls: el.style.letterSpacing,
+        wr: el.style.getPropertyValue("--ed-wao-right"),
+        ms: el.style.marginInlineStart,
+        end: el.getAttribute("data-ed-end"),
+      }))
+    );
+    for (let i = 0; i < solved.length; i++) {
+      const el = unitEls[i];
+      const s = solved[i];
+      // Apply inline-end cushion via `--ed-wao-right` (`margin-inline-end`) so `.ed-latin` / `.ed-caps` / `.ed-tcy` internal spacing stays untouched!
+      if (
+        el.classList.contains("ed-tcy") ||
+        el.classList.contains("ed-caps") ||
+        el.classList.contains("ed-caps-phrase") ||
+        el.classList.contains("ed-caps-optical") ||
+        el.classList.contains("ed-latin")
+      ) {
+        if (Math.abs(s.trackingEm) >= 0.004) {
+          el.style.setProperty("--ed-wao-right", `${s.trackingEm}em`);
+        } else {
+          el.style.removeProperty("--ed-wao-right");
+        }
+      } else if (Math.abs(s.trackingEm) >= 0.004) {
+        el.style.letterSpacing = `${s.trackingEm}em`;
+      } else {
+        el.style.removeProperty("letter-spacing");
+      }
+      if (i === 0) {
+        if (s.leadTrimEm) el.style.marginInlineStart = `${s.leadTrimEm}em`;
+        else el.style.removeProperty("margin-inline-start");
+      }
+      if (i === solved.length - 1) el.setAttribute("data-ed-end", "1");
+      else el.removeAttribute("data-ed-end");
+    }
+    optEl.setAttribute("data-ed-hydrated", isVertical ? "htls-vertical-canvas" : "htls-canvas");
+    updated++;
+  }
+
+  // Layout-shift guard: the measured kerning must not change a heading's line count. If it would, keep the
+  // server-rendered spacing for that heading (`data-ed-hydrated="kept-ssr"`); `opts.allowReflow` disables this.
+  if (!opts.allowReflow) {
+    for (let k = 0; k < pending.length; k++) {
+      const { optEl, host, unitEls, isVertical } = pending[k];
+      const now = blockSize(host);
+      const moved = isVertical ? Math.abs(now.w - before[k].w) > 0.5 : Math.abs(now.h - before[k].h) > 0.5;
+      if (!moved) continue;
+      unitEls.forEach((el, i) => {
+        const o = saved[k][i];
+        if (o.ls) el.style.letterSpacing = o.ls;
+        else el.style.removeProperty("letter-spacing");
+        if (o.wr) el.style.setProperty("--ed-wao-right", o.wr);
+        else el.style.removeProperty("--ed-wao-right");
+        if (o.ms) el.style.marginInlineStart = o.ms;
+        else el.style.removeProperty("margin-inline-start");
+        if (o.end === null) el.removeAttribute("data-ed-end");
+        else el.setAttribute("data-ed-end", o.end);
+      });
+      optEl.setAttribute("data-ed-hydrated", "kept-ssr");
+      updated--;
     }
   }
   return updated;

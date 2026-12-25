@@ -9,6 +9,10 @@ Inspects glyph/line bounding boxes in a rendered PDF via PyMuPDF (fitz) and dete
   3. STRETCH (字間開き過ぎ): Justified lines with excessive inter-character expansion.
   4. SPLIT_NUM / SPLIT_PREFIX (数値単位割れ・接頭割れ): Numbers split from units or eras across lines.
   5. PAGE_COUNT: Optional exact page-count assertion.
+  6. KINSOKU (禁則違反): JLREQ line-start/line-end prohibited characters and split inseparables or numbers
+     (scripts/kinsoku.py — the same rules as the web engine, independent of the segmenter).
+  7. OFF_GRID (グリッドずれ): body lines whose baseline left the page's line grid (default 1L = 15.6pt;
+     `--grid-pt 0` turns it off).
 
 Usage:
   python3 scripts/audit_typesetting.py output.pdf --expected-pages 10 --min-last 6
@@ -19,10 +23,9 @@ import os
 import re
 import json
 import argparse
-import fitz  # PyMuPDF
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from word_segmenter import segment_japanese_words
+from kinsoku import find_kinsoku_violations  # noqa: E402
 
 PUNCT_STRIP = re.compile(
     r"^[\s\u200b\u2060「『（【〔〈《［｛(\[]+|[\s\u200b\u2060。、．，・：；）」』】〕〉》］｝)\].,:;!?]+$"
@@ -46,6 +49,23 @@ def estimate_natural_width(vis_str: str, font_size: float) -> float:
     return w
 
 
+def find_grid_drift(line_tops, pitch_pt: float, tol_pt: float = 1.0):
+    """
+    Lines of one column whose top left the grid started by the first line: returns
+    [(index, offset_pt)] for every line more than `tol_pt` off a multiple of `pitch_pt`.
+    """
+    if not line_tops or pitch_pt <= 0:
+        return []
+    ref = line_tops[0]
+    out = []
+    for i, y in enumerate(line_tops):
+        off = (y - ref) % pitch_pt
+        off = min(off, pitch_pt - off)
+        if off > tol_pt:
+            out.append((i, round(off, 2)))
+    return out
+
+
 def audit_pdf(
     pdf_path: str,
     min_last_chars: int = 5,
@@ -60,7 +80,11 @@ def audit_pdf(
     footer_margin_pt: float = 46.0,
     extra_protected: tuple = (),
     as_json: bool = False,
+    grid_pt: float = 15.6,
 ) -> int:
+    import fitz  # PyMuPDF (imported here so the pure checks above work without it)
+    from word_segmenter import segment_japanese_words
+
     doc = fitz.open(pdf_path)
     report = {
         "pdf": pdf_path,
@@ -285,6 +309,12 @@ def audit_pdf(
                             }
                         )
 
+            # 3b. JLREQ kinsoku (independent of the segmenter)
+            for v in find_kinsoku_violations([ln["vis"] for ln in g]):
+                page_issues.append(
+                    {"type": "KINSOKU", "y": round(g[v["line"] - 1]["y0"], 1), "context": f"{v['context']} ({v['rule']})"}
+                )
+
             # 4. Morphological Mid-Word Split Check (語中分割検査)
             full_vis = "".join(ln["vis"] for ln in g)
             valid_tokens = [
@@ -320,6 +350,28 @@ def audit_pdf(
                             "context": f"'{end_txt[-10:]}' / '{next_txt[:10]}' -> 語中分割: {broken_tok}",
                         }
                     )
+
+        # 7. Baseline grid: body-size lines of the main column must stay on one grid per page
+        if grid_pt > 0 and all_lines:
+            sizes = {}
+            for ln in all_lines:
+                k = round(ln["size"], 1)
+                sizes[k] = sizes.get(k, 0) + 1
+            body_size = max(sizes, key=sizes.get)
+            left = min(ln["x0"] for ln in all_lines if abs(ln["size"] - body_size) < 0.3)
+            tops = sorted(
+                {round(ln["y0"], 2) for ln in all_lines if abs(ln["size"] - body_size) < 0.3 and abs(ln["x0"] - left) < 20}
+            )
+            drift = find_grid_drift(tops, grid_pt)
+            if drift:
+                i, off = drift[0]
+                page_issues.append(
+                    {
+                        "type": "OFF_GRID",
+                        "y": tops[i],
+                        "context": f"{len(drift)} body lines off the {grid_pt}pt grid (first at y={tops[i]}, {off}pt off)",
+                    }
+                )
 
         report["issues_by_page"][str(page_no)] = page_issues
         report["total_issues"] += len(page_issues)
@@ -404,6 +456,12 @@ def main():
         default=[],
         help="Additional indivisible proper nouns to respect during MID_WORD checks",
     )
+    ap.add_argument(
+        "--grid-pt",
+        type=float,
+        default=15.6,
+        help="Body line grid pitch in pt for the OFF_GRID check (default: 15.6 = editorial-hakogumi.css 1L; 0 disables)",
+    )
     ap.add_argument("--json", action="store_true", help="Output structured JSON report")
     args = ap.parse_args()
 
@@ -430,6 +488,7 @@ def main():
         max_font_pt=args.max_font,
         extra_protected=tuple(args.protect),
         as_json=args.json,
+        grid_pt=args.grid_pt,
     )
     sys.exit(1 if rc > 0 else 0)
 

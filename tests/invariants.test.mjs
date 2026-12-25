@@ -86,7 +86,8 @@ test("a Latin run stays one unbroken span (GPOS kern and ligatures survive)", ()
     ["TypographyをNext.js 15で", "Typography"],
   ]) {
     const html = formatOpticalHeadingHtml(text, { fontSizePx: 48, fontWeight: 600 });
-    const visual = html.slice(html.indexOf('aria-hidden="true"'));
+    const visual = html;
+    assert.ok(!html.includes("ed-sr-only"), "default heading markup carries the text once");
     const spans = [...visual.matchAll(/<span class="ed-latin[^"]*" data-ed-u[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]);
     assert.ok(spans.some((t) => t.replace(/ /g, " ") === run), `${run} not found as one span in ${JSON.stringify(spans)}`);
   }

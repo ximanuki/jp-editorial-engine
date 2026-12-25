@@ -478,6 +478,10 @@ export interface HakogumiFitOptions {
   selector?: string;
   /** Enable Stage 1 pitch-dispersion-aware `--ed-fit-offset` micro-fitting (default: `true`). */
   fitOffset?: boolean;
+  /** Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). */
+  fitOffsetMaxEm?: number;
+  /** Allow fitting to change a paragraph's block size (line count). Default `false`: such a fit is reverted to avoid layout shift. */
+  allowReflow?: boolean;
   /** Enable Stage 2 Knuth-Plass paragraph balancing (`"auto"` / `true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
   balanceParagraph?: boolean | "auto" | "force";
   /** Minimum baseline pitch spread (`em`) required to trigger Stage 2 balancing (default: `0.04`). */
@@ -535,7 +539,14 @@ export declare function unwrapParagraphBalance(
   options?: { keepCodeMitigation?: boolean }
 ): number;
 
-export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
+/**
+ * Solve every `.ed-optical` heading on canvas, then apply all results in one pass. A heading whose line count
+ * would change keeps its server-rendered spacing (`data-ed-hydrated="kept-ssr"`) unless `allowReflow` is set.
+ */
+export declare function hydrateOpticalElements(
+  root?: ParentNode | Document | null,
+  opts?: { allowReflow?: boolean }
+): Promise<number>;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
 export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 

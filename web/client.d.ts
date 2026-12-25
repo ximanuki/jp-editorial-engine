@@ -3,7 +3,7 @@ import type { HakogumiFitOptions } from "./optical-kerning.js";
 
 export type { HakogumiFitOptions };
 
-export declare function hydrateOpticalElements(root?: ParentNode | null): Promise<number>;
+export declare function hydrateOpticalElements(root?: ParentNode | null, opts?: { allowReflow?: boolean }): Promise<number>;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
 export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 export declare function autoCalibrateWao(options?: {

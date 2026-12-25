@@ -9,12 +9,35 @@ indivisible lexical word units (<wbr> + CSS `word-break: keep-all; text-align: j
   - ALLOWS clean breaks between constituent words of compound nouns (安全 | 確保, 出店者 | 売上, 大規模 | 催事)
   - Glues prefixes forward and suffixes, particles, auxiliaries, and closing punctuation backward
   - Inserts Unicode WORD JOINER (\u2060) around internal brackets/hyphens where UAX #14 would leak breaks
-"""
-import re
-from typing import Iterable, List
-from janome.tokenizer import Tokenizer
 
-_TOK = Tokenizer()
+Since 2026-12 the PDF pipeline segments HTML with the web engine itself (`scripts/segment_html.mjs`, needs Node),
+so print and web share one segmenter and one set of JLREQ kinsoku rules. This Janome segmenter remains as the
+fallback (`engine="python"`, or when Node is missing) and now also merges kinsoku-forbidden boundaries.
+"""
+import os
+import re
+import shutil
+import subprocess
+from typing import Iterable, List
+
+try:
+    from .kinsoku import merge_kinsoku_tokens
+except ImportError:  # executed as a plain script
+    from kinsoku import merge_kinsoku_tokens
+
+_TOK = None
+
+
+def _tokenizer():
+    """Janome is only needed by the legacy Python segmenter (engine="python"); import it on first use."""
+    global _TOK
+    if _TOK is None:
+        from janome.tokenizer import Tokenizer
+
+        _TOK = Tokenizer()
+    return _TOK
+
+_SEGMENT_HTML_MJS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "segment_html.mjs")
 
 OPEN_BR = set("「『（【〔〈《［｛([\"“‘")
 CLOSE_BR = set("」』）】〕〉》］｝)]\"”’。、．，・：；！？!?％%")
@@ -60,7 +83,7 @@ def segment_japanese_words(text: str, extra_protected: Iterable[str] = ()) -> Li
             if sp in ("・", "／", "："):
                 items.append([sp, "記号", "一般"])
                 continue
-            for t in _TOK.tokenize(sp):
+            for t in _tokenizer().tokenize(sp):
                 p = t.part_of_speech.split(",")
                 items.append([t.surface, p[0], p[1]])
 
@@ -165,7 +188,8 @@ def segment_japanese_words(text: str, extra_protected: Iterable[str] = ()) -> Li
                 continue
         m3.append([surf, p0, p1])
 
-    return [x[0] for x in m3]
+    # JLREQ kinsoku / 分離禁止 (same rules as web/core/kinsoku.mjs): never leave a forbidden boundary.
+    return merge_kinsoku_tokens([x[0] for x in m3])
 
 
 def protect_internal_breaks(token: str) -> str:
@@ -209,6 +233,33 @@ def isolate_wao_tokens_html(segment_str: str) -> str:
 
 
 def segment_html_for_typesetting(
+    html_str: str,
+    extra_protected: Iterable[str] = (),
+    wao_isolate: bool = True,
+    engine: str = "auto",
+    direction: str = "horizontal",
+) -> str:
+    """
+    Segment HTML for typesetting. engine="auto" (default) uses the web engine through Node when available
+    (identical output to `formatEditorialHtml`), engine="js" requires it, engine="python" forces Janome.
+    """
+    node = shutil.which("node")
+    if engine in ("auto", "js") and node and os.path.exists(_SEGMENT_HTML_MJS):
+        cmd = [node, _SEGMENT_HTML_MJS]
+        if not wao_isolate:
+            cmd.append("--no-wao")
+        if direction == "vertical":
+            cmd.append("--vertical")
+        protect = [p for p in extra_protected if p]
+        if protect:
+            cmd += ["--protect", *protect]
+        return subprocess.run(cmd, input=html_str, text=True, capture_output=True, check=True).stdout
+    if engine == "js":
+        raise RuntimeError("engine='js' needs Node.js (node) on PATH")
+    return _segment_html_python(html_str, extra_protected=extra_protected, wao_isolate=wao_isolate)
+
+
+def _segment_html_python(
     html_str: str, extra_protected: Iterable[str] = (), wao_isolate: bool = True
 ) -> str:
     """

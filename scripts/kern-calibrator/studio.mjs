@@ -570,7 +570,7 @@ async function mountActiveSpecimen({ resetCaret = false } = {}) {
   await hydrateOpticalElements(dom.stageLive);
   if (seq !== state.live.renderSeq) return;
 
-  const visualRoot = dom.stageLive.querySelector('[aria-hidden="true"]');
+  const visualRoot = dom.stageLive.querySelector('.ed-optical > [aria-hidden="true"]') || dom.stageLive.querySelector(".ed-optical");
   const unitEls = visualRoot ? Array.from(visualRoot.querySelectorAll("[data-ed-u]")) : [];
   const units = unitEls.map((el) => {
     const t = el.textContent || "";

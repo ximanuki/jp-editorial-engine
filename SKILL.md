@@ -34,17 +34,17 @@ Good Japanese typography is **NOT** always tight (`tsume-gumi`). Wide, serene tr
 
 When generating any page, card, slide, or PDF, **pick one preset** (or query `recommendMediumPreset(userBrief)` from `jp-editorial-engine/presets`), set `data-ed-preset="<id>"` (or `preset="<id>"`), and override `strength` / `tracking` only if the brand asks for more or less air:
 
-| `preset` | Target Media | Heading `strength` | Heading `tracking` | Heading LH | Prose `tracking` | Prose LH | Measure (`ch`) | Prose Align | Hanging |
+| `preset` | Target Media | Heading `strength` | Heading `tracking` | Heading LH | Prose `tracking` | Prose LH | Measure (`ic`, full-width chars) | Prose Align | Hanging |
 |---|---|---:|---:|---:|---:|---:|---|---|---|
-| `ui` | SaaS dashboards, web apps, admin UI | `0.85` | `0em` | `1.28` | `0.005em` | `1.65` | `28–42ch` | `left` | — |
-| `lp` | Product LP, startup hero, campaign | `1.0` | `-0.01em` | `1.16` | `0.015em` | `1.78` | `30–40ch` | `justify` | — |
-| `editorial` | Web articles, blogs, owned media | `0.8` | `0.01em` | `1.30` | `0.018em` | `1.85` | `32–42ch` | `justify` | — |
-| `book` | Books, novels, essays, vertical-rl | `0.55` | `0.035em` | `1.42` | `0.028em` | `1.95` | `32–40ch` | `justify` | `allow-end` |
-| `magazine` | Interviews, culture features, lifestyle | `0.9` | `0.045em` | `1.24` | `0.02em` | `1.82` | `22–34ch` | `justify` | `allow-end` |
-| `luxury` | Museums, ryokan, hotels, architecture | `0.9` | `0.14em` | `1.45` | `0.045em` | `2.05` | `24–36ch` | `justify` | `allow-end` |
-| `poster` | Exhibitions, film titles, poetic KV | `1.0` | `0.18em` | `1.18` | `0.03em` | `1.75` | `20–32ch` | `left` | — |
-| `docs` | API docs, specs, A4 whitepaper PDF | `0.7` | `0.005em` | `1.34` | `0.012em` | `1.76` | `38–48ch` | `justify` | — |
-| `slide` | Pitch decks, keynotes, X cards, OGP | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ch` | `left` | — |
+| `ui` | SaaS dashboards, web apps, admin UI | `0.85` | `0em` | `1.28` | `0.005em` | `1.65` | `28–40ic` | `left` | — |
+| `lp` | Product LP, startup hero, campaign | `1.0` | `-0.01em` | `1.16` | `0.015em` | `1.78` | `30–40ic` | `justify` | — |
+| `editorial` | Web articles, blogs, owned media | `0.8` | `0.01em` | `1.30` | `0.018em` | `1.85` | `32–40ic` | `justify` | — |
+| `book` | Books, novels, essays, vertical-rl | `0.55` | `0.035em` | `1.42` | `0.028em` | `1.95` | `32–40ic` | `justify` | `allow-end` (Safari only) |
+| `magazine` | Interviews, culture features, lifestyle | `0.9` | `0.045em` | `1.24` | `0.02em` | `1.82` | `22–34ic` | `justify` | `allow-end` (Safari only) |
+| `luxury` | Museums, ryokan, hotels, architecture | `0.9` | `0.14em` | `1.45` | `0.045em` | `2.05` | `24–36ic` | `justify` | `allow-end` (Safari only) |
+| `poster` | Exhibitions, film titles, poetic KV | `1.0` | `0.18em` | `1.18` | `0.03em` | `1.75` | `20–32ic` | `left` | — |
+| `docs` | API docs, specs, A4 whitepaper PDF | `0.7` | `0.005em` | `1.34` | `0.012em` | `1.76` | `36–40ic` | `justify` | — |
+| `slide` | Pitch decks, keynotes, X cards, OGP | `1.0` | `0.02em` | `1.22` | `0.015em` | `1.60` | `18–30ic` | `left` | — |
 
 ```js
 import { recommendMediumPreset, formatPresetCss } from "jp-editorial-engine/presets";
@@ -73,6 +73,7 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
    - A glyph set against one edge of its advance (one sidebearing `0.25–0.45em` wider than the other: commas, full stops, both halves of a bracket pair — read from the sidebearings, not from a character list) keeps a pause on its open side: the tightening floor + `0.08em` + a share of its own ink (`0.8 ×` the square root of a short mark's silhouette area, so a full stop keeps a longer pause than a comma; `0.35 ×` the ink width of a tall stroke, so the outside of a bracket stays wider than its inside). Two glyphs hugging the same edge (`。」`, `（「`) set solid; open sides facing each other (`」「`) are floored at one pause, the larger, not the sum (the `maxTightenEm` clamp can leave more).
    - Ink boxes the font left under about half of its own kanji box gap while the contours pass on different rows (a dakuten above a crossbar) are opened back to that box gap; pairs the font merely set snug are untouched.
    - Between two formed glyphs (not beside an edge-set glyph or a small mark) five 2D contour terms are read from the raw scanline profiles, still without any character or pair table: **vertical bypass** (inks on different rows may tuck over each other: the box floor is relieved in proportion to how far the same-row approach exceeds the box gap), **2D Euclidean stop** (parallel diagonals keep `1.1 ×` the font's own 2D ink clearance, not just a scanline gap), **open forms** (two mutually sparse silhouettes, a thin bar meeting a wall head-on, and sparse glyphs of a heavy face keep extra air; a centroid-pitch floor keeps the cadence of narrow syllabary stems), **silhouette-based full body** (a rounded kana that spans the face but covers `< 72%` of the reference silhouette is not damped as a full face) and **script switch by contour** (two parallel walls across scripts are opened towards the rhythm; a wedge whose near point sits at the edge of the face — a foot, an arm tip — is let closer; a bowl keeps the air of a wall). Two formed inks are never left closer than `0.08em` in 2D.
+   - A plain-text heading carries `role="text"` on its `.ed-optical` wrapper, so Safari/VoiceOver reads it as one unit; Chromium ignores the role and still exposes one unit per kerned span. Headings with inline elements (`<a>`, `<code>`, `<strong>`, `<em>`) and the PDF pipeline go without it — do not add it there, it would flatten the link.
    - Display lines set their Latin figures proportionally (`.ed-optical .ed-latin { font-variant-numeric: proportional-nums }`), and the canvas measures the same glyphs (`"pnum" 1`).
    - Exposed as pure functions for testing and custom pipelines (`web/core/optical-model.mjs`, re-exported from `web/optical-kerning.mjs` and `jp-editorial-engine/model`): `buildSideEnvelope`, `measurePairGap`, `measureEdgePause`, `solveOpticalGaps`, `measureReferenceRhythm`, `measureSameRowGap`, `measureInkClearance`, `measureEuclidStop`, `buildOpticalSide`, `solveOpticalLine`, `OPTICAL_MODEL`. `measureOpticalLineGeometry` and `measureVerticalOpticalLineGeometry` return lines as plain numbers and typed arrays solvable anywhere by `solveOpticalLine` — both horizontal and vertical (`vertical-rl`) share this single pure-math 2D model (open/close vertical punctuation stays locked where horizontal `<canvas>` lacks `vert` corner repositioning).
 3. **Universal First-Principles Wao Auto-Calibration (`web/wao-calibrate.mjs`)**:
@@ -131,7 +132,7 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
    # 9-invariant 2D scanline optical spacing audit + 4-stage visual proofing PNG
    node scripts/audit_spacing.mjs http://localhost:3000 --proof spacing-proof.png
    ```
-   > **Dark Mode Verification Note**: Because `--ed-irradiation-offset` (`+0.016em` under `prefers-color-scheme: dark`, `+0.018em` under `.dark` / `[data-theme="dark"]`) expands lines by `~0.4–0.7em` to counter dark-background halation, always audit Dark-capable pages with `--color-scheme both` (use `--media-only` to test `@media (prefers-color-scheme: dark)` without toggling `html.dark`).
+   > **Dark Mode Verification Note**: Because `--ed-irradiation-offset` (`+0.016em` under `prefers-color-scheme: dark`, `+0.018em` under `.dark` / `[data-theme="dark"]`) expands lines by `~0.4–0.7em` to counter dark-background halation (body text, leads, headings and `.ed-caps` alike, also through `darkMode` / `.ed-on-dark`), always audit Dark-capable pages with `--color-scheme both` (use `--media-only` to test `@media (prefers-color-scheme: dark)` without toggling `html.dark`).
 
 ---
 
@@ -143,6 +144,8 @@ const css = formatPresetCss(preset.id); // -> [data-ed-preset="luxury"] { --ed-h
    python3 scripts/build_pdf.py booklet.md -o booklet.pdf --preset luxury --tracking 0.14em --audit
    ```
    `build_pdf.py` automatically runs Pandoc (`--wrap=none`), applies optical heading markup, Morphological `Janome` `<wbr>` + `\u2060` + `.nowrap` protection, pre-solves exact `<canvas>` HTLS kerning via `prekern_html.mjs`, renders via Headless Chromium with `assets/editorial-hakogumi.css`, and verifies **`0 issues`** via `audit_typesetting.py`.
+   Segmentation uses the same engine as the web (`scripts/segment_html.mjs` → `web/editorial.mjs`) when Node is available; `--py-segmenter` (or no Node) falls back to Janome. Both apply the shared kinsoku table (`scripts/kinsoku.py` mirrors `web/core/kinsoku.mjs`; `tests/fixtures/kinsoku-cases.json` keeps them in step).
+   Layout: 1L = 15.6pt line grid (h1/h2 3行取り, h3 2行取り, lists one blank line around, tables/code/figures padded to the grid by `assets/hakogumi-grid.js`, text area a whole number of lines), running head (`--running-head`, default first h1) and folio, 1-character paragraph indent (`--para space` for a blank line), `<em>` as sesame dots, `--vertical` for 縦組み. The auditor adds `KINSOKU` and `OFF_GRID` (`--grid-pt`).
 2. **Visual Inspection Gate**: Always rasterize and visually inspect rendered PDF pages (`150–220 DPI`) alongside `exit 0` coordinate verification.
 
 ---

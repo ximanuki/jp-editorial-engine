@@ -102,16 +102,47 @@ def apply_heading_budoux(html_str: str, parser=None) -> str:
     return re.sub(r"<h[1-4][^>]*>.*?</h[1-4]>", _tr, html_str, flags=re.DOTALL)
 
 
-def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = ()) -> str:
+def apply_optical_headings_html(
+    html_str: str,
+    extra_protected: Iterable[str] = (),
+    a11y_layer: str = "single",
+    engine: str = "auto",
+    direction: str = "horizontal",
+) -> str:
     """
     Prepare `<h1>`–`<h3>` headings with WAI-ARIA 1.2 `.ed-sr-only` + unbroken `.ed-latin` / `.ed-caps`
     Metrics spans + `[data-ed-u]` unit markers so `prekern_html.mjs` solves exact HT Letterspacer 2D
     polygon kerning on Headless Chrome before PDF rendering (zero character-name tables!).
+    `direction="vertical"` sets one- and two-digit numbers, two-letter acronyms and `!?` as 縦中横 (`.ed-tcy`),
+    as in body text.
     """
+    import shutil as _shutil
+    import subprocess as _sp
+
+    node = _shutil.which("node")
+    mjs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "segment_html.mjs")
+    if engine in ("auto", "js") and node and os.path.exists(mjs):
+        # Same heading markup as the web engine (formatOpticalHeadingHtml); prekern_html.mjs then solves it.
+        cmd = [node, mjs, "--mode", "headings"]
+        protect = [p for p in extra_protected if p]
+        if protect:
+            cmd += ["--protect", *protect]
+        if a11y_layer == "sr-only":
+            cmd.append("--sr-only")
+        if direction == "vertical":
+            cmd.append("--vertical")
+        return _sp.run(cmd, input=html_str, text=True, capture_output=True, check=True).stdout
+    if engine == "js":
+        raise RuntimeError("engine='js' needs Node.js (node) on PATH")
+
     from html import escape as _esc, unescape as _unesc
     from scripts.word_segmenter import segment_japanese_words
 
     token_re = re.compile(r"([A-Za-z][A-Za-z0-9.+#\-_\u2060']*(?:\u00a0[0-9]+(?:\.[0-9]+)*)?|[0-9]+(?:\.[0-9]+)*%?)")
+    tcy_re = None
+    if direction == "vertical":  # the same units formatOpticalHeadingHtml sets as 縦中横
+        token_re = re.compile(token_re.pattern[:-1] + r"|[!?！？]{2})")
+        tcy_re = re.compile(r"^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2})$")
 
     def _transform_heading(m):
         tag, attrs, inner = m.group(1), m.group(2) or "", m.group(3)
@@ -133,7 +164,7 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
         for part in token_re.split(text):
             if not part:
                 continue
-            if re.match(r"^[A-Za-z0-9]", part):
+            if re.match(r"^[A-Za-z0-9]", part) or (tcy_re and tcy_re.match(part)):
                 units.append(part)
             else:
                 units.extend(list(part))
@@ -145,7 +176,9 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
                 pieces.append("<wbr>")
             u_acc += len(u)
             clean = u.replace("\u2060", "").replace("\u00a0", "")
-            if re.match(r"^[A-Za-z0-9]", clean):
+            if tcy_re and tcy_re.match(clean):
+                pieces.append(f'<span class="ed-tcy" data-ed-u>{_esc(u)}</span>')
+            elif re.match(r"^[A-Za-z0-9]", clean):
                 if re.search(r"[a-z]", clean) or re.match(r"^[0-9]", clean):
                     pieces.append(f'<span class="ed-latin" data-ed-u>{_esc(u)}</span>')
                 elif len(re.findall(r"[A-Z]", clean)) >= 2:
@@ -155,9 +188,13 @@ def apply_optical_headings_html(html_str: str, extra_protected: Iterable[str] = 
             else:
                 pieces.append(f'<span data-ed-u>{_esc(u)}</span>')
 
-        sr = f'<span class="ed-sr-only">{_esc(text)}</span>'
-        vis = f'<span aria-hidden="true">{"".join(pieces)}</span>'
-        return f'<{tag}{attrs}><span class="ed-optical">{sr}{vis}</span></{tag}>'
+        if a11y_layer == "sr-only":
+            sr = f'<span class="ed-sr-only">{_esc(text)}</span>'
+            vis = f'<span aria-hidden="true">{"".join(pieces)}</span>'
+            return f'<{tag}{attrs}><span class="ed-optical">{sr}{vis}</span></{tag}>'
+        # Single layer (default): the kerned spans carry the text once, so the PDF text layer,
+        # copy-paste and search never see the heading twice.
+        return f'<{tag}{attrs}><span class="ed-optical">{"".join(pieces)}</span></{tag}>'
 
     return re.sub(r"<(h[1-3])(\s[^>]*)?>(.*?)</\1>", _transform_heading, html_str, flags=re.DOTALL | re.IGNORECASE)
 

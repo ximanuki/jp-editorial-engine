@@ -81,7 +81,11 @@
     "scripts/prekern_html.mjs",
     "scripts/kern_calibrator.mjs",
     "scripts/kern-calibrator/",
-    "assets/*.css"
+    "scripts/segment_html.mjs",
+    "scripts/*.py",
+    "requirements.txt",
+    "assets/*.css",
+    "assets/hakogumi-grid.js"
   ],
   "peerDependencies": {
     "react": ">=18.0.0"

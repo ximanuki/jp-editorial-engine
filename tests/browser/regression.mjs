@@ -1,0 +1,285 @@
+#!/usr/bin/env node
+/**
+ * tests/browser/regression.mjs — cross-browser rendering regression (Chromium, Firefox, WebKit) via Playwright.
+ *
+ * Assertion-based, not pixel baselines: each check measures what the engine promises in the real layout engine,
+ * so it holds across fonts and platforms. Screenshots of every page are written to --out for a human look.
+ *
+ *   npm install --no-save playwright && npx playwright install --with-deps chromium firefox webkit
+ *   node tests/browser/regression.mjs --browsers chromium,firefox,webkit --out artifacts/browser
+ *
+ * Checks
+ *   1. kinsoku   — no line ever starts with a JLREQ line-start-prohibited character, `——`/`……` and numbers
+ *                  never split, across column widths 10ic…30ic (step 0.25ic)
+ *   2. integrity — no U+2060 in the text; an optical heading's textContent equals its source exactly once
+ *   3. emphasis  — `em` shows sesame dots (text-emphasis) and keeps the paragraph's line pitch (±1.5px; WebKit ±0.5px)
+ *   4. ruby      — lines with ruby keep the paragraph's line pitch (±1.5px)
+ *   5. measure   — `.ed-measure` under `data-ed-preset="editorial"` is 40 full-width characters wide
+ *   6. punct     — engine output is never wider than the plain text with the browser's own trimming
+ *   7. dark      — a dark background opens body text and its capitals by the same 0.018em (0.016em from the system
+ *                  setting alone); a light background leaves it as it is
+ *   8. cls       — client hydration + prose fitting keep CLS under 0.05 (Chromium only: Layout Instability API).
+ *                  Headings never change line count; paragraph balancing may still move text inside a paragraph
+ *                  (≈0.002 per paragraph), which pre-computing with scripts/prekern_html.mjs avoids entirely.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+import {
+  formatEditorialHtml,
+  formatOpticalHeadingHtml,
+} from "../../web/editorial.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const args = process.argv.slice(2);
+const argVal = (k, d) => {
+  const i = args.indexOf(k);
+  return i >= 0 && args[i + 1] ? args[i + 1] : d;
+};
+const BROWSERS = argVal("--browsers", "chromium,firefox,webkit").split(",").filter(Boolean);
+const OUT = path.resolve(argVal("--out", path.join(ROOT, "artifacts/browser")));
+const CHROMIUM_PATH = argVal("--chromium-executable", process.env.CHROME_BIN || "");
+fs.mkdirSync(OUT, { recursive: true });
+
+const KINSOKU_CASES = [
+  { id: "dash", text: "彼は言った——「待って……」。そして長い沈黙が続いた。", pairs: ["——", "……"] },
+  { id: "temp", text: "今日の最高気温は25℃で、湿度は68％でした。", pairs: ["25℃", "68％"] },
+  { id: "yen", text: "新しいモデルの価格は¥12,800からで、送料は$9.99です。", pairs: ["¥1", "2,8", "$9", "9.9"] },
+  { id: "tilde", text: "受付は毎日10:30〜18:00で、発売は3月1日〜です。", pairs: ["0〜", "〜1", "日〜"] },
+  { id: "kana", text: "ちょっとしたキャッシュレス決済のアップデートで、ユーザー体験はぐっと良くなった。", pairs: ["ャッ", "ッシ", "ュレ", "ップ", "ーザ", "ザー"] },
+  { id: "close", text: "詳細は（注１）を参照し、「ここ」は飛ばしてください。", pairs: [] },
+];
+const PROSE = "組版の行長は、読みやすさを左右します。横組みの本文では一行あたり四十字以内が目安とされ、短すぎても長すぎても目の移動が増えます。";
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const page = (title, body, extraHead = "") => `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>${title}</title>
+<link rel="stylesheet" href="/assets/editorial-web.css">
+<style>body{margin:16px;font:16px/1.85 "Noto Sans CJK JP","Noto Sans JP","Hiragino Sans",sans-serif;color:#111;background:#fff} section{margin:0 0 18px} p{margin:0}</style>${extraHead}
+</head><body class="ed-container">${body}</body></html>`;
+
+const PAGES = {
+  "kinsoku.html": page(
+    "kinsoku",
+    KINSOKU_CASES.map((c) => `<section data-case="${c.id}"><p class="ed-prose">${formatEditorialHtml(esc(c.text))}</p></section>`).join("\n")
+  ),
+  "features.html": page(
+    "features",
+    [
+      `<section><h2 class="ed-heading" id="heading" style="font-size:32px">${formatOpticalHeadingHtml("和文組版の新しい基準とAI", { fontSizePx: 32 })}</h2></section>`,
+      `<section><p class="ed-prose" id="em" style="width:20em">${formatEditorialHtml(PROSE.replace("目安", "<em>大事な目安</em>"))}</p></section>`,
+      `<section><p class="ed-prose" id="ruby" style="width:20em">${formatEditorialHtml(PROSE.replace("行長", "<ruby>行長<rt>ぎょうちょう</rt></ruby>").replace("目安", "<ruby>目安<rt>めやす</rt></ruby>"))}</p></section>`,
+      `<section data-ed-preset="editorial"><p class="ed-prose ed-measure" id="measure">${formatEditorialHtml(PROSE)}</p></section>`,
+      `<section><p class="ed-prose" id="punct-raw" style="display:inline-block;white-space:nowrap">「ここ」「そこ」と言った。（「注」）。</p><br><p class="ed-prose" id="punct-engine" style="display:inline-block;white-space:nowrap">${formatEditorialHtml("「ここ」「そこ」と言った。（「注」）。")}</p></section>`,
+    ].join("\n")
+  ),
+  "dark.html": page(
+    "dark",
+    [["none", ""], ["prop", " ed-on-dark"], ["class", ""], ["data", ""]]
+      .map(([id, cls]) => {
+        const host = id === "class" ? ' class="dark"' : id === "data" ? ' data-theme="dark"' : "";
+        return `<section${host}><p class="ed-prose${cls}" id="dark-${id}" style="font-size:20px">${formatEditorialHtml("本文とAIの字間")}</p></section>`;
+      })
+      .join("\n")
+  ),
+  "cls.html": page(
+    "cls",
+    [1, 2, 3, 4]
+      .map(
+        (i) =>
+          `<h2 class="ed-heading" style="font-size:34px">${formatOpticalHeadingHtml("和文組版の新しい基準と、AI時代のEditorial Design " + i, { fontSizePx: 34 })}</h2><p class="ed-prose">${formatEditorialHtml(PROSE + PROSE + "価格は¥12,800で、受付は10:30〜18:00です。")}</p>`
+      )
+      .join("\n") +
+      `<script type="module">import { hydrateOpticalElements, fitProseParagraphs } from "/web/optical-kerning.mjs"; await hydrateOpticalElements(document); fitProseParagraphs(document); window.__done = true;</script>`,
+    `<script>window.__cls=0;try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__cls+=e.value}).observe({type:"layout-shift",buffered:true});window.__clsSupported=true}catch(e){window.__clsSupported=false}</script>`
+  ),
+};
+
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (PAGES[url.slice(1)]) {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(PAGES[url.slice(1)]);
+  }
+  const file = path.join(ROOT, url);
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404);
+    return res.end();
+  }
+  const type = file.endsWith(".css") ? "text/css" : file.endsWith(".mjs") || file.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+  res.writeHead(200, { "content-type": type });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const BASE = `http://127.0.0.1:${server.address().port}`;
+
+// ---- in-page probes -------------------------------------------------------------------------------------------
+const PROBE = `
+window.__chars = (root) => {
+  const out = [];
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = w.nextNode())) {
+    if (n.parentElement.closest("rt, rp, .ed-sr-only")) continue;
+    for (let i = 0; i < n.nodeValue.length; i++) {
+      const ch = n.nodeValue[i];
+      if (ch === "\\u2060" || ch === "\\u200b") continue;
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
+      const rs = r.getClientRects();
+      if (!rs.length) continue;
+      out.push({ ch, top: rs[0].top, h: rs[0].height });
+    }
+  }
+  return out;
+};
+window.__lines = (root) => {
+  const lines = []; let cur = null;
+  for (const c of window.__chars(root)) {
+    if (/\\s/.test(c.ch)) { if (cur) cur.text += c.ch; continue; }
+    if (!cur || c.top - cur.top > Math.max(4, c.h * 0.45)) { cur = { top: c.top, text: "" }; lines.push(cur); }
+    cur.text += c.ch;
+  }
+  return lines;
+};
+`;
+const LINE_START_BAD = "、。，．）」』】〕〉》］｝・：；！？ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〜℃％‰°′″";
+
+const failures = [];
+const fail = (browser, check, msg) => {
+  failures.push(`[${browser}] ${check}: ${msg}`);
+  console.log(`  ✗ ${check}: ${msg}`);
+};
+const pass = (check, msg = "") => console.log(`  ✓ ${check}${msg ? ` (${msg})` : ""}`);
+
+const pw = await import("playwright");
+for (const name of BROWSERS) {
+  console.log(`\n== ${name}`);
+  const type = pw[name];
+  const launchOpts = name === "chromium" && CHROMIUM_PATH ? { executablePath: CHROMIUM_PATH } : {};
+  const browser = await type.launch(launchOpts);
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 1400 }, deviceScaleFactor: 2 });
+  const tab = await ctx.newPage();
+  console.log(`  ${await browser.version()}`);
+
+  // 1. kinsoku sweep
+  await tab.goto(`${BASE}/kinsoku.html`);
+  await tab.evaluate(() => document.fonts.ready);
+  await tab.addScriptTag({ content: PROBE });
+  const sweep = await tab.evaluate(
+    ({ cases, bad }) => {
+      const issues = [];
+      for (const c of cases) {
+        const p = document.querySelector(`[data-case="${c.id}"] p`);
+        for (let ic = 10; ic <= 30; ic += 0.25) {
+          p.style.width = ic + "em";
+          const lines = window.__lines(p).map((l) => l.text.trim());
+          for (let i = 1; i < lines.length; i++) {
+            const prev = lines[i - 1], head = lines[i][0], tail = prev[prev.length - 1];
+            if (bad.includes(head)) issues.push(`${c.id}@${ic}ic: line starts with ${head} (…${prev.slice(-4)} / ${lines[i].slice(0, 4)})`);
+            if ("—…‥".includes(head) && head === tail) issues.push(`${c.id}@${ic}ic: split ${tail}${head}`);
+            if (/[0-9]/.test(head) && /[0-9¥$,.:〜]/.test(tail)) issues.push(`${c.id}@${ic}ic: number split ${tail}|${head}`);
+          }
+          const flat = lines.join("|");
+          for (const pair of c.pairs) {
+            const joined = flat.replace(/\|/g, "");
+            if (joined.includes(pair) && !flat.includes(pair) && flat.includes(pair[0] + "|" + pair.slice(1))) {
+              issues.push(`${c.id}@${ic}ic: pair ${pair} split`);
+            }
+          }
+        }
+        p.style.width = "";
+      }
+      return issues;
+    },
+    { cases: KINSOKU_CASES, bad: LINE_START_BAD }
+  );
+  if (sweep.length) fail(name, "kinsoku", `${sweep.length} violations, e.g. ${sweep.slice(0, 3).join("; ")}`);
+  else pass("kinsoku", "6 paragraphs × 81 widths");
+  await tab.screenshot({ path: path.join(OUT, `${name}-kinsoku.png`), fullPage: true });
+
+  // 2–6. features
+  await tab.goto(`${BASE}/features.html`);
+  await tab.evaluate(() => document.fonts.ready);
+  await tab.addScriptTag({ content: PROBE });
+  const f = await tab.evaluate(() => {
+    const pitch = (el) => {
+      const tops = window.__lines(el).map((l) => l.top);
+      const d = tops.slice(1).map((t, i) => t - tops[i]);
+      return { min: Math.min(...d), max: Math.max(...d), n: d.length };
+    };
+    const em = document.querySelector("#em em");
+    const ecs = getComputedStyle(em);
+    const mark = ecs.textEmphasisStyle || ecs.webkitTextEmphasisStyle || "";
+    const measure = document.querySelector("#measure");
+    return {
+      wj: (document.body.textContent.match(/\u2060/g) || []).length,
+      heading: document.querySelector("#heading").textContent,
+      emMark: mark,
+      emWeight: ecs.fontWeight,
+      emPitch: pitch(document.querySelector("#em")),
+      rubyPitch: pitch(document.querySelector("#ruby")),
+      measurePx: measure.getBoundingClientRect().width,
+      fontPx: parseFloat(getComputedStyle(measure).fontSize),
+      punctRaw: document.querySelector("#punct-raw").getBoundingClientRect().width,
+      punctEngine: document.querySelector("#punct-engine").getBoundingClientRect().width,
+    };
+  });
+  if (f.wj) fail(name, "integrity", `${f.wj} U+2060 in the page text`);
+  else pass("integrity: no U+2060");
+  if (f.heading !== "和文組版の新しい基準とAI") fail(name, "integrity", `heading textContent is ${JSON.stringify(f.heading)}`);
+  else pass("integrity: heading text once");
+  if (!/sesame|dot|circle/.test(f.emMark) && Number(f.emWeight) < 600) fail(name, "emphasis", `em has no mark (${f.emMark}) and weight ${f.emWeight}`);
+  else pass("emphasis visible", f.emMark);
+  if (f.emPitch.max - f.emPitch.min > (name === "webkit" ? 0.5 : 1.5)) fail(name, "emphasis", `line pitch ${f.emPitch.min}–${f.emPitch.max}px`);
+  else pass("emphasis keeps line pitch", `${f.emPitch.min.toFixed(1)}–${f.emPitch.max.toFixed(1)}px`);
+  if (f.rubyPitch.max - f.rubyPitch.min > 1.5) fail(name, "ruby", `line pitch ${f.rubyPitch.min}–${f.rubyPitch.max}px`);
+  else pass("ruby keeps line pitch", `${f.rubyPitch.min.toFixed(1)}–${f.rubyPitch.max.toFixed(1)}px`);
+  if (Math.abs(f.measurePx - 40 * f.fontPx) > 1) fail(name, "measure", `${f.measurePx}px, expected ${40 * f.fontPx}px (40ic)`);
+  else pass("measure 40ic", `${f.measurePx}px`);
+  if (f.punctEngine > f.punctRaw + 1) fail(name, "punct", `engine ${f.punctEngine}px wider than plain ${f.punctRaw}px`);
+  else pass("punctuation spacing", `engine ${f.punctEngine.toFixed(1)}px, plain ${f.punctRaw.toFixed(1)}px`);
+  await tab.screenshot({ path: path.join(OUT, `${name}-features.png`), fullPage: true });
+
+  // 7. dark backgrounds
+  const opened = async (scheme) => {
+    await tab.emulateMedia({ colorScheme: scheme });
+    await tab.goto(`${BASE}/dark.html`);
+    return tab.evaluate(() =>
+      Object.fromEntries(
+        [...document.querySelectorAll("p[id]")].map((p) => {
+          const caps = p.querySelector(".ed-caps");
+          const em = (el) => parseFloat(getComputedStyle(el).letterSpacing) / parseFloat(getComputedStyle(el).fontSize);
+          return [p.id.slice(5), { body: em(p) - 0.012, caps: em(caps) - 0.045 }];
+        })
+      )
+    );
+  };
+  for (const [scheme, base] of [["light", 0], ["dark", 0.016]]) {
+    const got = await opened(scheme);
+    const off = Object.entries(got).filter(([id, v]) => {
+      const want = id === "none" ? base : 0.018;
+      return Math.abs(v.body - want) > 0.001 || Math.abs(v.caps - want) > 0.001;
+    });
+    if (off.length) fail(name, "dark", `${scheme} system setting: ${JSON.stringify(Object.fromEntries(off))}`);
+    else pass(`dark: body and capitals open together (${scheme} system setting)`);
+  }
+  await tab.emulateMedia({ colorScheme: "light" });
+
+  // 8. CLS (Layout Instability API is Chromium-only)
+  for (const width of [390, 1100]) {
+    await tab.setViewportSize({ width, height: 1000 });
+    await tab.goto(`${BASE}/cls.html`);
+    await tab.waitForFunction(() => window.__done === true, null, { timeout: 30000 });
+    await tab.waitForTimeout(300);
+    const cls = await tab.evaluate(() => ({ supported: window.__clsSupported, value: window.__cls }));
+    if (!cls.supported) {
+      pass(`cls @${width}px`, "Layout Instability API not available, skipped");
+    } else if (cls.value > 0.05) fail(name, "cls", `${cls.value.toFixed(4)} at ${width}px`);
+    else pass(`cls @${width}px`, cls.value.toFixed(4));
+    await tab.screenshot({ path: path.join(OUT, `${name}-cls-${width}.png`), fullPage: true });
+  }
+  await browser.close();
+}
+server.close();
+
+console.log(failures.length ? `\n${failures.length} failure(s)` : "\nAll browser checks passed");
+process.exit(failures.length ? 1 : 0);

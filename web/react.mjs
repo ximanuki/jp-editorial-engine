@@ -8,7 +8,13 @@
  *   3. `<EditorialText>`    (Tier 3 Body):    Zero-DOM-bloat Wao `.ed-latin`/`.ed-caps` isolation + `<wbr>`.
  */
 import React, { Fragment, createElement } from "react";
-import { toEditorialSegments, segmentJapaneseWords } from "./editorial.mjs";
+import {
+  toEditorialSegments,
+  segmentJapaneseWords,
+  formatEditorialHtml,
+  formatEditorialLeadHtml,
+  formatOpticalHeadingHtml,
+} from "./editorial.mjs";
 import {
   solveOpticalKerning,
   groupOpticalRuns,
@@ -24,6 +30,52 @@ import {
   formatEmValue,
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
+import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
+import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
+
+const GLUE_MAX_GRAPHEMES = 24;
+
+/** Keep a token whole with a nowrap box (instead of injecting U+2060) where the browser would still break it. */
+function glueReactNode(plainWord, node, key, joiner) {
+  if (joiner === "wj") return node;
+  if (!findNativeBreaksToSuppress(plainWord).length) return node;
+  if (splitGraphemes(plainWord).length > GLUE_MAX_GRAPHEMES) return node;
+  return createElement("span", { key, className: "ed-nowrap", "data-ed-glue": "" }, node);
+}
+
+/**
+ * Plain-text children (strings and numbers only) as one string, or `null` when the children hold elements.
+ */
+function plainChildrenText(children) {
+  const flat = React.Children.toArray(children);
+  if (!flat.length) return null;
+  let acc = "";
+  for (const item of flat) {
+    if (typeof item === "string" || typeof item === "number") acc += String(item);
+    else return null;
+  }
+  return acc;
+}
+
+function escapeHtmlText(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Hydration-stable rendering. The markup depends on `Intl.Segmenter`, whose dictionary differs between Node,
+ * Chromium, Safari and Firefox, so a client component re-rendering the same text can disagree with the server
+ * HTML and React then throws the server markup away and re-renders (a layout shift). For plain-text children the
+ * components therefore emit the engine's HTML once through `dangerouslySetInnerHTML` with
+ * `suppressHydrationWarning`: React keeps whatever the server sent. It is also the same HTML `formatEditorialHtml`
+ * produces, punctuation trimming and 和欧アキ included. `htmlMode={false}` restores element rendering.
+ */
+function htmlHost(as, props, html) {
+  return createElement(as, { ...props, suppressHydrationWarning: true, dangerouslySetInnerHTML: { __html: html } });
+}
+
+function editorialWords(text, options) {
+  return options.joiner === "wj" ? toEditorialSegments(text, options) : segmentJapaneseWords(text, options);
+}
 
 function buildHostSpacingProps({ preset, tone, tracking, style }) {
   const dataAttrs = {};
@@ -71,21 +123,81 @@ function extractPlainTextFromChildren(children) {
   return normalizeJapaneseKana(acc);
 }
 
+const UNTOUCHED_TAGS = new Set(["code", "pre", "svg", "style", "script", "textarea", "rt", "rp"]);
+
+/** React side of `markInlineTree` (`core/run-spacing.mjs`): the same runs `formatEditorialHtml` sees in HTML. */
+const REACT_SPACING_ADAPTER = {
+  view(node) {
+    if (typeof node === "string" || typeof node === "number") return { t: "text", s: String(node) };
+    if (Array.isArray(node)) return { t: "group", children: node };
+    if (!React.isValidElement(node)) return null;
+    const { props, type } = node;
+    const children = props.children == null ? [] : Array.isArray(props.children) ? props.children : [props.children];
+    if (type === Fragment) return { t: "group", children };
+    const tag = typeof type === "string" ? type.toLowerCase() : "";
+    if (tag === "wbr") return { t: "wbr" };
+    if (UNTOUCHED_TAGS.has(tag) || !children.length) return { t: "break" };
+    const box = classifyEngineBox(typeof props.className === "string" ? props.className : "", {
+      glue: props["data-ed-glue"] !== undefined,
+      marked: props["data-ed-pt"] !== undefined || props["data-ed-as"] !== undefined,
+    });
+    if (box === "break") return { t: "break" };
+    // A component (`<Link>`) is taken as inline: its children are part of the sentence around it.
+    if (box || !tag || INLINE_PHRASING_TAGS.has(tag)) return { t: "inline", k: box || "other", children };
+    return { t: "block", children, start: BLOCK_START_TAGS.has(tag) };
+  },
+  text(node, pieces) {
+    return createElement(
+      Fragment,
+      null,
+      ...pieces.map((x) => (typeof x === "string" ? x : createElement("span", { className: x.cls, [`data-ed-${x.mark}`]: "" }, x.s)))
+    );
+  },
+  box(node, children, classes) {
+    if (Array.isArray(node)) return children.map((c, i) => (React.isValidElement(c) && c.key == null ? React.cloneElement(c, { key: `sp-${i}` }) : c));
+    const cls = classes.length ? { className: [...new Set([...node.props.className.split(/\s+/), ...classes])].join(" ") } : undefined;
+    return React.cloneElement(node, cls, ...children);
+  },
+};
+
+/** 約物の連続 and 和欧間のアキ over rendered body nodes, across `<strong>`, `<a>` and components. */
+function markReactSpacing(nodes, options, atBlockStart) {
+  return markInlineTree([nodes], REACT_SPACING_ADAPTER, {
+    atBlockStart,
+    punctTrim: options.punctTrim !== false,
+    autospace: options.autospace !== false && (options.direction || "horizontal") === "horizontal",
+  })[0];
+}
+
+/** Body children that hold elements: segmentation, Wao isolation, then the spacing marks over the whole block. */
+function renderBodyChildren(as, children, options) {
+  const inlineHost = typeof as === "string" && INLINE_PHRASING_TAGS.has(as.toLowerCase());
+  return markReactSpacing(transformChildren(children, "body", options), options, !inlineHost);
+}
+
 /**
- * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans.
+ * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans, with the same
+ * punctuation-trim and 和欧アキ marks as `formatEditorialHtml` (`punctTrim`, `autospace`). An opening bracket at the very
+ * start is left alone: only the caller knows whether the nodes start a block.
  */
 export function renderEditorialNodes(rawText, options = {}) {
+  const nodes = renderBodyNodes(rawText, options);
+  return nodes && markReactSpacing(nodes, options, false);
+}
+
+function renderBodyNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", waoIsolate = true, tcy = true } = options;
-  const segs = toEditorialSegments(text, options);
+  const segs = editorialWords(text, options);
   const nodes = [];
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
     if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
       nodes.push(createElement("wbr", { key: `wbr-${i}` }));
     }
-    nodes.push(renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy));
+    const rendered = renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy);
+    nodes.push(/^\s+$/.test(seg) ? rendered : glueReactNode(seg, rendered, `nw-${i}`, options.joiner));
   }
   return nodes;
 }
@@ -187,6 +299,9 @@ export function renderOpticalHeadingNodes(rawText, options = {}) {
   if (options.tcy === false) optProps["data-ed-tcy"] = "false";
   if (options.strength !== undefined && options.strength !== null) optProps["data-ed-strength"] = String(options.strength);
   if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
+  if (options.a11yLayer !== "sr-only") {
+    return createElement("span", { ...optProps, role: "text" }, inner);
+  }
   return createElement(
     "span",
     optProps,
@@ -199,7 +314,7 @@ function renderLeadNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
-  const words = toEditorialSegments(text, { protect, minTailChars });
+  const words = editorialWords(text, { protect, minTailChars, joiner: options.joiner });
   const out = [];
   for (let wIdx = 0; wIdx < words.length; wIdx++) {
     const word = words[wIdx];
@@ -216,11 +331,18 @@ function renderLeadNodes(rawText, options = {}) {
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSigKana) {
-      out.push(renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy));
+      out.push(
+        glueReactNode(
+          cleanWord,
+          renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy),
+          `lnw-${wIdx}`,
+          options.joiner
+        )
+      );
     } else {
       const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
       out.push(
-        createElement(
+        glueReactNode(cleanWord, createElement(
           Fragment,
           { key: `lkf-${wIdx}` },
           runs.map((r, rIdx) => {
@@ -232,7 +354,7 @@ function renderLeadNodes(rawText, options = {}) {
               ? createElement("span", { key: `lk-${wIdx}-${rIdx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
               : r.char;
           })
-        )
+        ), `lnw-${wIdx}`, options.joiner)
       );
     }
   }
@@ -265,7 +387,7 @@ function transformChildren(children, mode, options) {
       if (mode === "optical-inner") return createElement(Fragment, { key: `optf-${idx}` }, renderOpticalFragmentNodes(child, options));
       if (mode === "optical") return renderOpticalHeadingNodes(child, options);
       if (mode === "lead") return createElement(Fragment, { key: `leadf-${idx}` }, renderLeadNodes(child, options));
-      return createElement(Fragment, { key: `bodyf-${idx}` }, renderEditorialNodes(child, options));
+      return createElement(Fragment, { key: `bodyf-${idx}` }, renderBodyNodes(child, options));
     }
     if (React.isValidElement(child)) {
       const tag = typeof child.type === "string" ? child.type.toLowerCase() : "";
@@ -302,11 +424,15 @@ export function EditorialText({
   minTailChars,
   waoIsolate = true,
   tcy = true,
+  joiner,
+  punctTrim = true,
+  autospace = true,
   vertical = false,
   preset,
   tone,
   tracking,
   darkMode = false,
+  htmlMode = true,
   className = "",
   style,
   children,
@@ -324,10 +450,27 @@ export function EditorialText({
     .filter(Boolean)
     .join(" ");
   const props = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
+  const plain = htmlMode ? plainChildrenText(children) : null;
+  if (plain !== null) {
+    return htmlHost(
+      as,
+      props,
+      formatEditorialHtml(escapeHtmlText(normalizeJapaneseKana(plain)), {
+        protect,
+        minTailChars: effMinTail,
+        waoIsolate,
+        tcy,
+        direction,
+        joiner,
+        punctTrim,
+        autospace,
+      })
+    );
+  }
   return createElement(
     as,
     props,
-    transformChildren(children, "body", { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode })
+    renderBodyChildren(as, children, { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, joiner, punctTrim, autospace })
   );
 }
 
@@ -340,12 +483,16 @@ export function EditorialLead({
   minTailChars,
   waoIsolate = true,
   tcy = true,
+  joiner,
+  punctTrim = true,
+  autospace = true,
   vertical = false,
   preset,
   tone = "neutral",
   tracking,
   darkMode = false,
   fontSizePx = 19,
+  htmlMode = true,
   className = "",
   style,
   children,
@@ -363,6 +510,24 @@ export function EditorialLead({
     .filter(Boolean)
     .join(" ");
   const props = mergedStyle !== undefined ? { className: classes, ...dataAttrs, style: mergedStyle, ...rest } : { className: classes, ...dataAttrs, ...rest };
+  const plainLead = htmlMode ? plainChildrenText(children) : null;
+  if (plainLead !== null) {
+    return htmlHost(
+      as,
+      props,
+      formatEditorialLeadHtml(normalizeJapaneseKana(plainLead), {
+        protect,
+        minTailChars: effMinTail,
+        waoIsolate,
+        tcy,
+        direction,
+        tone,
+        darkMode,
+        fontSizePx,
+        joiner,
+      })
+    );
+  }
   return createElement(
     as,
     props,
@@ -375,13 +540,15 @@ export function EditorialLead({
       tone,
       darkMode,
       fontSizePx,
+      joiner,
     })
   );
 }
 
 /**
- * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 2D optical kerning
- * with unified `.ed-sr-only` WAI-ARIA 1.2 accessibility & copy-paste protection across nested JSX).
+ * Tier 1 Display Heading (`<h1>`..`<h6>` — defaults to `optical={true}` 2D optical kerning across nested JSX).
+ * The kerned spans carry the text once (`a11yLayer="single"`, default); `a11yLayer="sr-only"` restores the former
+ * visually-hidden copy + `aria-hidden` visual layer, which duplicates the text for search, translation and copy.
  */
 export function EditorialHeading({
   as = "h2",
@@ -390,6 +557,9 @@ export function EditorialHeading({
   minTailChars,
   waoIsolate = true,
   tcy = true,
+  joiner,
+  punctTrim = true,
+  autospace = true,
   vertical = false,
   preset,
   tone = "neutral",
@@ -399,6 +569,8 @@ export function EditorialHeading({
   darkMode = false,
   fontSizePx = 32,
   fontWeight = 600,
+  a11yLayer = "single",
+  htmlMode = true,
   className = "",
   style,
   children,
@@ -430,10 +602,40 @@ export function EditorialHeading({
     darkMode,
     fontSizePx,
     fontWeight,
+    joiner,
+    punctTrim,
+    autospace,
   };
 
+  const plainHeading = htmlMode ? plainChildrenText(children) : null;
+  if (plainHeading !== null) {
+    const text = normalizeJapaneseKana(plainHeading);
+    if (!optical) {
+      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, joiner, punctTrim, autospace }));
+    }
+    return htmlHost(
+      as,
+      hostProps,
+      formatOpticalHeadingHtml(text, {
+        protect,
+        minTailChars: effMinTail,
+        tcy,
+        direction,
+        tone,
+        strength: effStrength,
+        preset: presetDef ? presetDef.id : undefined,
+        kerningMap,
+        darkMode,
+        fontSizePx,
+        fontWeight,
+        a11yLayer,
+        joiner,
+      })
+    );
+  }
+
   if (!optical) {
-    return createElement(as, hostProps, transformChildren(children, "body", opts));
+    return createElement(as, hostProps, renderBodyChildren(as, children, opts));
   }
 
   const plainText = extractPlainTextFromChildren(children);
@@ -450,12 +652,15 @@ export function EditorialHeading({
     as,
     hostProps,
     plainText
-      ? createElement(
-          "span",
-          optProps,
-          createElement("span", { className: "ed-sr-only" }, plainText),
-          createElement("span", { "aria-hidden": "true" }, visualNodes)
-        )
+      ? a11yLayer === "sr-only"
+        ? createElement(
+            "span",
+            optProps,
+            createElement("span", { className: "ed-sr-only" }, plainText),
+            createElement("span", { "aria-hidden": "true" }, visualNodes)
+          )
+        : // `role="text"` flattens what it wraps, so only a heading of plain text gets it (never one with a link)
+          createElement("span", plainChildrenText(children) !== null ? { ...optProps, role: "text" } : optProps, visualNodes)
       : visualNodes
   );
 }

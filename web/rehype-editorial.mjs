@@ -11,6 +11,28 @@
  *   3. Skips `<pre>`, `<code>`, `<svg>`, `<script>`, `<style>`, and `.nowrap` / `.ed-nowrap` / `.not-prose`.
  */
 import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords } from "./editorial.mjs";
+import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
+import { INLINE_PHRASING_TAGS as RUN_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
+import { splitGraphemes as _splitGraphemesForGlue } from "./optical-kerning.mjs";
+
+const GLUE_MAX_GRAPHEMES = 24;
+
+/** Same rule as `formatEditorialHtml`: keep a token whole with a nowrap box instead of a U+2060 joiner. */
+function glueHastNodes(plainPiece, nodes) {
+  if (!findNativeBreaksToSuppress(plainPiece).length) return nodes;
+  if (_splitGraphemesForGlue(plainPiece).length > GLUE_MAX_GRAPHEMES) return nodes;
+  return [{ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdGlue: "" }, children: nodes }];
+}
+
+/** A joiner across a tag boundary is only needed where the browser would break (after `」`, `％`, `〜` …). */
+function needsCrossTagJoiner(prevText, nextText, joinerMode) {
+  if (joinerMode === "wj") return true;
+  if (typeof prevText !== "string") return false;
+  const prevChars = Array.from(prevText.replace(/\u2060/g, ""));
+  const nextChars = Array.from(String(nextText || ""));
+  if (!prevChars.length || !nextChars.length) return false;
+  return findNativeBreaksToSuppress(prevChars[prevChars.length - 1] + nextChars[0]).length > 0;
+}
 import {
   solveOpticalKerning,
   groupOpticalRuns,
@@ -113,7 +135,8 @@ function getEdgeTextMeta(node, map, edge) {
   return null;
 }
 
-function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement }) {
+function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement, joiner }) {
+  const joinerMode = joiner === "wj" ? "wj" : "span";
   const acc = { flat: "", map: new WeakMap() };
   collectRunTextEntries(runNodes, acc);
   const flat = acc.flat;
@@ -175,8 +198,14 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
         if (out.length > 0 && !(out[out.length - 1].type === "text" && /^\s+$/.test(out[out.length - 1].value))) {
           out.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
         }
-        const prot = hasJp ? protectInternalBreaks(piece) : piece;
-        out.push(...segmentToHastNodes(prot, { direction, waoIsolate, tcy }));
+        if (joinerMode === "wj") {
+          const prot = hasJp ? protectInternalBreaks(piece) : piece;
+          out.push(...segmentToHastNodes(prot, { direction, waoIsolate, tcy }));
+        } else {
+          const plain = piece.replace(/\u2060/g, "");
+          const nodes = segmentToHastNodes(piece, { direction, waoIsolate, tcy });
+          out.push(...(hasJp ? glueHastNodes(plain, nodes) : nodes));
+        }
       }
     }
     return out;
@@ -194,7 +223,13 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
       let prependJoiner = false;
 
       if (firstMeta) {
-        if (!emittedFirstText && precededByElement && ch.type === "text" && /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm)) {
+        if (
+          !emittedFirstText &&
+          precededByElement &&
+          ch.type === "text" &&
+          /^[はがをにでとのへやも]/.test(firstMeta.norm) &&
+          needsCrossTagJoiner(precededByElement, firstMeta.norm, joinerMode)
+        ) {
           prependJoiner = true;
         }
         if (prevEdgeMeta && firstMeta.start !== lastBoundaryHandledOffset) {
@@ -205,7 +240,11 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
             if (validBreaks.has(boundaryOffset)) {
               out.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
               lastBoundaryHandledOffset = boundaryOffset;
-            } else if (ch.type === "text" && /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm)) {
+            } else if (
+              ch.type === "text" &&
+              /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm) &&
+              needsCrossTagJoiner(prevEdgeMeta.norm, firstMeta.norm, joinerMode)
+            ) {
               prependJoiner = true;
               lastBoundaryHandledOffset = boundaryOffset;
             }
@@ -231,6 +270,52 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
 
   return rewriteList(runNodes);
 }
+
+function hasProp(node, camel, dashed) {
+  const props = node.properties || {};
+  return props[camel] !== undefined || props[dashed] !== undefined;
+}
+
+/** HAST side of `markInlineTree` (`core/run-spacing.mjs`): the same runs `formatEditorialHtml` sees in HTML. */
+const HAST_SPACING_ADAPTER = {
+  view(node) {
+    if (Array.isArray(node)) return { t: "group", children: node };
+    if (node.type === "text") return { t: "text", s: node.value || "" };
+    if (node.type !== "element") return { t: "break" };
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "wbr") return { t: "wbr" };
+    if (SKIP_TAGS.has(tag)) return { t: "break" };
+    const cls = node.properties?.className;
+    const box = classifyEngineBox(Array.isArray(cls) ? cls.join(" ") : String(cls || ""), {
+      glue: hasProp(node, "dataEdGlue", "data-ed-glue"),
+      marked: hasProp(node, "dataEdPt", "data-ed-pt") || hasProp(node, "dataEdAs", "data-ed-as"),
+    });
+    // Blocks inside a target are targets themselves and were marked on their own.
+    if (box === "break" || (!box && !RUN_TAGS.has(tag))) return { t: "break" };
+    return { t: "inline", k: box || "other", children: node.children || [] };
+  },
+  text(node, pieces) {
+    return pieces.map((x) =>
+      typeof x === "string"
+        ? { type: "text", value: x }
+        : {
+            type: "element",
+            tagName: "span",
+            properties: { className: x.cls.split(" "), [x.mark === "pt" ? "dataEdPt" : "dataEdAs"]: "" },
+            children: [{ type: "text", value: x.s }],
+          }
+    );
+  },
+  box(node, children, classes) {
+    if (Array.isArray(node)) return children.flat();
+    const out = { ...node, children: children.flat() };
+    if (classes.length) {
+      const cls = node.properties.className;
+      out.properties = { ...node.properties, className: [...new Set([...(Array.isArray(cls) ? cls : String(cls).split(/\s+/)), ...classes])] };
+    }
+    return out;
+  },
+};
 
 function addClass(node, clsName) {
   node.properties = node.properties || {};
@@ -472,25 +557,30 @@ export default function rehypeEditorial(options = {}) {
           if (effStrength !== undefined && effStrength !== null) optProps["data-ed-strength"] = String(effStrength);
           if (tone !== undefined && tone !== null && tone !== "neutral" && tone !== "") optProps["data-ed-tone"] = String(tone);
           if (mapMatches) optProps["data-ed-hydrated"] = "prekern-map";
+          // `role="text"` flattens what it wraps, so only a heading of plain text gets it (never one with a link)
+          if (options.a11yLayer !== "sr-only" && node.children.every((c) => c.type === "text")) optProps.role = "text";
           node.children = [
             {
               type: "element",
               tagName: "span",
               properties: optProps,
-              children: [
-                {
-                  type: "element",
-                  tagName: "span",
-                  properties: { className: ["ed-sr-only"] },
-                  children: [{ type: "text", value: plain }],
-                },
-                {
-                  type: "element",
-                  tagName: "span",
-                  properties: { "aria-hidden": "true" },
-                  children: visualChildren,
-                },
-              ],
+              children:
+                options.a11yLayer === "sr-only"
+                  ? [
+                      {
+                        type: "element",
+                        tagName: "span",
+                        properties: { className: ["ed-sr-only"] },
+                        children: [{ type: "text", value: plain }],
+                      },
+                      {
+                        type: "element",
+                        tagName: "span",
+                        properties: { "aria-hidden": "true" },
+                        children: visualChildren,
+                      },
+                    ]
+                  : visualChildren,
             },
           ];
           return;
@@ -519,6 +609,7 @@ export default function rehypeEditorial(options = {}) {
               waoIsolate,
               tcy,
               precededByElement: runPrecededByEl,
+              joiner: options.joiner,
             })
           );
           runBuf = [];
@@ -529,7 +620,7 @@ export default function rehypeEditorial(options = {}) {
           const child = node.children[idx];
           if (isPureInlinePhrasingNode(child)) {
             if (runBuf.length === 0 && idx > 0 && node.children[idx - 1].type === "element") {
-              runPrecededByEl = true;
+              runPrecededByEl = extractHastPlainText(node.children[idx - 1]) || true;
             }
             runBuf.push(child);
           } else {
@@ -539,7 +630,14 @@ export default function rehypeEditorial(options = {}) {
           }
         }
         flushRun();
-        node.children = nextChildren;
+        // 約物の連続 and 和欧間のアキ over the whole block, once its inline children are segmented.
+        node.children = RUN_TAGS.has(tag)
+          ? nextChildren
+          : markInlineTree([nextChildren], HAST_SPACING_ADAPTER, {
+              atBlockStart: BLOCK_START_TAGS.has(tag),
+              punctTrim: options.punctTrim !== false,
+              autospace: options.autospace !== false && direction === "horizontal",
+            })[0];
       }
       return;
     }

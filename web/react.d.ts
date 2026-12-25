@@ -12,6 +12,15 @@ export type BaseEditorialProps<T extends ElementType> = {
   waoIsolate?: boolean;
   /** Wrap 1–2 digit numbers, 2-letter acronyms, `!?`, and `%` as `.ed-tcy` in vertical mode (default: `true`). */
   tcy?: boolean;
+  /** How a token is kept whole: a nowrap box (`"span"`, default) or U+2060 characters (`"wj"`); see `EditorialOptions`. */
+  joiner?: EditorialOptions["joiner"];
+  /**
+   * Punctuation-spacing marks (`.ed-pt`, default: `true`), also in children that hold elements. Body text and
+   * `optical={false}` headings only: leads (`palt`) and optical headings space their punctuation themselves.
+   */
+  punctTrim?: boolean;
+  /** 和欧間のアキ marks (`.ed-as-s` / `.ed-as-e`, default: `true`); same scope as `punctTrim`, horizontal text only. */
+  autospace?: boolean;
   vertical?: boolean;
   /** Agent-ready medium preset (`"ui" | "lp" | "editorial" | "book" | "magazine" | "luxury" | "poster" | "docs" | "slide"`). */
   preset?: MediumPresetName;
@@ -20,13 +29,20 @@ export type BaseEditorialProps<T extends ElementType> = {
   /** Explicit uniform tracking (`em` number or `"0.14em"` string) applied orthogonally via `--ed-tracking`. */
   tracking?: number | string;
   darkMode?: boolean;
+  /**
+   * Plain-text children are rendered once as engine HTML with `suppressHydrationWarning` (default `true`), so a
+   * client component never disagrees with the server markup (segmentation differs between Node and browsers).
+   */
+  htmlMode?: boolean;
   className?: string;
   children?: ReactNode;
 } & Omit<ComponentPropsWithoutRef<T>, "as" | "children" | "className">;
 
 export type EditorialHeadingProps<T extends ElementType = "h2"> = BaseEditorialProps<T> & {
-  /** Enable 1-grapheme 2D optical kerning with `.ed-sr-only` WAI-ARIA 1.2 screen-reader protection (default: `true`). */
+  /** Enable 1-grapheme 2D optical kerning (default: `true`). */
   optical?: boolean;
+  /** `"single"` (default): kerned spans carry the text once. `"sr-only"`: former hidden copy + `aria-hidden` layer. */
+  a11yLayer?: "single" | "sr-only";
   /** Optical tsume strength (`0..1` or `"book" | "editorial" | "display" | "poster"`). */
   strength?: OpticalStrength;
   /** Optional pre-solved kerning map (`text -> trackingEm[]`) emitted by `prekern_html.mjs --emit-map`. */

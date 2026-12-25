@@ -2495,7 +2495,7 @@
     }
 
     function extractVisualLines(liveEl, fallbackText = "") {
-      const visualRoot = liveEl.querySelector('[aria-hidden="true"]');
+      const visualRoot = liveEl.querySelector('.ed-optical > [aria-hidden="true"]') || liveEl.querySelector(".ed-optical");
       if (!visualRoot) return [fallbackText];
       const cs = getComputedStyle(liveEl);
       const lineH = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 28) * 1.32;
@@ -3095,7 +3095,7 @@
     function syncPrologueGhost() {
       const el = document.getElementById("prologue-headline");
       const ghost = document.getElementById("prologue-ghost");
-      const vis = el?.querySelector('[aria-hidden="true"]');
+      const vis = el?.querySelector('.ed-optical > [aria-hidden="true"]') || el?.querySelector(".ed-optical");
       if (!ghost || !vis) return;
       ghost.innerHTML = vis.innerHTML;
       ghost.querySelectorAll("[data-ed-u]").forEach((u) => {

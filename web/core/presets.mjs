@@ -5,6 +5,11 @@
  *   1. `strength` (0..1): how strongly pairwise 2D optical unevenness is equalized (never changes overall air alone).
  *   2. `trackingEm` (em): uniform air added via `--ed-tracking` on top of equalized pairs (works for tight LP headlines
  *      AND wide luxury/gallery/book/vertical aki-gumi without collapsing punctuation holes or hitting `maxOpenEm`).
+ *
+ * Line measure: `prose.measureIc` is the line length in full-width characters (CSS `ic`, the advance of 水).
+ * `prose.measureCh` is kept for compatibility only: `ch` is the width of the Latin `0`, about half an ideograph,
+ * so `42ch` set only ~21–23 Japanese characters. measureIc keeps each preset's intended count, capped at the
+ * JLREQ guideline of 40 characters for horizontal body text.
  */
 
 import {
@@ -26,6 +31,7 @@ const freezePreset = (p) =>
     prose: Object.freeze({
       ...p.prose,
       measureCh: Object.freeze([...p.prose.measureCh]),
+      measureIc: Object.freeze([...p.prose.measureIc]),
     }),
     caps: Object.freeze({ ...p.caps }),
   });
@@ -42,7 +48,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.85, trackingEm: 0, lineHeight: 1.28 },
     lead: { trackingEm: 0.005, lineHeight: 1.6 },
-    prose: { trackingEm: 0.005, lineHeight: 1.65, justify: false, measureCh: [28, 42] },
+    prose: { trackingEm: 0.005, lineHeight: 1.65, justify: false, measureCh: [28, 42], measureIc: [28, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 3,
     tcy: true,
@@ -60,7 +66,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: -0.01, lineHeight: 1.16 },
     lead: { trackingEm: 0.015, lineHeight: 1.7 },
-    prose: { trackingEm: 0.015, lineHeight: 1.78, justify: true, measureCh: [30, 40] },
+    prose: { trackingEm: 0.015, lineHeight: 1.78, justify: true, measureCh: [30, 40], measureIc: [30, 40] },
     caps: { trackingRatio: 0.4 },
     minTailChars: 4,
     tcy: true,
@@ -78,7 +84,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.8, trackingEm: 0.01, lineHeight: 1.3 },
     lead: { trackingEm: 0.018, lineHeight: 1.78 },
-    prose: { trackingEm: 0.018, lineHeight: 1.85, justify: true, measureCh: [32, 42] },
+    prose: { trackingEm: 0.018, lineHeight: 1.85, justify: true, measureCh: [32, 42], measureIc: [32, 40] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -96,7 +102,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.55, trackingEm: 0.035, lineHeight: 1.42 },
     lead: { trackingEm: 0.028, lineHeight: 1.88 },
-    prose: { trackingEm: 0.028, lineHeight: 1.95, justify: true, measureCh: [32, 40] },
+    prose: { trackingEm: 0.028, lineHeight: 1.95, justify: true, measureCh: [32, 40], measureIc: [32, 40] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -114,7 +120,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.045, lineHeight: 1.24 },
     lead: { trackingEm: 0.025, lineHeight: 1.78 },
-    prose: { trackingEm: 0.02, lineHeight: 1.82, justify: true, measureCh: [22, 34] },
+    prose: { trackingEm: 0.02, lineHeight: 1.82, justify: true, measureCh: [22, 34], measureIc: [22, 34] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -132,7 +138,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.14, lineHeight: 1.45 },
     lead: { trackingEm: 0.06, lineHeight: 1.95 },
-    prose: { trackingEm: 0.045, lineHeight: 2.05, justify: true, measureCh: [24, 36] },
+    prose: { trackingEm: 0.045, lineHeight: 2.05, justify: true, measureCh: [24, 36], measureIc: [24, 36] },
     caps: { trackingRatio: 0.55 },
     minTailChars: 5,
     tcy: true,
@@ -150,7 +156,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 1.0, trackingEm: 0.18, lineHeight: 1.18 },
     lead: { trackingEm: 0.08, lineHeight: 1.72 },
-    prose: { trackingEm: 0.03, lineHeight: 1.75, justify: false, measureCh: [20, 32] },
+    prose: { trackingEm: 0.03, lineHeight: 1.75, justify: false, measureCh: [20, 32], measureIc: [20, 32] },
     caps: { trackingRatio: 0.6 },
     minTailChars: 4,
     tcy: true,
@@ -168,7 +174,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.7, trackingEm: 0.005, lineHeight: 1.34 },
     lead: { trackingEm: 0.012, lineHeight: 1.7 },
-    prose: { trackingEm: 0.012, lineHeight: 1.76, justify: true, measureCh: [38, 48] },
+    prose: { trackingEm: 0.012, lineHeight: 1.76, justify: true, measureCh: [38, 48], measureIc: [36, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 4,
     tcy: true,
@@ -186,7 +192,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: 0.02, lineHeight: 1.22 },
     lead: { trackingEm: 0.02, lineHeight: 1.55 },
-    prose: { trackingEm: 0.015, lineHeight: 1.6, justify: false, measureCh: [18, 30] },
+    prose: { trackingEm: 0.015, lineHeight: 1.6, justify: false, measureCh: [18, 30], measureIc: [18, 30] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -374,8 +380,8 @@ export function formatPresetCss(name, options = {}) {
     `  --ed-heading-line-height: ${preset.heading.lineHeight};`,
     `  --ed-lead-line-height: ${preset.lead.lineHeight};`,
     `  --ed-prose-line-height: ${preset.prose.lineHeight};`,
-    `  --ed-measure-min: ${preset.prose.measureCh[0]}ch;`,
-    `  --ed-measure-max: ${preset.prose.measureCh[1]}ch;`,
+    `  --ed-measure-min: ${preset.prose.measureIc[0]}ic;`,
+    `  --ed-measure-max: ${preset.prose.measureIc[1]}ic;`,
     `  --ed-caps-tracking-ratio: ${preset.caps.trackingRatio};`,
     `}`,
   ].join("\n");
