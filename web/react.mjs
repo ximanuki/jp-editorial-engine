@@ -32,18 +32,20 @@ import {
   formatEmValue,
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
-import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { planChunkBoxes, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
+import { planChunk, planLeadBoxes, cutHeld, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
-const GLUE_MAX_GRAPHEMES = 24;
-
-/** Keep a token whole with a nowrap box (instead of injecting U+2060) where the browser would still break it. */
-function glueReactNode(plainWord, node, key, joiner) {
-  if (joiner === "wj") return node;
-  if (!findNativeBreaksToSuppress(plainWord).length) return node;
-  if (splitGraphemes(plainWord).length > GLUE_MAX_GRAPHEMES) return node;
-  return createElement("span", { key, className: "ed-nowrap", "data-ed-glue": "" }, node);
+/** One word of a lead from its runs, the element twin of `renderLeadRuns` in `editorial.mjs`. `props`: of the run's span. */
+function renderLeadRunNodes(runs, key, direction) {
+  const glueBox = (k, ...children) => createElement("span", { key: k, className: "ed-nowrap", "data-ed-glue": "" }, ...children);
+  const groups = planLeadBoxes(runs.map((r) => ({ ...r, box: Boolean(r.props) })), { direction }).map(({ glue, runs: list }, g) => {
+    const nodes = list.map((r, i) => {
+      const body = r.cut.map((x, c) => (x.held ? glueBox(`h-${c}`, x.text) : x.text));
+      return r.props ? createElement("span", { key: `r-${i}`, ...r.props }, ...body) : createElement(Fragment, { key: `r-${i}` }, ...body);
+    });
+    return glue ? glueBox(`g-${g}`, ...nodes) : createElement(Fragment, { key: `g-${g}` }, ...nodes);
+  });
+  return createElement(Fragment, { key }, ...groups);
 }
 
 /**
@@ -102,15 +104,24 @@ function buildHostSpacingProps({ preset, tone, tracking, style, breakLevel }) {
   return { presetDef, dataAttrs, mergedStyle };
 }
 
-function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true) {
-  if (!waoIsolate) return seg;
+function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true, held = null) {
+  // `held` ranges (`planChunk`) go in a glue box inside the span they are part of
+  const inside = (text, from) => {
+    const cut = held ? cutHeld(text, from, held) : [];
+    if (!cut.some((x) => x.held)) return [text];
+    return cut.map((x, i) => (x.held ? createElement("span", { key: `${keyPrefix}-hd-${from + i}`, className: "ed-nowrap", "data-ed-glue": "" }, x.text) : x.text));
+  };
+  if (!waoIsolate) return held ? inside(seg, 0) : seg;
   const tokens = tokenizeWaoSegment(seg, { direction, tcy });
-  if (tokens.length === 1 && tokens[0].type === "text") return seg;
-  return tokens.map((tok, idx) => {
-    if (tok.type === "tcy") return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, tok.value);
-    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: waoTokenClass(tok) }, tok.value);
-    if (tok.type === "caps") return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, tok.value);
-    return tok.value;
+  if (!held && tokens.length === 1 && tokens[0].type === "text") return seg;
+  let at = 0;
+  return tokens.flatMap((tok, idx) => {
+    const body = inside(tok.value, at);
+    at += tok.value.length;
+    if (tok.type === "tcy") return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, ...body);
+    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: waoTokenClass(tok) }, ...body);
+    if (tok.type === "caps") return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, ...body);
+    return body;
   });
 }
 
@@ -188,33 +199,40 @@ function renderBodyChildren(as, children, options) {
  * (`<wbr data-ed-soft>`) between its parts.
  */
 function renderChunkNodes(chunk, soft, keyPrefix, renderText, { protect, direction } = {}, innerFolds = []) {
-  const plan = planChunkBoxes(chunk, soft, { protect, inner: innerFolds, direction });
-  const parts = [];
-  plan.parts.forEach((part, p) => {
-    if (p > 0) parts.push(createElement("wbr", { key: `${keyPrefix}-sf-${p}`, [part.fold === "inner" ? "data-ed-inner" : "data-ed-soft"]: "" }));
-    const inner = part.runs.map((run, r) => {
-      const node = renderText(run.text, `${keyPrefix}-${p}-${r}`);
-      return run.keep
-        ? createElement("span", { key: `${keyPrefix}-kp-${p}-${r}`, className: "ed-nowrap", "data-ed-keep": "" }, node)
-        : createElement(Fragment, { key: `${keyPrefix}-tx-${p}-${r}` }, node);
+  const foldNode = (fold, key) => createElement("wbr", { key, [fold === "inner" ? "data-ed-inner" : "data-ed-soft"]: "" });
+  const nodes = [];
+  planChunk(chunk, soft, { protect, inner: innerFolds, direction }).forEach((plan, s) => {
+    const at = `${keyPrefix}-${s}`;
+    const parts = [];
+    plan.parts.forEach((part, p) => {
+      if (part.fold) parts.push(foldNode(part.fold, `${at}-sf-${p}`));
+      const inner = part.runs.map((run, r) => {
+        const node = renderText(run.text, `${at}-${p}-${r}`, run.held);
+        return run.keep
+          ? createElement("span", { key: `${at}-kp-${p}-${r}`, className: "ed-nowrap", "data-ed-keep": "" }, node)
+          : createElement(Fragment, { key: `${at}-tx-${p}-${r}` }, node);
+      });
+      parts.push(
+        part.glue
+          ? createElement("span", { key: `${at}-gl-${p}`, className: "ed-nowrap", "data-ed-glue": "" }, inner)
+          : createElement(Fragment, { key: `${at}-pt-${p}` }, inner)
+      );
     });
-    parts.push(
-      part.glue
-        ? createElement("span", { key: `${keyPrefix}-gl-${p}`, className: "ed-nowrap", "data-ed-glue": "" }, inner)
-        : createElement(Fragment, { key: `${keyPrefix}-pt-${p}` }, inner)
-    );
+    if (plan.fold) nodes.push(foldNode(plan.fold, `${at}-fold`));
+    if (!plan.outerGlue) return nodes.push(createElement(Fragment, { key: at }, parts));
+    const props = { key: at, className: "ed-nowrap", "data-ed-glue": "" };
+    if (plan.split) props["data-ed-split"] = "";
+    nodes.push(createElement("span", props, parts));
   });
-  if (!plan.outerGlue) return createElement(Fragment, { key: keyPrefix }, parts);
-  const props = { key: keyPrefix, className: "ed-nowrap", "data-ed-glue": "" };
-  if (plan.split) props["data-ed-split"] = "";
-  return createElement("span", props, parts);
+  return nodes.length === 1 ? React.cloneElement(nodes[0], { key: keyPrefix }) : createElement(Fragment, { key: keyPrefix }, nodes);
 }
 
 /** Does the rendered chunk open with a `nowrap` box? */
 function opensWithBox(node) {
   const first = Array.isArray(node) ? node[0] : node;
   if (!first || typeof first !== "object") return false;
-  return first.type === Fragment ? opensWithBox(first.props.children) : first.props?.className === "ed-nowrap";
+  if (first.type === Fragment || /^ed-(?:latin|caps)/.test(first.props?.className || "")) return opensWithBox(first.props.children);
+  return first.props?.className === "ed-nowrap";
 }
 
 /** `<wbr>`, and the empty box a hanging `、` `。` needs before a `nowrap` box (`HANGING_MARK_END_RE`). */
@@ -260,7 +278,7 @@ function renderBodyNodes(rawText, options = {}) {
       nodes.push(seg);
       continue;
     }
-    const renderText = (t, key) => renderWaoTokens(t, key, direction, waoIsolate, tcy);
+    const renderText = (t, key, held) => renderWaoTokens(t, key, direction, waoIsolate, tcy, held);
     const useInner = useSoft && options.innerBreaks !== false;
     const node = renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options, useInner ? chunks[i].inner : []);
     if (i > 0 && !/^\s+$/.test(chunks[i - 1].text)) pushBreak(nodes, `wbr-${i}`, chunks[i - 1].text, node);
@@ -398,33 +416,30 @@ function renderLeadNodes(rawText, options = {}) {
     const hasSigKana = kerned.some(
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
+    const joined = options.joiner === "wj";
     if (!hasSigKana) {
-      push(
-        glueReactNode(
-          cleanWord,
-          renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy),
-          `lnw-${wIdx}`,
-          options.joiner
-        )
-      );
-    } else {
-      const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
-      push(
-        glueReactNode(cleanWord, createElement(
-          Fragment,
-          { key: `lkf-${wIdx}` },
-          runs.map((r, rIdx) => {
-            if (r.type === "tcy") return createElement("span", { key: `ltcy-${wIdx}-${rIdx}`, className: "ed-tcy" }, r.text);
-            if (r.type === "latin") return createElement("span", { key: `llat-${wIdx}-${rIdx}`, className: "ed-latin" }, r.text);
-            if (r.type === "caps_phrase") return createElement("span", { key: `lcp-${wIdx}-${rIdx}`, className: "ed-caps-phrase" }, r.text);
-            if (r.type === "caps") return createElement("span", { key: `lcaps-${wIdx}-${rIdx}`, className: "ed-caps" }, r.text);
-            return Math.abs(r.trackingEm) >= 0.014
-              ? createElement("span", { key: `lk-${wIdx}-${rIdx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
-              : r.char;
-          })
-        ), `lnw-${wIdx}`, options.joiner)
-      );
+      if (joined || options.waoIsolate === false) {
+        const plain = renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy);
+        push(joined ? plain : renderLeadRunNodes([{ text: word }], `lnw-${wIdx}`, direction));
+        continue;
+      }
+      const runs = tokenizeWaoSegment(word, { direction, tcy }).map((tok) => {
+        const cls = waoTokenClass(tok);
+        return { text: tok.value, props: cls ? { className: cls } : null };
+      });
+      push(renderLeadRunNodes(runs, `lnw-${wIdx}`, direction));
+      continue;
     }
+    const LEAD_CLASS = { tcy: "ed-tcy", latin: "ed-latin", caps_phrase: "ed-caps-phrase", caps: "ed-caps" };
+    const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy }).map((r) => {
+      if (LEAD_CLASS[r.type]) return { text: r.text, props: { className: LEAD_CLASS[r.type] } };
+      return { text: r.char, props: Math.abs(r.trackingEm) >= 0.014 ? { style: { letterSpacing: `${r.trackingEm}em` } } : null };
+    });
+    push(
+      joined
+        ? createElement(Fragment, { key: `lkf-${wIdx}` }, ...runs.map((r, i) => (r.props ? createElement("span", { key: `lk-${wIdx}-${i}`, ...r.props }, r.text) : r.text)))
+        : renderLeadRunNodes(runs, `lnw-${wIdx}`, direction)
+    );
   }
   return out;
 }

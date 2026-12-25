@@ -23,8 +23,8 @@
  *
  * Pure string logic shared by the HTML, React and rehype renderers.
  */
-import { isBreakAllowed, findNativeBreaksToSuppress, findKeepRanges } from "./kinsoku.mjs";
-import { findNumberGroups } from "./wao-tokens.mjs";
+import { isBreakAllowed, findNativeBreaksToSuppress, findKeepRanges, OPENING_BRACKETS } from "./kinsoku.mjs";
+import { findNumberGroups, tokenizeWaoSegment } from "./wao-tokens.mjs";
 
 export const BREAK_LEVELS = Object.freeze({
   char: Object.freeze({ id: "char", labelJa: "字単位（書籍の基準）", justify: true, maxStretchEm: 0.25, softBreaks: false, wordBreak: "normal" }),
@@ -233,6 +233,107 @@ function countGraphemes(s) {
   return Array.from(s).length;
 }
 
+/** Letters and figures of one Latin word, accented letters too (`Saint-Exupéry`). */
+const WORD_CHARS = "A-Za-z0-9\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f";
+const WORD = `[${WORD_CHARS}]+(?:'[${WORD_CHARS}]+)*`;
+/**
+ * Letters and figures joined by hyphens (`KQ7-2031-MT-0088`, `--save-dev`), with the one mark after them. The box ends
+ * after that mark and not before it: WebKit does not kern across the edge of an inline box, and `y.` `P.` `T_` are
+ * kerned by up to 0.18em while nothing follows a mark that closely.
+ */
+const HYPHENED_RE = new RegExp(`(?:-+${WORD}|${WORD}(?=-))(?:-+${WORD})*[.+#_]?`, "g");
+/** One word, or several joined by the marks of an address, a path or a file name. */
+const LINKED_RE = new RegExp(`${WORD}(?:[-._+#@:/\\\\&=~]+${WORD})*`, "g");
+/** What a box around Japanese text may take in from Latin text: a plain word or a figure, but no address. */
+const PLAIN_RE = new RegExp(`^(?:${WORD}|[0-9]+(?:[.,:/][0-9]+)*)$`);
+
+/**
+ * Which stretches of a chunk have to be held together so that the browser does not break where the engine forbids it
+ * (`findNativeBreaksToSuppress`), and no more than that: a phrase with an address, a file name or a part number in it
+ * is long, and a line must stay free to break at its spaces.
+ *
+ * - After a hyphen: the letters and figures it joins (`example-clinic` in `info@example-clinic.jp へ`).
+ * - After `」` `％` `〜` …: the text on both sides, up to a space or to an address or a file name (`」から` in
+ *   `「https://example.org/entry-2031.docx」から`). Nothing in between could break anyway under `keep-all`.
+ *
+ * @param {string} s
+ * @param {number[]} native
+ * @param {number[][]} keeps
+ * @param {"horizontal" | "vertical"} [direction]
+ * @returns {{ boxes: number[][], held: number[][] }} `[start, end)` offsets. `boxes` never cut a word of Latin letters:
+ *          they go around its `.ed-latin` span. `held` ones are part of such a span (`example-hall.` in
+ *          `www.example-hall.or.jp`) and go inside it, so the word stays one run for the browser to shape
+ */
+function findHeldRanges(s, native, keeps, direction) {
+  const tokens = [];
+  let at = 0;
+  for (const tok of tokenizeWaoSegment(s, { direction })) {
+    if (tok.type !== "text") tokens.push([at, at + tok.value.length]);
+    at += tok.value.length;
+  }
+  const spanAround = (o) => tokens.find(([a, b]) => o > a && o < b);
+  const wordEnd = (o) => o + s.slice(o).search(/\s|$/);
+  const boxes = [];
+  const held = [];
+  const chains = Array.from(s.matchAll(HYPHENED_RE), (m) => [m.index, m.index + m[0].length]);
+  const linked = Array.from(s.matchAll(LINKED_RE), (m) => [m.index, m.index + m[0].length]).filter(([a, b]) => !PLAIN_RE.test(s.slice(a, b)));
+  const done = new Set();
+  for (const o of native) {
+    if (keeps.some(([a, b]) => o > a && o < b)) continue;
+    const chain = s[o - 1] === "-" ? chains.find(([a, b]) => o > a && o < b) : null;
+    if (chain) {
+      if (done.has(chain)) continue;
+      done.add(chain);
+      let [a, b] = chain;
+      const inside = tokens.find((t) => a >= t[0] && a < t[1] && o < t[1]);
+      if (inside) {
+        // All of it in one span. What the span leaves out (`é`) is held by the letters on both sides
+        if (b > inside[1]) b = inside[1];
+        if (spanAround(a) || spanAround(b)) {
+          held.push([a, b]);
+          continue;
+        }
+      } else {
+        const span = spanAround(b);
+        if (span) b = Math.min(span[1], wordEnd(b));
+      }
+      while (a > 0 && OPENING_BRACKETS.includes(s[a - 1])) a--;
+      boxes.push([a, b]);
+      continue;
+    }
+    let a = o - 1;
+    while (a > 0 && !/\s/.test(s[a - 1]) && !linked.some(([, end]) => end === a)) a--;
+    const from = spanAround(a);
+    if (from) a = from[1] < o ? from[1] : from[0];
+    // The word right after the break belongs to it, whatever it is; after that the stretch ends at the next address
+    let b = o;
+    const next = linked.find(([x]) => x === o);
+    if (next) {
+      const span = tokens.find(([x, y]) => o >= x && o < y);
+      b = Math.min(next[1], span ? span[1] : next[1]);
+    } else {
+      while (b < s.length && !/\s/.test(s[b]) && !linked.some(([x]) => x === b)) b++;
+    }
+    const to = spanAround(b);
+    if (to) b = to[0] > o ? to[0] : Math.min(to[1], wordEnd(b));
+    boxes.push([a, b]);
+  }
+  for (const box of boxes) {
+    for (const [a, b] of keeps) {
+      if (box[0] > a && box[0] < b) box[0] = a;
+      if (box[1] > a && box[1] < b) box[1] = b;
+    }
+  }
+  boxes.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+  const merged = [];
+  for (const box of boxes) {
+    const last = merged[merged.length - 1];
+    if (last && box[0] <= last[1]) last[1] = Math.max(last[1], box[1]);
+    else merged.push(box);
+  }
+  return { boxes: merged, held: held.filter(([a, b]) => !merged.some(([x, y]) => a >= x && b <= y)) };
+}
+
 /**
  * How one chunk (or the part of a chunk inside one text node) is boxed.
  *
@@ -243,10 +344,13 @@ function countGraphemes(s) {
  *   `"inner"`) an inner fold, `<wbr data-ed-inner>`. No nowrap box spans an inner fold except the switched outer
  *   one, so a fold the fitter turns on can always break; under `keep-all` the browser finds no break there by
  *   itself, so nothing has to hold it while it is dormant.
- * - `outerGlue` wraps the whole chunk in `span.ed-nowrap[data-ed-glue]`, with `data-ed-split` when it holds soft
+ * - `outerGlue` wraps the whole text in `span.ed-nowrap[data-ed-glue]`, with `data-ed-split` when it holds soft
  *   folds: a fold that falls exactly where the browser would break anyway (`」／を`, `〜／18:00`) needs the box
  *   while the fold is dormant and must lose it while the fold is live (WebKit never breaks inside a nowrap box,
  *   not even at a `<wbr>`), so the stylesheet switches that box with the level.
+ *
+ * This is the plan of one stretch of text that is to be held as a whole. The renderers ask `planChunk`, which first
+ * finds out which stretches of a chunk those are.
  *
  * @param {string} text plain text of the chunk part
  * @param {number[]} [soft] soft fold offsets inside `text`
@@ -255,6 +359,92 @@ function countGraphemes(s) {
  * @returns {{ outerGlue: boolean, split: boolean, parts: Array<{ glue: boolean, fold: "soft" | "inner" | null, runs: Array<{ text: string, keep: boolean }> }> }}
  */
 export function planChunkBoxes(text, soft = [], opts = {}) {
+  const c = readChunk(text, soft, opts);
+  return planStretch(c, 0, c.s.length, !c.tooLong);
+}
+
+/**
+ * The boxes of one chunk, stretch by stretch: what has to be held (`findHeldRanges`) is planned like
+ * `planChunkBoxes`, and the text between has no glue, so it breaks at its spaces.
+ *
+ * @param {string} text
+ * @param {number[]} [soft]
+ * @param {{ protect?: string[], keep?: boolean, inner?: number[], direction?: "horizontal" | "vertical" }} [opts]
+ * @returns {Array<ReturnType<typeof planChunkBoxes> & { fold: "soft" | "inner" | null }>} `fold`: the one before the
+ *          stretch. A run may carry `held`: ranges of its text that go in a glue box inside the `.ed-latin` span they
+ *          are part of (`cutHeld`)
+ */
+export function planChunk(text, soft = [], opts = {}) {
+  const c = readChunk(text, soft, opts);
+  // A chunk over the limit has no box at all, as ever: browsers break it where they can
+  const { boxes, held } = c.tooLong || !c.native.length ? { boxes: [], held: [] } : findHeldRanges(c.s, c.native, c.keeps, opts.direction);
+  const out = [];
+  const add = (a, b, glued) => {
+    if (a >= b) return;
+    const fold = a === 0 ? null : c.inner.includes(a) ? "inner" : c.folds.includes(a) ? "soft" : null;
+    out.push({ fold, ...planStretch(c, a, b, glued, held) });
+  };
+  let at = 0;
+  for (const [a, b] of boxes) {
+    add(at, a, false);
+    add(a, b, true);
+    at = b;
+  }
+  add(at, c.s.length, false);
+  return out;
+}
+
+/**
+ * The same boxes for a lead, whose words are rendered as a list of runs (kerned characters and Latin spans).
+ * @template {{ text: string, box?: boolean }} R
+ * @param {R[]} runs the runs of one word in order; `box`: rendered as a span that no glue box may cut
+ * @param {{ direction?: "horizontal" | "vertical" }} [opts]
+ * @returns {Array<{ glue: boolean, runs: Array<R & { cut: Array<{ text: string, held: boolean }> }> }>}
+ */
+export function planLeadBoxes(runs, opts = {}) {
+  const c = readChunk(runs.map((r) => r.text).join(""), [], { keep: false });
+  const { boxes, held } = c.tooLong || !c.native.length ? { boxes: [], held: [] } : findHeldRanges(c.s, c.native, [], opts.direction);
+  const out = [];
+  let at = 0;
+  const add = (run, text, from, glue) => {
+    if (!out.length || out[out.length - 1].glue !== glue) out.push({ glue, runs: [] });
+    out[out.length - 1].runs.push({ ...run, text, cut: cutHeld(text, from, held) });
+  };
+  for (const run of runs) {
+    const end = at + run.text.length;
+    if (run.box) add(run, run.text, at, boxes.some(([a, b]) => a < end && b > at));
+    else {
+      let from = at;
+      for (const [a, b] of [...boxes, [end, end]]) {
+        const x = Math.max(from, Math.min(a, end));
+        const y = Math.max(x, Math.min(b, end));
+        if (x > from) add(run, c.s.slice(from, x), from, false);
+        if (y > x) add(run, c.s.slice(x, y), x, true);
+        from = y;
+      }
+    }
+    at = end;
+  }
+  return out;
+}
+
+/** The pieces of `text` (which starts at `from`) inside and outside the ranges a run says must be held. */
+export function cutHeld(text, from, held) {
+  const out = [];
+  let at = 0;
+  for (const [x, y] of held || []) {
+    const a = Math.max(at, x - from);
+    const b = Math.min(text.length, y - from);
+    if (a >= b) continue;
+    if (a > at) out.push({ text: text.slice(at, a), held: false });
+    out.push({ text: text.slice(a, b), held: true });
+    at = b;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), held: false });
+  return out;
+}
+
+function readChunk(text, soft, opts) {
   const s = String(text || "");
   const softOffs = Array.from(new Set(soft.filter((o) => o > 0 && o < s.length))).sort((a, b) => a - b);
   const native = findNativeBreaksToSuppress(s);
@@ -266,29 +456,42 @@ export function planChunkBoxes(text, soft = [], opts = {}) {
   const inner = Array.from(new Set(Array.isArray(opts.inner) ? opts.inner : []))
     .filter((o) => o > 0 && o < s.length && !folds.includes(o) && !native.includes(o) && !keeps.some(([a, b]) => o > a && o < b))
     .sort((a, b) => a - b);
+  return { s, native, tooLong, keeps, folds, inner };
+}
+
+/** The plan of `[start, end)` of a chunk; `glued`: its native breaks are to be held. */
+function planStretch({ s, native, keeps, folds: allFolds, inner: allInner }, start, end, glued, held = []) {
+  const within = (o) => o > start && o < end;
+  const folds = allFolds.filter(within);
+  const inner = allInner.filter(within);
   const anyFold = folds.length + inner.length > 0;
 
-  const cuts = [0, ...folds, ...inner, s.length].sort((a, b) => a - b);
+  const cuts = [start, ...folds, ...inner, end].sort((a, b) => a - b);
   const parts = [];
   for (let p = 0; p + 1 < cuts.length; p++) {
     const a = cuts[p];
     const b = cuts[p + 1];
     const runs = [];
+    const addRun = (x, y, keep) => {
+      const run = { text: s.slice(x, y), keep };
+      const mine = keep ? [] : held.filter(([ha, hb]) => ha >= x && hb <= y).map(([ha, hb]) => [ha - x, hb - x]);
+      if (mine.length) run.held = mine;
+      runs.push(run);
+    };
     let at = a;
     for (const [ka, kb] of keeps) {
       if (kb <= a || ka >= b) continue;
       const ks = Math.max(ka, a);
       const ke = Math.min(kb, b);
-      if (ks > at) runs.push({ text: s.slice(at, ks), keep: false });
-      runs.push({ text: s.slice(ks, ke), keep: true });
+      if (ks > at) addRun(at, ks, false);
+      addRun(ks, ke, true);
       at = ke;
     }
-    if (at < b) runs.push({ text: s.slice(at, b), keep: false });
+    if (at < b) addRun(at, b, false);
     const nativeInside = native.some((o) => o > a && o < b);
-    parts.push({ glue: !tooLong && anyFold && nativeInside, fold: p === 0 ? null : inner.includes(a) ? "inner" : "soft", runs });
+    parts.push({ glue: glued && anyFold && nativeInside, fold: p === 0 ? null : inner.includes(a) ? "inner" : "soft", runs });
   }
-  const nativeAtFold = folds.some((o) => native.includes(o));
-  const outerGlue = !tooLong && (anyFold ? nativeAtFold : native.length > 0);
+  const outerGlue = glued && (anyFold ? folds.some((o) => native.includes(o)) : native.some(within));
   return { outerGlue, split: outerGlue && folds.length > 0, parts };
 }
 

@@ -101,7 +101,7 @@ import {
 import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices, findNumberGroups } from "./core/wao-tokens.mjs";
 import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { findSoftBreakOffsets, findInnerBreakOffsets, planChunkBoxes, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
+import { findSoftBreakOffsets, findInnerBreakOffsets, planChunk, planChunkBoxes, planLeadBoxes, cutHeld, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, planRunSpacing, cutWraps } from "./core/run-spacing.mjs";
 
 export {
@@ -586,18 +586,17 @@ function normalizeForFlatSegment(text) {
   );
 }
 
-/** Tokens longer than this are left breakable (an over-long nowrap box would overflow narrow columns). */
-const GLUE_MAX_GRAPHEMES = 24;
-
 /** A soft fold of the 語 (`word`) level: live only where the stylesheet says so (justified body text). */
 const SOFT_WBR = "<wbr data-ed-soft>";
 /** An inner fold (`問い／合わせ`): dormant until the fitter turns it on in a paragraph that opens past the allowance. */
 const INNER_WBR = "<wbr data-ed-inner>";
 
+const GLUE_OPEN = '<span class="ed-nowrap" data-ed-glue>';
+
 /** The empty box between a hanging `、` `。` and a `nowrap` box; see `HANGING_MARK_END_RE` in `core/break-levels.mjs`. */
 const HANG_GAP = "<span data-ed-gap></span>";
 const HANGING_BEFORE_BOX_RE = new RegExp(
-  `(${HANGING_MARK_END_RE.source.slice(0, -1)}(?:</[^>]+>)*<wbr>)(?=<span\\b[^>]*\\bclass=["'](?:[^"']*\\s)?(?:ed-)?nowrap[\\s"'])`,
+  `(${HANGING_MARK_END_RE.source.slice(0, -1)}(?:</[^>]+>)*<wbr>)(?=(?:<span class="ed-(?:latin|caps)[^>]*>)?<span\\b[^>]*\\bclass=["'](?:[^"']*\\s)?(?:ed-)?nowrap[\\s"'])`,
   "g"
 );
 const addHangGaps = (html) => html.replace(HANGING_BEFORE_BOX_RE, `$1${HANG_GAP}`);
@@ -608,29 +607,41 @@ const addHangGaps = (html) => html.replace(HANGING_BEFORE_BOX_RE, `$1${HANG_GAP}
  * its parts. `renderText` turns plain text into HTML (escaping, Wao isolation).
  */
 function renderChunkBoxes(plainPiece, soft, renderText, { protect, direction } = {}, inner = []) {
-  const plan = planChunkBoxes(plainPiece, soft, { protect, inner, direction });
-  const html = plan.parts
-    .map((part) => {
-      const body = part.runs
-        .map((run) => (run.keep ? `<span class="ed-nowrap" data-ed-keep>${renderText(run.text)}</span>` : renderText(run.text)))
+  const foldHtml = (fold) => (fold === "inner" ? INNER_WBR : fold === "soft" ? SOFT_WBR : "");
+  return planChunk(plainPiece, soft, { protect, inner, direction })
+    .map((plan) => {
+      const html = plan.parts
+        .map((part) => {
+          const body = part.runs
+            .map((run) => (run.keep ? `<span class="ed-nowrap" data-ed-keep>${renderText(run.text)}</span>` : renderText(run.text, run.held)))
+            .join("");
+          return foldHtml(part.fold) + (part.glue ? GLUE_OPEN + body + "</span>" : body);
+        })
         .join("");
-      const fold = part.fold === "inner" ? INNER_WBR : part.fold === "soft" ? SOFT_WBR : "";
-      return fold + (part.glue ? `<span class="ed-nowrap" data-ed-glue>${body}</span>` : body);
+      const boxed = plan.outerGlue ? `<span class="ed-nowrap" data-ed-glue${plan.split ? " data-ed-split" : ""}>${html}</span>` : html;
+      return foldHtml(plan.fold) + boxed;
     })
     .join("");
-  if (!plan.outerGlue) return html;
-  return `<span class="ed-nowrap" data-ed-glue${plan.split ? " data-ed-split" : ""}>${html}</span>`;
 }
 
 /**
- * Wrap a rendered token in a `white-space: nowrap` box when the browser would still find a UAX #14 break
- * opportunity inside it (after `」`, `％`, `〜`, `-`, `・` …). This replaces the U+2060 WORD JOINER the engine
- * used to inject, so the text the reader copies, searches and translates stays exactly the source text.
+ * One word of a lead from its runs (`text` in an `open` tag or none), with a `white-space: nowrap` box where the
+ * browser would still find a UAX #14 break opportunity (after `」`, `％`, `〜`, `-`, `・` …). This replaces the U+2060
+ * WORD JOINER the engine used to inject, so the text the reader copies, searches and translates stays exactly the
+ * source text.
  */
-function glueNativeBreaks(plainPiece, html) {
-  if (!findNativeBreaksToSuppress(plainPiece).length) return html;
-  if (splitGraphemes(plainPiece).length > GLUE_MAX_GRAPHEMES) return html;
-  return `<span class="ed-nowrap" data-ed-glue>${html}</span>`;
+function renderLeadRuns(runs, direction) {
+  return planLeadBoxes(runs.map((r) => ({ ...r, box: Boolean(r.open) })), { direction })
+    .map(({ glue, runs: list }) => {
+      const html = list
+        .map((r) => {
+          const body = r.cut.map((x) => (x.held ? `${GLUE_OPEN}${escapeHtml(x.text)}</span>` : escapeHtml(x.text))).join("");
+          return r.open ? `${r.open}${body}</span>` : body;
+        })
+        .join("");
+      return glue ? `${GLUE_OPEN}${html}</span>` : html;
+    })
+    .join("");
 }
 
 const GLUE_OPEN_RE =
@@ -801,7 +812,7 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
             if (softBreaks.has(pieceOffset + k)) soft.push(k);
             else if (innerBreaks.has(pieceOffset + k)) inner.push(k);
           }
-          const renderText = (t) => (useWao ? isolateWaoTokensHtml(escapeHtml(t), { direction: dir, tcy: useTcy }) : escapeHtml(t));
+          const renderText = (t, held) => renderPlainText(t, held, useWao, { direction: dir, tcy: useTcy });
           buf.push(renderChunkBoxes(piece, soft, renderText, options, inner));
         }
       }
@@ -1033,6 +1044,22 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
     .join("");
 }
 
+/** Escaped text with its Wao spans; `held` ranges (`planChunk`) go in a glue box inside the span they are part of. */
+function renderPlainText(text, held, useWao, options) {
+  if (!held) return useWao ? isolateWaoTokensHtml(escapeHtml(text), options) : escapeHtml(text);
+  let at = 0;
+  return (useWao ? tokenizeWaoSegment(text, options) : [{ type: "text", value: text }])
+    .map((tok) => {
+      const html = cutHeld(tok.value, at, held)
+        .map((x) => (x.held ? GLUE_OPEN + escapeHtml(x.text) + "</span>" : escapeHtml(x.text)))
+        .join("");
+      at += tok.value.length;
+      const cls = waoTokenClass(tok);
+      return cls ? `<span class="${cls}">${html}</span>` : html;
+    })
+    .join("");
+}
+
 /**
  * Tier 1 (Display / Headline): Full 1-grapheme 3-char optical kerning HTML with Wao isolation and `tcy`.
  * The kerned spans carry the text once (`a11yLayer: "single"`, default); `a11yLayer: "sr-only"` restores the
@@ -1165,28 +1192,28 @@ export function formatEditorialLeadHtml(text, options = {}) {
   const words = useWj ? toEditorialSegments(text, { protect, minTailChars, direction }) : segmentJapaneseWords(text, { protect, minTailChars, direction });
   const renderedWords = words.map((word) => {
     if (/^\s+$/.test(word)) return word;
-    const cleanWord = word.replace(/\u2060/g, "");
-    return useWj ? renderLeadWord(word, cleanWord) : glueNativeBreaks(cleanWord, renderLeadWord(word, cleanWord));
+    const runs = leadRuns(word, word.replace(/\u2060/g, ""));
+    if (!useWj) return renderLeadRuns(runs, direction);
+    return runs.map((r) => (r.open ? `${r.open}${escapeHtml(r.text)}</span>` : escapeHtml(r.text))).join("");
   });
-  function renderLeadWord(word, cleanWord) {
+  function leadRuns(word, cleanWord) {
     const kerned = solveOpticalKerning(cleanWord, { ...options, tcy, fontSizePx: options.fontSizePx || 19 });
     const hasSignificantKanaDelta = kerned.some(
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
     if (!hasSignificantKanaDelta) {
-      return isolateWaoTokensHtml(escapeHtml(word), { direction, tcy });
+      return tokenizeWaoSegment(word, { direction, tcy }).map((tok) => {
+        const cls = waoTokenClass(tok);
+        return { text: tok.value, open: cls ? `<span class="${cls}">` : "" };
+      });
     }
-    const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
-    return runs
-      .map((r) => {
-        if (r.type === "tcy") return `<span class="ed-tcy">${escapeHtml(r.text)}</span>`;
-        if (r.type === "latin") return `<span class="ed-latin">${escapeHtml(r.text)}</span>`;
-        if (r.type === "caps_phrase") return `<span class="ed-caps-phrase">${escapeHtml(r.text)}</span>`;
-        if (r.type === "caps") return `<span class="ed-caps">${escapeHtml(r.text)}</span>`;
-        const esc = escapeHtml(r.char);
-        return Math.abs(r.trackingEm) >= 0.014 ? `<span style="letter-spacing:${r.trackingEm}em">${esc}</span>` : esc;
-      })
-      .join("");
+    return groupOpticalRuns(kerned, new Set(), { direction, tcy }).map((r) => {
+      if (r.type === "tcy") return { text: r.text, open: '<span class="ed-tcy">' };
+      if (r.type === "latin") return { text: r.text, open: '<span class="ed-latin">' };
+      if (r.type === "caps_phrase") return { text: r.text, open: '<span class="ed-caps-phrase">' };
+      if (r.type === "caps") return { text: r.text, open: '<span class="ed-caps">' };
+      return { text: r.char, open: Math.abs(r.trackingEm) >= 0.014 ? `<span style="letter-spacing:${r.trackingEm}em">` : "" };
+    });
   }
 
   const out = [];

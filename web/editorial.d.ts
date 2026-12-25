@@ -237,7 +237,7 @@ export declare function findInnerBreakOffsets(
   options?: { minTailChars?: number }
 ): number[];
 /**
- * How one chunk is boxed: inseparable groups (`keep`), native-break glue (`glue`) and the folds between parts.
+ * How a stretch of text that is held as a whole is boxed: inseparable groups (`keep`), native-break glue (`glue`) and the folds between parts.
  * Each part after the first says which fold precedes it (`"soft"` or `"inner"`).
  */
 export declare function planChunkBoxes(

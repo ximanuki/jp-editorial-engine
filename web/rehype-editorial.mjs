@@ -12,7 +12,7 @@
  */
 import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords, segmentJapaneseBreaks } from "./editorial.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { planChunkBoxes, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
+import { planChunk, cutHeld, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS as RUN_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
 function softWbrHast() {
@@ -25,29 +25,37 @@ function softWbrHast() {
  * level (`<wbr data-ed-soft>`) between the parts of a chunk.
  */
 function chunkToHastNodes(plainPiece, soft, renderText, { protect, direction } = {}, innerFolds = []) {
-  const plan = planChunkBoxes(plainPiece, soft, { protect, inner: innerFolds, direction });
+  const foldHast = (fold) => (fold === "inner" ? { type: "element", tagName: "wbr", properties: { dataEdInner: "" }, children: [] } : softWbrHast());
   const out = [];
-  plan.parts.forEach((part, p) => {
-    if (p > 0) out.push(part.fold === "inner" ? { type: "element", tagName: "wbr", properties: { dataEdInner: "" }, children: [] } : softWbrHast());
-    const inner = [];
-    for (const run of part.runs) {
-      const nodes = renderText(run.text);
-      if (run.keep) {
-        inner.push({ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdKeep: "" }, children: nodes });
-      } else {
-        inner.push(...nodes);
+  for (const plan of planChunk(plainPiece, soft, { protect, inner: innerFolds, direction })) {
+    const nodes = [];
+    for (const part of plan.parts) {
+      if (part.fold) nodes.push(foldHast(part.fold));
+      const inner = [];
+      for (const run of part.runs) {
+        if (run.keep) {
+          inner.push({ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdKeep: "" }, children: renderText(run.text) });
+        } else {
+          inner.push(...renderText(run.text, run.held));
+        }
       }
+      if (part.glue) nodes.push(glueHast(inner));
+      else nodes.push(...inner);
     }
-    if (part.glue) {
-      out.push({ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdGlue: "" }, children: inner });
-    } else {
-      out.push(...inner);
+    if (plan.fold) out.push(foldHast(plan.fold));
+    if (!plan.outerGlue) {
+      out.push(...nodes);
+      continue;
     }
-  });
-  if (!plan.outerGlue) return out;
-  const properties = { className: ["ed-nowrap"], dataEdGlue: "" };
-  if (plan.split) properties.dataEdSplit = "";
-  return [{ type: "element", tagName: "span", properties, children: out }];
+    const box = glueHast(nodes);
+    if (plan.split) box.properties.dataEdSplit = "";
+    out.push(box);
+  }
+  return out;
+}
+
+function glueHast(children) {
+  return { type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdGlue: "" }, children };
 }
 
 const classListOf = (node) => [].concat(node.properties?.className ?? node.properties?.class ?? []).join(" ").split(/\s+/);
@@ -69,7 +77,8 @@ function addHangGaps(list) {
   list.forEach((node, i) => {
     const wbr = list[i - 1];
     const plainWbr = wbr?.tagName === "wbr" && !Object.keys(wbr.properties || {}).length;
-    if (plainWbr && node.tagName === "span" && classListOf(node).some((c) => c === "ed-nowrap" || c === "nowrap") && HANGING_MARK_END_RE.test(lastTextOf(list[i - 2]))) {
+    const inLatin = node.tagName === "span" && /^ed-(?:latin|caps)/.test(classListOf(node)[0]) && node.children?.[0]?.tagName === "span";
+    if (plainWbr && node.tagName === "span" && classListOf(inLatin ? node.children[0] : node).some((c) => c === "ed-nowrap" || c === "nowrap") && HANGING_MARK_END_RE.test(lastTextOf(list[i - 2]))) {
       out.push({ type: "element", tagName: "span", properties: { dataEdGap: "" }, children: [] });
     }
     out.push(node);
@@ -272,7 +281,7 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
             if (softBreaks.has(pieceOffset + k)) soft.push(k);
             else if (innerBreaks.has(pieceOffset + k)) innerFolds.push(k);
           }
-          const renderText = (t) => segmentToHastNodes(t, { direction, waoIsolate, tcy });
+          const renderText = (t, held) => segmentToHastNodes(t, { direction, waoIsolate, tcy, held });
           out.push(...chunkToHastNodes(piece, soft, renderText, { protect, direction }, innerFolds));
         }
       }
@@ -416,21 +425,19 @@ function extractHastPlainText(node) {
   return "";
 }
 
-function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true } = {}) {
-  if (!waoIsolate) return [{ type: "text", value: seg }];
+function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true, held = null } = {}) {
+  // `held` ranges (`planChunk`) go in a glue box inside the span they are part of
+  const inside = (text, from) =>
+    (held ? cutHeld(text, from, held) : [{ text, held: false }]).map((x) => (x.held ? glueHast([{ type: "text", value: x.text }]) : { type: "text", value: x.text }));
+  if (!waoIsolate) return inside(seg, 0);
   const tokens = tokenizeWaoSegment(seg, { direction, tcy });
-  if (tokens.length === 1 && tokens[0].type === "text") return [{ type: "text", value: seg }];
-  return tokens.map((tok) => {
-    if (tok.type === "tcy") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: tok.value }] };
-    }
-    if (tok.type === "latin") {
-      return { type: "element", tagName: "span", properties: { className: waoTokenClass(tok).split(" ") }, children: [{ type: "text", value: tok.value }] };
-    }
-    if (tok.type === "caps") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: tok.value }] };
-    }
-    return { type: "text", value: tok.value };
+  if (!held && tokens.length === 1 && tokens[0].type === "text") return [{ type: "text", value: seg }];
+  let at = 0;
+  return tokens.flatMap((tok) => {
+    const children = inside(tok.value, at);
+    at += tok.value.length;
+    const cls = waoTokenClass(tok);
+    return cls ? { type: "element", tagName: "span", properties: { className: cls.split(" ") }, children } : children;
   });
 }
 
