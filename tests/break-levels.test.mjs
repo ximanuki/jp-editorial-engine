@@ -628,6 +628,11 @@ test("vertical figures: body and heading markup keep the source text; the styles
   assert.ok(rule.includes("font-variant-east-asian: var(--ed-vfig-width, normal);"), rule);
   assert.match(css, /\[data-ed-vfig="upright"\] \{[^}]*--ed-vfig-orientation: upright;[^}]*--ed-vfig-width: full-width;/);
   assert.match(css, /\[data-ed-vfig="sideways"\] \{[^}]*--ed-vfig-orientation: mixed;/);
+  // Proportional figures only where the number lies: upright ones take a full em each (macOS WebKit piled them up)
+  assert.match(css, /\.ed-vertical \.ed-optical \.ed-latin\.ed-vnum \{[^}]*font-variant-numeric: var\(--ed-vfig-numeric, proportional-nums\);/);
+  const pairs = [...css.matchAll(/--ed-vfig-orientation: (\w+);[^}]*--ed-vfig-numeric: ([\w-]+);/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.equal(pairs.length, (css.match(/--ed-vfig-orientation: \w+;/g) || []).length);
+  assert.deepEqual([...new Set(pairs)].sort(), ["mixed proportional-nums", "upright normal"]);
   // The audit's width estimate follows: a sideways group is Latin-wide, upright digits take an em each
   assert.equal(estimateNaturalEm("受付は10:30から12月", true), 9.6);
   assert.equal(estimateNaturalEm("2026年版", true, { uprightFigures: true }), 6);

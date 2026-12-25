@@ -83,6 +83,7 @@
   --ed-break-split: nowrap;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 [data-ed-preset="lp"] {
@@ -102,6 +103,7 @@
   --ed-stretch-max: 0.3em;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 [data-ed-preset="editorial"] {
@@ -121,6 +123,7 @@
   --ed-stretch-max: 0.3em;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 [data-ed-preset="book"] {
@@ -140,6 +143,7 @@
   --ed-stretch-max: 0.25em;
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
   --ed-vfig-up: 1;
 }
 [data-ed-preset="magazine"] {
@@ -159,6 +163,7 @@
   --ed-stretch-max: 0.25em;
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
   --ed-vfig-up: 1;
 }
 [data-ed-preset="luxury"] {
@@ -178,6 +183,7 @@
   --ed-stretch-max: 0.3em;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 [data-ed-preset="poster"] {
@@ -196,6 +202,7 @@
   --ed-break-split: nowrap;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 [data-ed-preset="docs"] {
@@ -215,6 +222,7 @@
   --ed-stretch-max: 0.25em;
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
   --ed-vfig-up: 1;
 }
 [data-ed-preset="slide"] {
@@ -233,6 +241,7 @@
   --ed-break-split: nowrap;
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 
@@ -272,11 +281,13 @@
 [data-ed-vfig="upright"] {
   --ed-vfig-orientation: upright;
   --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
   --ed-vfig-up: 1;
 }
 [data-ed-vfig="sideways"] {
   --ed-vfig-orientation: mixed;
   --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
   --ed-vfig-up: 0;
 }
 
@@ -637,7 +648,10 @@ u .ed-latin,
       var(--ed-vfig-up, 0)
   ) !important;
 }
+/* Upright digits of a heading drop the proportional figures of the sideways ones: with a Latin first font, macOS WebKit
+   would advance each by its width in horizontal text, half an em, and set them on top of each other. */
 .ed-vertical .ed-optical .ed-latin.ed-vnum {
+  font-variant-numeric: var(--ed-vfig-numeric, proportional-nums);
   letter-spacing: calc(var(--ed-latin-tracking, 0em) * (1 - var(--ed-vfig-up, 0)) + var(--ed-opt-track, 0em) * var(--ed-vfig-up, 0)) !important;
 }
 
