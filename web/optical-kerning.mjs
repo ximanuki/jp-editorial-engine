@@ -283,15 +283,25 @@ export function isFontFeatureEnabled(fontFeatureSettings, tag) {
   return enabled;
 }
 
-function syncCanvasTypography(canvas, featureSettings, variationSettings) {
+// A `<canvas>` reads the font features of its own style when `ctx.font` is assigned. Safari takes the style as it was last
+// resolved, so a change made just before does not count yet, and skips an assignment of the font it already has. After a
+// change the style is resolved and another font set in between: otherwise a glyph is measured with the features of the one
+// before it, and a `、` without its `palt` width takes the next letter on top of it.
+function syncCanvasTypography({ canvas, ctx }, featureSettings, variationSettings) {
+  let changed = false;
   if (_LAST_CANVAS_FEAT !== featureSettings) {
     canvas.style.fontFeatureSettings = featureSettings;
     _LAST_CANVAS_FEAT = featureSettings;
+    changed = true;
   }
   if (variationSettings !== undefined && _LAST_CANVAS_VAR !== variationSettings) {
     canvas.style.fontVariationSettings = variationSettings;
     _LAST_CANVAS_VAR = variationSettings;
+    changed = true;
   }
+  if (!changed) return;
+  void getComputedStyle(canvas).fontFeatureSettings;
+  ctx.font = "10px sans-serif";
 }
 
 function getAttachedCanvasCtx() {
@@ -337,8 +347,8 @@ export function hasNativeLatinGposKern(fontFamily, fontWeight = 600) {
   const key = `${fontWeight}|${resolved}`;
   if (_GPOS_CACHE.has(key)) return _GPOS_CACHE.get(key);
 
-  const { canvas, ctx } = env;
-  syncCanvasTypography(canvas, '"kern" 1, "liga" 1');
+  const { ctx } = env;
+  syncCanvasTypography(env, '"kern" 1, "liga" 1');
   ctx.font = `${fontWeight} 100px ${resolved}`;
   let maxDelta = 0;
   for (const [a, b] of [
@@ -401,12 +411,12 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettin
 
   const env = getAttachedCanvasCtx();
   if (!env) return null;
-  const { canvas, ctx } = env;
+  const { ctx } = env;
 
   // Only write DOM styles when feature/variation strings change, avoiding redundant Blink style recalcs per glyph.
   // A `<canvas>` draws variable fonts at the optical size of its own raster size (`S` px); the caller passes
   // the `opsz` of the size the DOM really renders so sidebearings and heights match the page.
-  syncCanvasTypography(canvas, featureSettings, variationSettings);
+  syncCanvasTypography(env, featureSettings, variationSettings);
   ctx.clearRect(0, 0, CW, CH);
   ctx.font = fontCss;
   ctx.fontKerning = "normal";
