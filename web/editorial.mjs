@@ -98,7 +98,7 @@ import {
   normalizeJapaneseKana,
   splitGraphemes,
 } from "./optical-kerning.mjs";
-import { tokenizeWaoSegment, waoTokenClass, computeOpticalWbrIndices, findNumberGroups } from "./core/wao-tokens.mjs";
+import { tokenizeWaoSegment, tokenizeWaoRun, waoTokenClass, computeOpticalWbrIndices, findNumberGroups } from "./core/wao-tokens.mjs";
 import { isWordGlued } from "./core/word-glue.mjs";
 import { isBreakAllowed, findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
 import { findSoftBreakOffsets, findInnerBreakOffsets, planChunk, planChunkBoxes, planLeadBoxes, cutHeld, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
@@ -613,7 +613,7 @@ function renderChunkBoxes(plainPiece, soft, renderText, { protect, direction } =
       const html = plan.parts
         .map((part) => {
           const body = part.runs
-            .map((run) => (run.keep ? `<span class="ed-nowrap" data-ed-keep>${renderText(run.text)}</span>` : renderText(run.text, run.held)))
+            .map((run) => (run.keep ? `<span class="ed-nowrap" data-ed-keep>${renderText(run.text, null, run.cut)}</span>` : renderText(run.text, run.held, run.cut)))
             .join("");
           return foldHtml(part.fold) + (part.glue ? GLUE_OPEN + body + "</span>" : body);
         })
@@ -812,7 +812,7 @@ function formatEditorialPhrasingRun(runParts, options, precededByCloseTag) {
             if (softBreaks.has(pieceOffset + k)) soft.push(k);
             else if (innerBreaks.has(pieceOffset + k)) inner.push(k);
           }
-          const renderText = (t, held) => renderPlainText(t, held, useWao, { direction: dir, tcy: useTcy });
+          const renderText = (t, held, cut) => renderPlainText(t, held, cut, useWao, { direction: dir, tcy: useTcy });
           buf.push(renderChunkBoxes(piece, soft, renderText, options, inner));
         }
       }
@@ -1045,10 +1045,10 @@ export function isolateWaoTokensHtml(htmlSafeSegment, { direction = "horizontal"
 }
 
 /** Escaped text with its Wao spans; `held` ranges (`planChunk`) go in a glue box inside the span they are part of. */
-function renderPlainText(text, held, useWao, options) {
-  if (!held) return useWao ? isolateWaoTokensHtml(escapeHtml(text), options) : escapeHtml(text);
+function renderPlainText(text, held, cut, useWao, options) {
+  if (!held && !(cut && useWao)) return useWao ? isolateWaoTokensHtml(escapeHtml(text), options) : escapeHtml(text);
   let at = 0;
-  return (useWao ? tokenizeWaoSegment(text, options) : [{ type: "text", value: text }])
+  return (useWao ? tokenizeWaoRun(text, options, cut) : [{ type: "text", value: text }])
     .map((tok) => {
       const html = cutHeld(tok.value, at, held)
         .map((x) => (x.held ? GLUE_OPEN + escapeHtml(x.text) + "</span>" : escapeHtml(x.text)))

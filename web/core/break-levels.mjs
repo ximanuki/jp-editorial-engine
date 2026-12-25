@@ -197,16 +197,18 @@ export function findInnerBreakOffsets(chunk, bounds = [], soft = [], opts = {}) 
 /** Tokens longer than this are left breakable (an over-long nowrap box would overflow narrow columns). */
 export const GLUE_MAX_GRAPHEMES = 24;
 
-const LATIN_TOKEN_RE = /[A-Za-z][A-Za-z0-9.+#\-_']*(?:[\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\-_']*)*|[0-9]+(?:[.,:][0-9]+)*/g;
+const LATIN_TOKEN_RE = /[A-Za-z][A-Za-z0-9.+#\-_']*(?:\u00a0+[A-Za-z0-9][A-Za-z0-9.+#\-_']*)*|[0-9]+(?:[.,:][0-9]+)*/g;
 
 /**
- * Keep ranges of `text`, widened so they never cut through a Latin word or a figure (`iPhone15台` stays one run).
+ * Keep ranges of `text`, widened so they never cut through a Latin word or a figure (`iPhone15台` stays one run), but
+ * not over a space, where a line may break: `Studio Display 2台` keeps `Display 2台`, whose space has become a U+00A0.
  * In vertical text a symbol-joined figure is one sideways run, so a range never cuts through it either
  * (`2026-12-23付`), and one with hyphens or full-width symbols, where a browser may break, is a range of its own.
  */
 function keepRangesFor(text, protect, vertical) {
   const ranges = findKeepRanges(text, { protect });
-  const groups = vertical ? findNumberGroups(text) : [];
+  // (a number longer than a narrow column stays breakable, as an over-long glue box does)
+  const groups = vertical ? findNumberGroups(text).filter(([a, b]) => b - a <= GLUE_MAX_GRAPHEMES) : [];
   for (const [a, b] of groups) if (/[-．，：／－]/.test(text.slice(a, b))) ranges.push([a, b]);
   if (!ranges.length) return ranges;
   ranges.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
@@ -356,7 +358,8 @@ function findHeldRanges(s, native, keeps, direction) {
  * @param {number[]} [soft] soft fold offsets inside `text`
  * @param {{ protect?: string[], keep?: boolean, inner?: number[], direction?: "horizontal" | "vertical" }} [opts]
  *        `inner`: inner fold offsets inside `text`
- * @returns {{ outerGlue: boolean, split: boolean, parts: Array<{ glue: boolean, fold: "soft" | "inner" | null, runs: Array<{ text: string, keep: boolean }> }> }}
+ * @returns {{ outerGlue: boolean, split: boolean, parts: Array<{ glue: boolean, fold: "soft" | "inner" | null, runs: Array<{ text: string, keep: boolean, cut?: object }> }> }}
+ *          `cut`: the run begins or ends inside a Latin phrase (see `tokenizeWaoRun`)
  */
 export function planChunkBoxes(text, soft = [], opts = {}) {
   const c = readChunk(text, soft, opts);
@@ -456,11 +459,23 @@ function readChunk(text, soft, opts) {
   const inner = Array.from(new Set(Array.isArray(opts.inner) ? opts.inner : []))
     .filter((o) => o > 0 && o < s.length && !folds.includes(o) && !native.includes(o) && !keeps.some(([a, b]) => o > a && o < b))
     .sort((a, b) => a - b);
-  return { s, native, tooLong, keeps, folds, inner };
+  // The Latin phrases with a space in them, as `[start, end, type]`
+  let list = null;
+  const phrases = () => {
+    if (list) return list;
+    list = [];
+    let at = 0;
+    for (const { type, value } of tokenizeWaoSegment(s, { direction: opts.direction })) {
+      if ((type === "latin" || type === "caps") && /\S\s+\S/.test(value)) list.push([at, at + value.length, type]);
+      at += value.length;
+    }
+    return list;
+  };
+  return { s, native, tooLong, keeps, folds, inner, phrases };
 }
 
 /** The plan of `[start, end)` of a chunk; `glued`: its native breaks are to be held. */
-function planStretch({ s, native, keeps, folds: allFolds, inner: allInner }, start, end, glued, held = []) {
+function planStretch({ s, native, keeps, folds: allFolds, inner: allInner, phrases }, start, end, glued, held = []) {
   const within = (o) => o > start && o < end;
   const folds = allFolds.filter(within);
   const inner = allInner.filter(within);
@@ -476,6 +491,14 @@ function planStretch({ s, native, keeps, folds: allFolds, inner: allInner }, sta
       const run = { text: s.slice(x, y), keep };
       const mine = keep ? [] : held.filter(([ha, hb]) => ha >= x && hb <= y).map(([ha, hb]) => [ha - x, hb - x]);
       if (mine.length) run.held = mine;
+      // A run that begins or ends at a space inside a Latin phrase: its pieces stay of one kind (`tokenizeWaoRun`)
+      const phraseAt = (o) => (/\s/.test(s.slice(Math.max(0, o - 1), o + 1)) ? phrases().find(([pa, pb]) => o > pa && o < pb) : null);
+      const first = phraseAt(x);
+      const last = phraseAt(y);
+      const cut = {};
+      if (first) cut.start = { length: Math.min(first[1], y) - x, type: first[2] };
+      if (last && !(first && y <= first[1])) cut.end = { length: y - Math.max(last[0], x), type: last[2] };
+      if (cut.start || cut.end) run.cut = cut;
       runs.push(run);
     };
     let at = a;

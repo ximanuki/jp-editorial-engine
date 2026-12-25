@@ -25,6 +25,7 @@ import {
 } from "./optical-kerning.mjs";
 import {
   tokenizeWaoSegment,
+  tokenizeWaoRun,
   waoTokenClass,
   computeOpticalWbrIndices,
   resolveSpacingTone,
@@ -104,7 +105,7 @@ function buildHostSpacingProps({ preset, tone, tracking, style, breakLevel }) {
   return { presetDef, dataAttrs, mergedStyle };
 }
 
-function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true, held = null) {
+function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true, held = null, cut = null) {
   // `held` ranges (`planChunk`) go in a glue box inside the span they are part of
   const inside = (text, from) => {
     const cut = held ? cutHeld(text, from, held) : [];
@@ -112,7 +113,7 @@ function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = 
     return cut.map((x, i) => (x.held ? createElement("span", { key: `${keyPrefix}-hd-${from + i}`, className: "ed-nowrap", "data-ed-glue": "" }, x.text) : x.text));
   };
   if (!waoIsolate) return held ? inside(seg, 0) : seg;
-  const tokens = tokenizeWaoSegment(seg, { direction, tcy });
+  const tokens = tokenizeWaoRun(seg, { direction, tcy }, cut);
   if (!held && tokens.length === 1 && tokens[0].type === "text") return seg;
   let at = 0;
   return tokens.flatMap((tok, idx) => {
@@ -207,7 +208,7 @@ function renderChunkNodes(chunk, soft, keyPrefix, renderText, { protect, directi
     plan.parts.forEach((part, p) => {
       if (part.fold) parts.push(foldNode(part.fold, `${at}-sf-${p}`));
       const inner = part.runs.map((run, r) => {
-        const node = renderText(run.text, `${at}-${p}-${r}`, run.held);
+        const node = renderText(run.text, `${at}-${p}-${r}`, run.held, run.cut);
         return run.keep
           ? createElement("span", { key: `${at}-kp-${p}-${r}`, className: "ed-nowrap", "data-ed-keep": "" }, node)
           : createElement(Fragment, { key: `${at}-tx-${p}-${r}` }, node);
@@ -278,7 +279,7 @@ function renderBodyNodes(rawText, options = {}) {
       nodes.push(seg);
       continue;
     }
-    const renderText = (t, key, held) => renderWaoTokens(t, key, direction, waoIsolate, tcy, held);
+    const renderText = (t, key, held, cut) => renderWaoTokens(t, key, direction, waoIsolate, tcy, held, cut);
     const useInner = useSoft && options.innerBreaks !== false;
     const node = renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options, useInner ? chunks[i].inner : []);
     if (i > 0 && !/^\s+$/.test(chunks[i - 1].text)) pushBreak(nodes, `wbr-${i}`, chunks[i - 1].text, node);

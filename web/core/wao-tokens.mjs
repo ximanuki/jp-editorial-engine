@@ -168,6 +168,25 @@ export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = tr
   }, []);
 }
 
+/**
+ * `tokenizeWaoSegment` for a run that begins or ends inside a Latin phrase (`Studio ` `Display 2台`: a line may break at
+ * the space, so only the last word is boxed with the figure and its counter). The pieces keep the type of the phrase they come from, and
+ * with it their size and baseline.
+ * @param {string} segment
+ * @param {{ direction?: "horizontal" | "vertical", tcy?: boolean }} options
+ * @param {{ start?: { length: number, type: string }, end?: { length: number, type: string } }} [cut] what `planChunk` says of the run
+ */
+export function tokenizeWaoRun(segment, options, cut) {
+  if (!cut) return tokenizeWaoSegment(segment, options);
+  const a = cut.start ? cut.start.length : 0;
+  const b = segment.length - (cut.end ? cut.end.length : 0);
+  return [
+    ...(a ? [{ type: cut.start.type, value: segment.slice(0, a) }] : []),
+    ...tokenizeWaoSegment(segment.slice(a, b), options),
+    ...(b < segment.length ? [{ type: cut.end.type, value: segment.slice(b) }] : []),
+  ];
+}
+
 /** Class of a Wao token's span: `ed-latin`, `ed-latin ed-vnum` (a long vertical number), `ed-caps` or `ed-tcy`. */
 export function waoTokenClass(tok) {
   if (!tok) return "";

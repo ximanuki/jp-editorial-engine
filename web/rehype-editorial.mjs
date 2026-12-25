@@ -34,9 +34,9 @@ function chunkToHastNodes(plainPiece, soft, renderText, { protect, direction } =
       const inner = [];
       for (const run of part.runs) {
         if (run.keep) {
-          inner.push({ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdKeep: "" }, children: renderText(run.text) });
+          inner.push({ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdKeep: "" }, children: renderText(run.text, null, run.cut) });
         } else {
-          inner.push(...renderText(run.text, run.held));
+          inner.push(...renderText(run.text, run.held, run.cut));
         }
       }
       if (part.glue) nodes.push(glueHast(inner));
@@ -104,6 +104,7 @@ import {
 } from "./optical-kerning.mjs";
 import {
   tokenizeWaoSegment,
+  tokenizeWaoRun,
   waoTokenClass,
   computeOpticalWbrIndices,
   resolveSpacingTone,
@@ -281,7 +282,7 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
             if (softBreaks.has(pieceOffset + k)) soft.push(k);
             else if (innerBreaks.has(pieceOffset + k)) innerFolds.push(k);
           }
-          const renderText = (t, held) => segmentToHastNodes(t, { direction, waoIsolate, tcy, held });
+          const renderText = (t, held, cut) => segmentToHastNodes(t, { direction, waoIsolate, tcy, held, cut });
           out.push(...chunkToHastNodes(piece, soft, renderText, { protect, direction }, innerFolds));
         }
       }
@@ -425,12 +426,12 @@ function extractHastPlainText(node) {
   return "";
 }
 
-function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true, held = null } = {}) {
+function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true, held = null, cut = null } = {}) {
   // `held` ranges (`planChunk`) go in a glue box inside the span they are part of
   const inside = (text, from) =>
     (held ? cutHeld(text, from, held) : [{ text, held: false }]).map((x) => (x.held ? glueHast([{ type: "text", value: x.text }]) : { type: "text", value: x.text }));
   if (!waoIsolate) return inside(seg, 0);
-  const tokens = tokenizeWaoSegment(seg, { direction, tcy });
+  const tokens = tokenizeWaoRun(seg, { direction, tcy }, cut);
   if (!held && tokens.length === 1 && tokens[0].type === "text") return [{ type: "text", value: seg }];
   let at = 0;
   return tokens.flatMap((tok) => {

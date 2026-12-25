@@ -41,13 +41,15 @@ const TEXTS = [
   "68％は「また来たい」と答え、「The Elements of Style」は50%OFFの棚にある。",
   "10:30〜18:00の間、2026-12-25に30-40代の人が「問い合わせ」をした。",
   "コードは my_file-v2.csvを、C++-basedの型番 AX-200HEPA-W で。",
+  "机には MacBook Air 2台とWindows Server 2025 Standard 3本、Adobe Creative Cloud All Apps 15台。",
+  "iPhone15台と iPhone 15台、USB 3.2 Gen 2対応の Web Summit 2027年版。",
 ];
 
 test("held ranges: a line may break at every space, whatever hyphen or bracket the phrase holds", () => {
   for (const direction of ["horizontal", "vertical"]) {
     for (const s of TEXTS) {
       for (const [name, html] of [["body", formatEditorialHtml(s, { direction })], ["lead", formatEditorialLeadHtml(s, { direction })]]) {
-        for (const box of boxes(html)) assert.ok(!/\s/.test(box), `${name} ${direction}: a box holds the space in 「${box}」`);
+        for (const box of boxes(html)) assert.ok(!/[^\S\u00a0]/.test(box), `${name} ${direction}: a box holds the space in 「${box}」`);
       }
     }
   }
@@ -85,9 +87,19 @@ test("held ranges: a word of Latin letters stays one span, so it is shaped as on
   }
 });
 
+test("held ranges: a figure keeps its counter and the word before it, not the whole phrase, and looks as it did", () => {
+  const of = (s, direction) => formatEditorialHtml(s, { direction, autospace: false });
+  const kept = '<span class="ed-nowrap" data-ed-keep>';
+  for (const direction of ["horizontal", "vertical"]) {
+    assert.ok(of("机には MacBook Air 2台がある。", direction).includes(`<span class="ed-latin">MacBook </span>${kept}<span class="ed-latin">Air\u00a02</span>台</span>`));
+    assert.ok(of("これは iPhone15台です。", direction).includes(`${kept}<span class="ed-latin">iPhone15</span>台</span>`));
+  }
+});
+
 test("held ranges: nothing longer than a narrow column is held", () => {
   for (const s of ["番号は 1234567890123-20270115-000042 です。", "1234567890123-20270115-000042", "控えは「1234567890123-20270115-000042」に。", `型番${"AB12-".repeat(8)}Z を選ぶ。`]) {
-    for (const html of [formatEditorialHtml(s), formatEditorialLeadHtml(s)]) {
+    const v = { direction: "vertical" };
+    for (const html of [formatEditorialHtml(s), formatEditorialLeadHtml(s), formatEditorialHtml(s, v), formatEditorialLeadHtml(s, v)]) {
       for (const box of boxes(html)) assert.ok(Array.from(box).length <= GLUE_MAX_GRAPHEMES, box);
     }
   }
