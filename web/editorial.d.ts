@@ -21,6 +21,7 @@ import type {
   ResolvedMediumPreset,
   MediumPresetRecommendation,
 } from "./presets.js";
+import type { FontPairing, FontPairingName, FontPairingWeightKey } from "./font-pairings.js";
 
 export type {
   WritingDirection,
@@ -43,6 +44,9 @@ export type {
   MediumPreset,
   ResolvedMediumPreset,
   MediumPresetRecommendation,
+  FontPairing,
+  FontPairingName,
+  FontPairingWeightKey,
 };
 
 export {
@@ -112,6 +116,14 @@ export {
   recommendMediumPreset,
   formatPresetCss,
 } from "./presets.js";
+
+export {
+  FONT_PAIRINGS,
+  FONT_PAIRING_NAMES,
+  getFontPairing,
+  listFontPairings,
+  formatFontPairingCss,
+} from "./font-pairings.js";
 
 export interface EditorialOptions extends OpticalKerningOptions {
   /** Additional proper nouns or brand terms that must never split internally. */
