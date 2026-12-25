@@ -10,6 +10,23 @@
  * `prose.measureCh` is kept for compatibility only: `ch` is the width of the Latin `0`, about half an ideograph,
  * so `42ch` set only ~21–23 Japanese characters. measureIc keeps each preset's intended count, capped at the
  * JLREQ guideline of 40 characters for horizontal body text.
+ *
+ * Line-break level (改行の4段): `prose.breakLevel` says how strictly body text may break, the way JLREQ itself is
+ * applied strictly to books and only in part to the web and to UI (`core/break-levels.mjs`):
+ *   - `char`   book, magazine — justified, breaks at character level, 字間 at most 四分 (0.25em)
+ *   - `auto`   docs — justified, keeps words like `word` (without JS identical to `word`), switches only paragraphs
+ *              whose widest non-final line opens past 0.18em to `char`
+ *   - `word`   editorial, lp, luxury — justified, words kept, soft folds before particles and between number
+ *              groups, a line may open by about 0.3em
+ *   - `phrase` ui, slide, poster — left-aligned, breaks at phrase boundaries only
+ * The stylesheet carries the same choice per `[data-ed-preset]`; the markup is identical at every level.
+ *
+ * Emphasis: `prose.emphasisDots` says whether `<em>` gets 圏点 in body text and leads. They stand in the leading, so
+ * only the presets made for reading have them.
+ *
+ * Vertical figures: `prose.verticalFigures` says how a number of three or more digits stands in vertical text:
+ * `upright` (全角で一字ずつ, the book standard) or `sideways` (横倒し). One- and two-digit numbers are always
+ * 縦中横; a number joined by symbols (`10:30`, `¥12,800`) always lies sideways as one group.
  */
 
 import {
@@ -20,6 +37,7 @@ import {
   resolveTrackingEm,
   formatEmValue,
 } from "./wao-tokens.mjs";
+import { BREAK_LEVELS, DEFAULT_BREAK_LEVEL, resolveBreakLevel } from "./break-levels.mjs";
 
 const freezePreset = (p) =>
   Object.freeze({
@@ -48,7 +66,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.85, trackingEm: 0, lineHeight: 1.28 },
     lead: { trackingEm: 0.005, lineHeight: 1.6 },
-    prose: { trackingEm: 0.005, lineHeight: 1.65, justify: false, measureCh: [28, 42], measureIc: [28, 40] },
+    prose: { trackingEm: 0.005, lineHeight: 1.65, breakLevel: "phrase", emphasisDots: false, verticalFigures: "sideways", justify: false, measureCh: [28, 42], measureIc: [28, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 3,
     tcy: true,
@@ -66,7 +84,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: -0.01, lineHeight: 1.16 },
     lead: { trackingEm: 0.015, lineHeight: 1.7 },
-    prose: { trackingEm: 0.015, lineHeight: 1.78, justify: true, measureCh: [30, 40], measureIc: [30, 40] },
+    prose: { trackingEm: 0.015, lineHeight: 1.78, breakLevel: "word", emphasisDots: false, verticalFigures: "sideways", justify: true, measureCh: [30, 40], measureIc: [30, 40] },
     caps: { trackingRatio: 0.4 },
     minTailChars: 4,
     tcy: true,
@@ -84,7 +102,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.8, trackingEm: 0.01, lineHeight: 1.3 },
     lead: { trackingEm: 0.018, lineHeight: 1.78 },
-    prose: { trackingEm: 0.018, lineHeight: 1.85, justify: true, measureCh: [32, 42], measureIc: [32, 40] },
+    prose: { trackingEm: 0.018, lineHeight: 1.85, breakLevel: "word", emphasisDots: true, verticalFigures: "sideways", justify: true, measureCh: [32, 42], measureIc: [32, 40] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -102,7 +120,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.55, trackingEm: 0.035, lineHeight: 1.42 },
     lead: { trackingEm: 0.028, lineHeight: 1.88 },
-    prose: { trackingEm: 0.028, lineHeight: 1.95, justify: true, measureCh: [32, 40], measureIc: [32, 40] },
+    prose: { trackingEm: 0.028, lineHeight: 1.95, breakLevel: "char", emphasisDots: true, verticalFigures: "upright", justify: true, measureCh: [32, 40], measureIc: [32, 40] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -120,7 +138,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.045, lineHeight: 1.24 },
     lead: { trackingEm: 0.025, lineHeight: 1.78 },
-    prose: { trackingEm: 0.02, lineHeight: 1.82, justify: true, measureCh: [22, 34], measureIc: [22, 34] },
+    prose: { trackingEm: 0.02, lineHeight: 1.82, breakLevel: "char", emphasisDots: true, verticalFigures: "upright", justify: true, measureCh: [22, 34], measureIc: [22, 34] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -138,7 +156,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 0.9, trackingEm: 0.14, lineHeight: 1.45 },
     lead: { trackingEm: 0.06, lineHeight: 1.95 },
-    prose: { trackingEm: 0.045, lineHeight: 2.05, justify: true, measureCh: [24, 36], measureIc: [24, 36] },
+    prose: { trackingEm: 0.045, lineHeight: 2.05, breakLevel: "word", emphasisDots: true, verticalFigures: "sideways", justify: true, measureCh: [24, 36], measureIc: [24, 36] },
     caps: { trackingRatio: 0.55 },
     minTailChars: 5,
     tcy: true,
@@ -156,7 +174,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "either",
     heading: { strength: 1.0, trackingEm: 0.18, lineHeight: 1.18 },
     lead: { trackingEm: 0.08, lineHeight: 1.72 },
-    prose: { trackingEm: 0.03, lineHeight: 1.75, justify: false, measureCh: [20, 32], measureIc: [20, 32] },
+    prose: { trackingEm: 0.03, lineHeight: 1.75, breakLevel: "phrase", emphasisDots: false, verticalFigures: "sideways", justify: false, measureCh: [20, 32], measureIc: [20, 32] },
     caps: { trackingRatio: 0.6 },
     minTailChars: 4,
     tcy: true,
@@ -174,7 +192,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 0.7, trackingEm: 0.005, lineHeight: 1.34 },
     lead: { trackingEm: 0.012, lineHeight: 1.7 },
-    prose: { trackingEm: 0.012, lineHeight: 1.76, justify: true, measureCh: [38, 48], measureIc: [36, 40] },
+    prose: { trackingEm: 0.012, lineHeight: 1.76, breakLevel: "auto", emphasisDots: false, verticalFigures: "upright", justify: true, measureCh: [38, 48], measureIc: [36, 40] },
     caps: { trackingRatio: 0.35 },
     minTailChars: 4,
     tcy: true,
@@ -192,7 +210,7 @@ export const MEDIUM_PRESETS = Object.freeze({
     writingMode: "horizontal",
     heading: { strength: 1.0, trackingEm: 0.02, lineHeight: 1.22 },
     lead: { trackingEm: 0.02, lineHeight: 1.55 },
-    prose: { trackingEm: 0.015, lineHeight: 1.6, justify: false, measureCh: [18, 30], measureIc: [18, 30] },
+    prose: { trackingEm: 0.015, lineHeight: 1.6, breakLevel: "phrase", emphasisDots: false, verticalFigures: "sideways", justify: false, measureCh: [18, 30], measureIc: [18, 30] },
     caps: { trackingRatio: 0.45 },
     minTailChars: 4,
     tcy: true,
@@ -221,7 +239,8 @@ export function listMediumPresets() {
 }
 
 /**
- * Resolve a medium preset combined with explicit per-call overrides (`strength`, `tracking`, `tone`, `minTailChars`, `tcy`, `direction`).
+ * Resolve a medium preset combined with explicit per-call overrides (`strength`, `tracking`, `tone`, `minTailChars`, `tcy`,
+ * `breakLevel`, `verticalFigures`, `direction`).
  * Explicit overrides always win over preset defaults.
  */
 export function resolveMediumPreset(name, overrides = {}) {
@@ -255,6 +274,7 @@ export function resolveMediumPreset(name, overrides = {}) {
       : base
         ? base.tcy
         : true;
+  const breakLevel = resolveBreakLevel(overrides.breakLevel, base ? base.prose.breakLevel : DEFAULT_BREAK_LEVEL);
   return {
     preset: base,
     presetId: base ? base.id : null,
@@ -268,6 +288,15 @@ export function resolveMediumPreset(name, overrides = {}) {
     tcy,
     hanging: typeof overrides.hanging === "boolean" ? overrides.hanging : Boolean(base?.hanging),
     justify: typeof overrides.justify === "boolean" ? overrides.justify : base ? base.prose.justify : true,
+    breakLevel,
+    maxStretchEm: BREAK_LEVELS[breakLevel].maxStretchEm,
+    charOverEm: BREAK_LEVELS[breakLevel].charOverEm,
+    verticalFigures:
+      overrides.verticalFigures === "upright" || overrides.verticalFigures === "sideways"
+        ? overrides.verticalFigures
+        : base
+          ? base.prose.verticalFigures
+          : "sideways",
     direction: overrides.direction || "horizontal",
   };
 }
@@ -372,6 +401,7 @@ export function formatPresetCss(name, options = {}) {
     typeof options === "object" && options.leadTracking !== undefined
       ? resolveTrackingEm(options.leadTracking, preset.lead.trackingEm)
       : preset.lead.trackingEm;
+  const levelId = resolveBreakLevel(typeof options === "object" ? options.breakLevel : undefined, preset.prose.breakLevel);
   return [
     `${selector} {`,
     `  --ed-heading-tracking: ${formatEmValue(headingTrack)};`,
@@ -383,11 +413,34 @@ export function formatPresetCss(name, options = {}) {
     `  --ed-measure-min: ${preset.prose.measureIc[0]}ic;`,
     `  --ed-measure-max: ${preset.prose.measureIc[1]}ic;`,
     `  --ed-caps-tracking-ratio: ${preset.caps.trackingRatio};`,
+    `  --ed-em-auto: ${preset.prose.emphasisDots ? "filled sesame" : "none"};`,
+    ...formatBreakLevelCss(levelId),
     `}`,
   ].join("\n");
 }
 
+/**
+ * The custom properties a line-break level sets (the declarations `editorial-web.css` carries per preset and per
+ * `[data-ed-break]`), one per line.
+ */
+export function formatBreakLevelCss(level) {
+  const lv = BREAK_LEVELS[resolveBreakLevel(level)];
+  const lines = [
+    `  --ed-word-break: ${lv.wordBreak};`,
+    `  --ed-break-glue: ${lv.id === "char" ? "normal" : "nowrap"};`,
+    `  --ed-break-soft: ${lv.softBreaks ? "inline" : "none"};`,
+    `  --ed-break-link: ${lv.linkBreaks ? "inline" : "none"};`,
+    `  --ed-break-split: ${lv.id === "phrase" ? "nowrap" : "normal"};`,
+  ];
+  if (lv.maxStretchEm !== null) lines.push(`  --ed-stretch-max: ${lv.maxStretchEm}em;`);
+  lines.push(`  --ed-char-over: ${lv.charOverEm !== null ? `${lv.charOverEm}em` : "none"};`);
+  return lines;
+}
+
 export {
+  BREAK_LEVELS,
+  DEFAULT_BREAK_LEVEL,
+  resolveBreakLevel,
   OPTICAL_STRENGTH_PRESETS,
   SPACING_TONE_PRESETS,
   resolveOpticalStrength,

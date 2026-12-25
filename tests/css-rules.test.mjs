@@ -11,13 +11,20 @@ function ruleBody(css, selectorStart) {
   return css.slice(css.indexOf("{", i) + 1, css.indexOf("}", i));
 }
 
-test("emphasis is visible: em gets sesame dots (圏点), never a bare font-style: normal", () => {
+test("emphasis: em is upright and gets sesame dots (圏点) where the preset sets them, headings none", () => {
   const body = ruleBody(WEB, ".ed-prose em,\n.ed-lead em,");
   assert.match(body, /font-style:\s*normal/);
-  assert.match(body, /text-emphasis:\s*var\(--ed-em-mark,\s*filled sesame\)/);
+  // Asked for, then what `settleEmphasisMarks` found, then the preset; without a preset the dots are set
+  assert.match(body, /text-emphasis:\s*var\(--ed-em-mark, var\(--ed-em-fits, var\(--ed-em-auto, filled sesame\)\)\)/);
   assert.match(body, /-webkit-text-emphasis:/, "Safari still needs the prefixed property");
   assert.match(body, /text-emphasis-position:\s*over right/);
   assert.ok(WEB.includes('[data-ed-em="bold"] em'), "bold alternative available");
+  // Safari draws them next to the line before with some fonts: none until the script has looked
+  const safari = WEB.slice(WEB.indexOf("@supports (hanging-punctuation: first)", WEB.indexOf(".ed-prose em,")));
+  assert.match(safari, /^[^}]*\.ed-prose em,[^}]*text-emphasis: var\(--ed-em-mark, var\(--ed-em-fits, none\)\)/);
+  // Headings listen to a variable of their own, so `--ed-em-mark` on `:root` leaves them alone
+  const heading = ":is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {";
+  for (const css of [WEB, PRINT]) assert.match(ruleBody(css, heading), /text-emphasis: var\(--ed-heading-em-mark, none\)/);
   const printEm = ruleBody(PRINT, "em {");
   assert.match(printEm, /text-emphasis:\s*var\(--ed-em-mark,\s*filled sesame\)/);
   assert.doesNotMatch(printEm, /color:/, "print em is no longer only a grey colour");
@@ -86,4 +93,13 @@ test("print: every block takes whole 15.6pt lines, so the grid survives page bre
   const js = fs.readFileSync(new URL("../assets/hakogumi-grid.js", import.meta.url), "utf8");
   assert.match(js, /table, pre, figure, img/);
   assert.match(PRINT, /h1, h2, h3, h4 \{\s*break-after:\s*avoid/);
+});
+
+test("tatechuyoko: the browser may use the font's half-width figures", () => {
+  // `"hwid" 0` made Chromium squeeze two figures to 0.6em in fonts that have half-width forms (Hiragino Mincho ProN)
+  for (const file of ["editorial-web.css", "editorial-hakogumi.css"]) {
+    const css = fs.readFileSync(new URL(`../assets/${file}`, import.meta.url), "utf8");
+    assert.match(css, /\.ed-tcy \{[^}]*font-feature-settings: "tnum" 1;/, file);
+    assert.ok(!css.includes('"hwid" 0'), file);
+  }
 });

@@ -19,7 +19,7 @@ HEADING = "<h1>2026年12月4日のAIと120部!?</h1>"
 
 
 def boxes(html, cls):
-    return re.findall(r'<span class="%s"[^>]*>([^<]*)</span>' % cls, html)
+    return re.findall(r'<span class="%s(?: ed-vnum)?"[^>]*>([^<]*)</span>' % cls, html)
 
 
 class VerticalHeadings(unittest.TestCase):

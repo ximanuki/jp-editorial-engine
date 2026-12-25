@@ -77,6 +77,17 @@
   --ed-measure-min: 28ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
+  --ed-em-auto: none;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-link: none;
+  --ed-break-split: nowrap;
+  --ed-char-over: none;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="lp"] {
   --ed-heading-tracking: -0.01em;
@@ -88,6 +99,18 @@
   --ed-measure-min: 30ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.4;
+  --ed-em-auto: none;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="editorial"] {
   --ed-heading-tracking: 0.01em;
@@ -99,6 +122,18 @@
   --ed-measure-min: 32ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: filled sesame;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="book"] {
   --ed-heading-tracking: 0.035em;
@@ -110,6 +145,18 @@
   --ed-measure-min: 32ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: filled sesame;
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+  --ed-char-over: none;
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
+  --ed-vfig-up: 1;
 }
 [data-ed-preset="magazine"] {
   --ed-heading-tracking: 0.045em;
@@ -121,6 +168,18 @@
   --ed-measure-min: 22ic;
   --ed-measure-max: 34ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: filled sesame;
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+  --ed-char-over: none;
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
+  --ed-vfig-up: 1;
 }
 [data-ed-preset="luxury"] {
   --ed-heading-tracking: 0.14em;
@@ -132,6 +191,18 @@
   --ed-measure-min: 24ic;
   --ed-measure-max: 36ic;
   --ed-caps-tracking-ratio: 0.55;
+  --ed-em-auto: filled sesame;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="poster"] {
   --ed-heading-tracking: 0.18em;
@@ -143,6 +214,17 @@
   --ed-measure-min: 20ic;
   --ed-measure-max: 32ic;
   --ed-caps-tracking-ratio: 0.6;
+  --ed-em-auto: none;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-link: none;
+  --ed-break-split: nowrap;
+  --ed-char-over: none;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
 }
 [data-ed-preset="docs"] {
   --ed-heading-tracking: 0.005em;
@@ -154,6 +236,18 @@
   --ed-measure-min: 36ic;
   --ed-measure-max: 40ic;
   --ed-caps-tracking-ratio: 0.35;
+  --ed-em-auto: none;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: 0.18em;
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
+  --ed-vfig-up: 1;
 }
 [data-ed-preset="slide"] {
   --ed-heading-tracking: 0.02em;
@@ -165,6 +259,81 @@
   --ed-measure-min: 18ic;
   --ed-measure-max: 30ic;
   --ed-caps-tracking-ratio: 0.45;
+  --ed-em-auto: none;
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-link: none;
+  --ed-break-split: nowrap;
+  --ed-char-over: none;
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
+}
+
+/* Line-break level (改行の4段, `web/core/break-levels.mjs`). A preset picks its level above; `data-ed-break` on any
+   ancestor (or on the paragraph) overrides it. One markup serves every level:
+   - char   (字単位 / 書籍の基準): justified text breaks between any two characters kinsoku allows; 字間 at most 四分.
+   - auto   (段落ごと / 資料): same CSS variables as `word` (without scripts identical to `word`), plus `--ed-char-over: 0.18em`;
+            `fitProseParagraphs` switches only paragraphs whose widest non-final line opens past that limit to `char`.
+   - word   (語単位 / Web本文, the default): words are kept; a line may also break at the soft folds
+            (`<wbr data-ed-soft>`: before a particle after a content word, between number groups); about 0.3em.
+            Where a line still opens past that, the fitter may break inside a word at a meaning boundary
+            (`<wbr data-ed-inner>`, `問い／合わせ`), in that paragraph only.
+            At `char`, `auto` and `word` a long URL or file name may break after its marks as well (`<wbr data-ed-link>`).
+   - phrase (文節単位 / UI・図解): breaks at phrase boundaries only; soft folds stay dormant. */
+[data-ed-break="char"] {
+  --ed-word-break: normal;
+  --ed-break-glue: normal;
+  --ed-break-soft: none;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.25em;
+  --ed-char-over: none;
+}
+[data-ed-break="auto"] {
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: 0.18em;
+}
+[data-ed-break="word"] {
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: inline;
+  --ed-break-link: inline;
+  --ed-break-split: normal;
+  --ed-stretch-max: 0.3em;
+  --ed-char-over: none;
+}
+[data-ed-break="phrase"] {
+  --ed-word-break: keep-all;
+  --ed-break-glue: nowrap;
+  --ed-break-soft: none;
+  --ed-break-link: none;
+  --ed-break-split: nowrap;
+  --ed-char-over: none;
+}
+
+/* Vertical figures (縦組みの数字). A plain number of three or more digits (`2026年`, class `ed-vnum`) lies sideways
+   by default; the book standard (book, magazine, docs) stands it upright, one full-width digit per character.
+   `data-ed-vfig` on any ancestor overrides the preset. One- and two-digit numbers are always 縦中横 and a figure
+   joined by symbols (`10:30`, `¥12,800`) always lies sideways as one group. */
+[data-ed-vfig="upright"] {
+  --ed-vfig-orientation: upright;
+  --ed-vfig-width: full-width;
+  --ed-vfig-numeric: normal;
+  --ed-vfig-up: 1;
+}
+[data-ed-vfig="sideways"] {
+  --ed-vfig-orientation: mixed;
+  --ed-vfig-width: normal;
+  --ed-vfig-numeric: proportional-nums;
+  --ed-vfig-up: 0;
 }
 
 [data-ed-preset] .ed-heading,
@@ -205,7 +374,12 @@
 .ed-container td,
 .ed-container dd,
 .ed-container blockquote {
-  word-break: keep-all;
+  /* The level decides how lines break: `normal` at the char level, `keep-all` otherwise. */
+  word-break: var(--ed-word-break, keep-all);
+  --ed-glue-ws: var(--ed-break-glue, nowrap);
+  /* Soft folds are for justified text; they stay dormant until the paragraph is justified (below). */
+  --ed-soft-wbr: none;
+  --ed-split-ws: nowrap;
   overflow-wrap: break-word;
   line-break: strict;
   font-kerning: normal;
@@ -234,6 +408,8 @@
     text-align: justify;
     text-justify: inter-ideograph;
     text-wrap: wrap;
+    --ed-soft-wbr: var(--ed-break-soft, inline);
+    --ed-split-ws: var(--ed-break-split, normal);
   }
 }
 
@@ -475,6 +651,8 @@ u .ed-latin,
   text-justify: inter-ideograph;
   text-wrap: wrap;
   text-autospace: no-autospace;
+  --ed-soft-wbr: var(--ed-break-soft, inline);
+  --ed-split-ws: var(--ed-break-split, normal);
 }
 
 /* Keep sideways Latin runs centered on the CJK vertical central axis */
@@ -496,6 +674,51 @@ u .ed-latin,
   margin-inline: 0.12em;
 }
 
+/* A long number in vertical text: sideways like any Latin run, or upright one full-width digit per character
+   (`--ed-vfig-up: 1`). The text stays the source digits; only the glyphs change (`font-variant-east-asian:
+   full-width` picks the font's full-width figures), so copying and screen readers still get `2026`.
+   Upright digits take the size and the tracking of the Japanese text around them, with no cushion. */
+.ed-vertical .ed-latin.ed-vnum {
+  text-orientation: var(--ed-vfig-orientation, mixed);
+  font-variant-east-asian: var(--ed-vfig-width, normal);
+  font-size: calc(1em * (1 + (var(--ed-latin-scale, 1) - 1) * (1 - var(--ed-vfig-up, 0))));
+}
+.ed-vertical.ed-prose .ed-latin.ed-vnum,
+.ed-vertical p .ed-latin.ed-vnum,
+.ed-vertical li .ed-latin.ed-vnum {
+  margin-inline: calc(0.12em * (1 - var(--ed-vfig-up, 0)));
+  letter-spacing: calc(
+    var(--ed-latin-tracking, 0em) * (1 - var(--ed-vfig-up, 0)) +
+      (var(--ed-tracking, var(--ed-prose-tracking, 0.012em)) + var(--ed-tone-offset) + var(--ed-irradiation-offset) + var(--ed-fit-offset, 0em)) *
+      var(--ed-vfig-up, 0)
+  ) !important;
+}
+/* Upright digits of a heading drop the proportional figures of the sideways ones: with a Latin first font, macOS WebKit
+   would advance each by its width in horizontal text, half an em, and set them on top of each other. */
+.ed-vertical .ed-optical .ed-latin.ed-vnum {
+  font-variant-numeric: var(--ed-vfig-numeric, proportional-nums);
+  letter-spacing: calc(var(--ed-latin-tracking, 0em) * (1 - var(--ed-vfig-up, 0)) + var(--ed-opt-track, 0em) * var(--ed-vfig-up, 0)) !important;
+}
+
+/* Upright figures on the centre line of the ideographs. Behind a Latin first font, browsers other than Firefox set the
+   Japanese font's glyphs off the column's centre; `alignVerticalFigures` measures by how much. A relative offset
+   across the column moves the glyphs only, never a line or a break. Sideways numbers (`10:30`) lie on the Latin
+   baseline, so the Latin words move with them by the same amount. */
+.ed-vertical .ed-tcy {
+  position: relative;
+  left: var(--ed-vfig-shift, 0em);
+}
+.ed-vertical .ed-latin,
+.ed-vertical .ed-caps,
+.ed-vertical .ed-caps-phrase,
+.ed-vertical .ed-caps-optical {
+  position: relative;
+  left: var(--ed-vside-shift, 0em);
+}
+.ed-vertical .ed-latin.ed-vnum {
+  left: calc(var(--ed-vfig-shift, 0em) * var(--ed-vfig-up, 0) + var(--ed-vside-shift, 0em) * (1 - var(--ed-vfig-up, 0)));
+}
+
 .ed-tcy {
   text-combine-upright: all;
   -webkit-text-combine: horizontal;
@@ -503,7 +726,7 @@ u .ed-latin,
   text-indent: 0;
   vertical-align: baseline;
   margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
-  font-feature-settings: "tnum" 1, "hwid" 0;
+  font-feature-settings: "tnum" 1;
 }
 
 /* Trailing optical unit carries zero extra tracking so centered/right-aligned headings stay optically balanced
@@ -524,42 +747,125 @@ u .ed-latin,
 }
 
 /* 6. Utilities */
+/* A left-aligned paragraph keeps its words whatever the level around it (語を守る段落は左揃え). */
 .ed-prose-left {
   text-align: left !important;
+  word-break: keep-all;
+  --ed-glue-ws: nowrap;
+  --ed-soft-wbr: none;
+  --ed-split-ws: nowrap;
 }
 
 .ed-prose-justify {
   text-align: justify !important;
   text-justify: inter-ideograph;
   text-wrap: wrap !important;
+  word-break: var(--ed-word-break, keep-all);
+  --ed-glue-ws: var(--ed-break-glue, nowrap);
+  --ed-soft-wbr: var(--ed-break-soft, inline);
+  --ed-split-ws: var(--ed-break-split, normal);
 }
 
-/* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em`
-   gets sesame dots instead and `strong` keeps its weight: the two stay distinguishable.
-   - `--ed-em-mark` picks the mark (`filled sesame` default, `filled dot`, `open sesame`, `none`).
-   - `[data-ed-em="bold"]` on any ancestor switches `em` to bold, `[data-ed-em="none"]` to plain text.
-   - `text-box` trims the emphasised box to its cap height so WebKit, which otherwise adds the mark's height
-     to that one line, keeps the paragraph's line pitch (Chromium already sets the mark in the leading). */
+/* Table cells (表のセル), and the paragraphs and lists inside them: left-aligned with whole words in every preset, like
+   `.ed-prose-left`. A column is as wide as its longest word, so breaking anywhere would let the browser squeeze a short
+   column to one character, and a line of a few characters has too few gaps to justify. What is chosen on the cell or the
+   paragraph itself wins: `.ed-prose-justify`, `data-ed-break` (where lines break; still left-aligned), and the `align`
+   attribute a Markdown column gets. Link folds stay live, so a long URL does not push the table out. */
+:is(td, th) {
+  --ed-cell-align: left;
+}
+:is(td, th)[align="center" i] {
+  --ed-cell-align: center;
+}
+:is(td, th)[align="right" i] {
+  --ed-cell-align: right;
+}
+:is(td, th):not(.ed-prose-justify):is(.ed-prose, .ed-container td),
+:is(td, th):not(.ed-prose-justify) :is(.ed-prose, :is(.ed-container, .ed-vertical) :is(p, li, dd, blockquote)):not(.ed-prose-justify) {
+  text-align: var(--ed-cell-align);
+}
+:is(td, th):not(.ed-prose-justify, [data-ed-break]):is(.ed-prose, .ed-container td),
+:is(td, th):not(.ed-prose-justify, [data-ed-break]) :is(.ed-prose, :is(.ed-container, .ed-vertical) :is(p, li, dd, blockquote)):not(.ed-prose-justify, [data-ed-break]) {
+  word-break: keep-all;
+  --ed-glue-ws: nowrap;
+  --ed-soft-wbr: none;
+  --ed-split-ws: nowrap;
+}
+
+/* 7. Emphasis (JLREQ 圏点). Browsers slant Japanese glyphs synthetically for `font-style: italic`, so `em` is upright,
+   and in text meant for reading it gets sesame dots; `strong` keeps its weight, so the two stay distinguishable.
+   - Dots stand in the leading, so they are set only where they fit: in body text and leads of `editorial`, `magazine`,
+     `book` and `luxury`, and without a preset. `em` is plain text in the tighter presets and in headings.
+   - Safari puts them as far from the word as the first font of the list is tall, over some fonts next to the line
+     before. `settleEmphasisMarks` (run by `fitProseParagraphs` and `hydrateOpticalElements`) sets them there
+     (`--ed-em-fits`) once it has seen that they stand by their own word; until then, and without scripts, there are none.
+     A paragraph with a `line-height` of its own in its `style` waits for that in every browser: set tight, it has no
+     room for dots, and taking them away again would move the text below.
+   - `--ed-em-mark` picks the mark for body text (`filled sesame`, `filled dot`, `open sesame`, `none`) and sets it at
+     every preset and in Safari too. `--ed-heading-em-mark` does it for headings, which need a loose line height for it.
+   - `[data-ed-em="bold"]` on any ancestor switches `em` to bold, `[data-ed-em="none"]` to plain text. */
 .ed-prose em,
 .ed-lead em,
 .ed-heading em,
 .ed-container em {
   font-style: normal;
-  -webkit-text-emphasis: var(--ed-em-mark, filled sesame);
-  text-emphasis: var(--ed-em-mark, filled sesame);
+  -webkit-text-emphasis: var(--ed-em-mark, var(--ed-em-fits, var(--ed-em-auto, filled sesame)));
+  text-emphasis: var(--ed-em-mark, var(--ed-em-fits, var(--ed-em-auto, filled sesame)));
   -webkit-text-emphasis-position: over right;
   text-emphasis-position: over right;
-  text-box: trim-both cap alphabetic;
 }
-/* WebKit (the one engine with `hanging-punctuation`) still adds up to 2.2px where the font's cap height leaves no
-   room for the mark, so there the box is trimmed to the x-height. `line-height: 0` does nothing for it, and in
-   Firefox it widens the line; Chromium would round some marks 1px higher with `ex`. */
+:is(.ed-prose, .ed-lead)[style*="line-height:"] em {
+  --ed-em-fits: none;
+}
+/* WebKit (the one engine with `hanging-punctuation`) adds the height of the marks to the line, up to 9px. The word and
+   the boxes in it are trimmed to the x-height, take no line height, and, where there are marks (`--ed-em-drop: 1`), hang
+   lower on the line: the marks find room in the leading, and the offset draws all of it back where it belongs. */
 @supports (hanging-punctuation: first) {
   .ed-prose em,
   .ed-lead em,
   .ed-heading em,
   .ed-container em {
-    text-box-edge: ex alphabetic;
+    -webkit-text-emphasis: var(--ed-em-mark, var(--ed-em-fits, none));
+    text-emphasis: var(--ed-em-mark, var(--ed-em-fits, none));
+    line-height: 0;
+    vertical-align: calc(var(--ed-em-drop, 0) * -0.2em);
+    position: relative;
+    top: calc(var(--ed-em-drop, 0) * -0.2em);
+  }
+  .ed-vertical em {
+    vertical-align: calc(var(--ed-em-drop, 0) * -0.45em);
+    top: 0;
+    left: calc(var(--ed-em-drop, 0) * 0.45em);
+  }
+  /* In a vertical table with more than one row group (`thead`, `tbody`) WebKit draws whatever is positioned in the place
+     of another row. Figures, Latin words and `em` stand where the line puts them there. */
+  :is(.ed-vertical:is(td, th), .ed-vertical :is(td, th), :is(td, th) .ed-vertical) :is(.ed-tcy, .ed-latin, .ed-caps, .ed-caps-phrase, .ed-caps-optical, em) {
+    position: static;
+  }
+  :is(.ed-vertical:is(td, th), .ed-vertical :is(td, th), :is(td, th) .ed-vertical) em {
+    vertical-align: baseline;
+  }
+  :is(.ed-prose, .ed-lead, .ed-heading, .ed-container) :is(em, em :not(code, kbd, samp, mark, rt)) {
+    text-box: trim-both ex alphabetic;
+  }
+  em[style*="--ed-em-fits:"],
+  em[style*="--ed-em-mark:"] {
+    --ed-em-drop: 1;
+  }
+  @container style(--ed-em-mark) and (not style(--ed-em-mark: none)) {
+    em:not([style*="--ed-em-mark:"]) {
+      --ed-em-drop: 1;
+    }
+  }
+}
+:is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {
+  -webkit-text-emphasis: var(--ed-heading-em-mark, none);
+  text-emphasis: var(--ed-heading-em-mark, none);
+  --ed-em-drop: 0;
+}
+@container style(--ed-heading-em-mark) and (not style(--ed-heading-em-mark: none)) {
+  :is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {
+    --ed-em-drop: 1;
   }
 }
 /* Dots over Latin words read as noise: Latin inside `em` is set in the font's real italic instead. */
@@ -570,16 +876,31 @@ u .ed-latin,
   text-emphasis: none;
   font-style: italic;
 }
+.ed-prose em :is(code, kbd, samp),
+.ed-lead em :is(code, kbd, samp),
+.ed-container em :is(code, kbd, samp) {
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+}
 [data-ed-em="bold"] em,
 em[data-ed-em="bold"] {
   -webkit-text-emphasis: none;
   text-emphasis: none;
+  --ed-em-drop: 0;
   font-weight: 700;
 }
 [data-ed-em="none"] em,
 em[data-ed-em="none"] {
   -webkit-text-emphasis: none;
   text-emphasis: none;
+  --ed-em-drop: 0;
+}
+
+/* Only while `fitProseParagraphs` measures the paragraph */
+[data-ed-fitting] em {
+  -webkit-text-emphasis: none !important;
+  text-emphasis: none !important;
+  --ed-em-drop: 0 !important;
 }
 
 /* 8. Ruby (JLREQ §3.3). Mono/group ruby set over (right in vertical), half size, untracked.
@@ -629,5 +950,47 @@ em[data-ed-em="none"] {
 .ed-nowrap,
 .nowrap {
   white-space: nowrap;
+}
+
+/* Boxes the engine draws around a chunk (`core/break-levels.mjs`):
+   - `[data-ed-keep]`  an inseparable group (`30万円`, `二〇二六`, a protected term): nowrap at every level.
+   - `[data-ed-glue]`  holds a break the browser would still find inside a word chunk under `keep-all`
+                       (after `」`, `％`, `〜`): released where lines break at character level.
+   - `[data-ed-split]` a glue box with soft folds inside. WebKit never breaks inside a nowrap box, not even at a
+                       `<wbr>`, so the box opens while its folds are live and closes again when the fitter has
+                       taken them back (`="off"`). */
+.ed-nowrap[data-ed-glue] {
+  white-space: var(--ed-glue-ws, nowrap);
+}
+.ed-nowrap[data-ed-glue][data-ed-split] {
+  white-space: var(--ed-split-ws, nowrap);
+}
+.ed-nowrap[data-ed-glue][data-ed-split="off"] {
+  white-space: nowrap;
+}
+/* Soft fold of the 語 level. Dormant (`display: none` gives no break opportunity) unless the paragraph is justified
+   body text at that level; `="off"`: taken back by the fitter because the phrase fits within the allowance. */
+wbr[data-ed-soft] {
+  display: var(--ed-soft-wbr, none);
+}
+wbr[data-ed-soft="off"] {
+  display: none;
+}
+/* Inner fold: a meaning boundary inside a word (`問い／合わせ`). Always dormant by itself; the fitter turns one on
+   (`="on"`) only in a paragraph of the 語 level where a line opens past the allowance, choosing for the whole
+   paragraph with its line count unchanged. Without the fit script nothing changes. */
+wbr[data-ed-inner] {
+  display: none;
+}
+wbr[data-ed-inner="on"] {
+  display: inline;
+}
+/* Link fold: inside a long URL, address, path or file name, after `.` `_` `=` `&` `?`. Live in justified text (the char
+   and word levels); `="off"`: the fitter found a break at a space or a `/` that does as well. */
+wbr[data-ed-link] {
+  display: var(--ed-break-link, inline);
+}
+wbr[data-ed-link="off"] {
+  display: none;
 }
 } /* end @layer editorial */

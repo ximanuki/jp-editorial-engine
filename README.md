@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://jp-editorial-engine.vercel.app/"><img src="https://img.shields.io/badge/LIVE_DEMO-INTERACTIVE_SPECIMEN-1B6B5A?style=flat-square&labelColor=1C1C1C" alt="Live Interactive Demo"></a>
   <a href="SKILL.md"><img src="https://img.shields.io/badge/AGENT_SKILL-CLAUDE_%7C_CODEX_%7C_ANTIGRAVITY-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Agent Skill"></a>
-  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.0-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Web Next.js Astro React"></a>
+  <a href="web/editorial.mjs"><img src="https://img.shields.io/badge/WEB_v3.1-NEXT.JS_%7C_ASTRO_%7C_REACT_(0KB_DICT)-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Web Next.js Astro React"></a>
   <a href="scripts/build_pdf.py"><img src="https://img.shields.io/badge/PDF-JANOME_%2B_PYMUPDF_AUDIT-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="Janome + PyMuPDF"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-2E2E2E?style=flat-square&labelColor=1C1C1C" alt="MIT License"></a>
 </p>
@@ -58,7 +58,7 @@ HTML / CSS で日本語の記事・縦組みコラム・複数ページの白書
 | :--- | :--- | :--- | :--- |
 | **A. 素のベタ組み**<br>`word-break: normal` | 任意の1文字境界 | 端だけは揃う | **× 語中分割・横倒し多発**：`持続／可能性`・`組版／品質`・`お／金` が無差別に切断され、縦組みでは `12`・`4`・`AI` が横倒しになる。 |
 | **B. 文節改行単体**<br>`BudouX + keep-all` | 文節（10〜15文字） | 崩れる／間延び | **× 端の大穴・字間爆発**：長い文節が1塊になるため、左揃えでは3〜7文字の大穴が空き、`justify` 時は字間が異常に間延びする。 |
-| **C. `jp-editorial-engine v3.0`**<br>`最小語 <wbr> + 2D HTLS + 微細追い込み` | **最小語（2〜4文字）**<br>＋複合語保護＋和欧分離 | **スマホ・PC・縦組みすべて端正な箱組み** | **✓ 完全両立**：語境界のみで折り返しつつ `持続可能性`・`Next.js 15` を保護し、見出しの光学カーニングと縦組み天地揃えまで一貫解決。 |
+| **C. `jp-editorial-engine v3.1`**<br>`最小語 <wbr> + 2D HTLS + 微細追い込み` | **最小語（2〜4文字）**<br>＋複合語保護＋和欧分離 | **スマホ・PC・縦組みすべて端正な箱組み** | **✓ 完全両立**：語境界のみで折り返しつつ `持続可能性`・`Next.js 15` を保護し、見出しの光学カーニングと縦組み天地揃えまで一貫解決。 |
 
 <p align="center">
   <sub>この比較を自分のテキストで試す → <a href="https://jp-editorial-engine.vercel.app/">https://jp-editorial-engine.vercel.app/</a></sub>
@@ -129,7 +129,7 @@ export default function FeatureSection() {
       {/* document.fonts.ready 後に和欧自動較正 + 2D HTLS 光学カーニング + 動的箱組み追い込みを実行 */}
       <EditorialClientHydrator jpFont="A P-OTF A1 Mincho StdN" latinFont="Adobe Garamond Pro" />
 
-      {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護 + WAI-ARIA .ed-sr-only（strength: 0..1 / book / editorial / display） */}
+      {/* Tier 1: 2D HTLS 光学カーニング + 欧文 GPOS/合字無分割保護（strength: 0..1 / book / editorial / display）。文字は 1 回だけ入り、読み上げもコピーも元の文のまま（a11yLayer="sr-only" で .ed-sr-only を足す以前の形） */}
       <EditorialHeading as="h1" fontSizePx={40} tone="neutral" strength="display">
         生成AI時代のEditorial Designと品質基準
       </EditorialHeading>
@@ -154,6 +154,9 @@ export default function FeatureSection() {
 ```
 
 見出しの読み上げ：見出しは字ごとの `<span>` に分かれるため、文字だけの見出しでは包みの `<span class="ed-optical">` に `role="text"` を付け、Safari（VoiceOver）で 1 つの見出しとして続けて読まれるようにしています。Chromium はこの指定を無視するので、読む単位は分かれたままです。リンクや `<code>`・`<strong>`・`<em>` を含む見出しには付けません（リンクとして選べなくなるため）。
+
+見出しと本文の行数：字間は、画面に出たあとに実際の書体を測って整えます。その結果、読み込み中に行数が変わり、下の内容が動くことがあります。見出しは、幅によって 1 行変わります。本文は 1 行減ることがあり、増えることはありません。割合は文と書体によりますが、1 行 18〜24 字の狭い段では多くて 8 段落に 1 つほど、28〜36 字では 30 段落に 1 つほどです。3.0 も同じ動き方でした。
+動きを避けたいときは `<EditorialClientHydrator allowReflow={false} />` とします。行数が変わる見出しはサーバーが出したままの字間で残り、本文は行数を変えずに整えます。Astro などで直接呼ぶときは、`hydrateOpticalElements(document, { allowReflow: false })` と `observeProseHakogumi(document, { allowReflow: false })`（または `fitProseParagraphs`）の両方に付けます。本文だけ別にしたいときは `hakogumiOptions={{ allowReflow: true }}` のように書くと、本文ではそちらが優先されます。
 
 ### 2. Astro / Next.js MDX（Rehype プラグイン）＆ 静的 HTML ビルド時事前解決
 
@@ -232,6 +235,40 @@ const css = formatFontPairingCss("line-seed-allo", { selector: ":root", latinSrc
 // 太さは --ed-font-weight-thin / -regular / -bold / -extrabold を使う（LINE Seed JP 側は 100/400/700/800 に自動で寄る）
 ```
 
+### 4. 媒体ごとの改行の4段 ＆ 縦組みの数字
+
+日本語組版のルール（JLREQ）は、書籍では厳密に、Web や UI では部分的に適用されます。本エンジンは **改行の厳しさを媒体プリセットに結びつけた4段** で持ち、マークアップは4段とも同じです（段は CSS が `data-ed-preset` から選ぶので、プリセットを替えても再レンダリング不要）。
+
+| 改行の段 (`data-ed-break`) | プリセット | 本文の折り方 | 字間の開きの目安 |
+| :--- | :--- | :--- | :--- |
+| `char` 字単位（書籍の基準） | `book` `magazine` | 両端揃え。禁則と分離禁止の組のほかは字単位で折る（ベタ組み）。段落の最後が `す。` のように1字だけの行になるときは、`fitProseParagraphs` が前の行から字を送る（四分の中に収まるときだけ） | 四分（`0.25em`） |
+| `auto` 段落ごと（資料） | `docs` | 両端揃え。ふだんは `word` と同じように語を守る（スクリプトが動かないときも `word` と同じ見た目）。`word` で組んだ結果、最後の行を除くいちばん開いた行の字間が `0.18em` を超える段落だけ、`fitProseParagraphs` がその段落を `char` に組み直す（`0.02em` 以上締まり、段落が長くならないときだけ）。コード・URL・英字のみなど日本語の文字数が少ない行（4 字未満）は `0.18em` 超過判定から外れる | `0.18em` 超の段落だけ `char` |
+| `word` 語単位（Web本文・既定） | `editorial` `lp` `luxury`、プリセットなし | 両端揃え。語は割らない。文節の切れ目に加えて **助詞の前** と **数字の組の間**（`10:30〜／18:00`、`2026年／12月`）でだけ折る。`0.3em` を超える行が残る段落だけ、複合語の意味の切れ目（`お問い／合わせ`）でも折る | 約 `0.3em` |
+| `phrase` 文節単位（UI・図解） | `ui` `slide` `poster` | 左揃え。文節の切れ目でだけ折る | —（字間は開けない） |
+
+- **どの段でも割らないもの**: 禁則（行頭・行末禁則、分離禁止）と、数字とその区切り・通貨記号・単位・助数詞の組（`¥12,800`、`25℃`、`10:30`、`30万円`、`二〇二六`）。ブラウザーが字単位で割ってしまう組だけ `<span class="ed-nowrap" data-ed-keep>` で囲みます。`。` `、` の直後にこの囲みが来る所には、空の `<span data-ed-gap></span>` を置きます（Safari がぶら下げのときに直前の語を2行に二重に描くのを防ぐため。幅も文字も持ちません）。
+- **空白ではいつでも折れる**: メールアドレスやファイル名が入った文節でも、打たれた空白の前後では折れます。離さないのは、ハイフンでつながった英数字（`info@example-clinic.jp` なら `example-clinic`）と、`」` や `％` の前後だけです（`iPhone 15台` のような「製品名の最後の1語と数」の空白は、前から改行しない空白 U+00A0 になります）。囲む長さは 1 か所ごとに 24 字までです。それより長い番号は（助数詞が付いていても）囲まないので、狭い段からはみ出しません。
+- **長い URL の中で折れる所**: 空白なしで 16 字以上つながった欧文（URL、メールアドレス、場所、ファイル名、アカウント名。長さは `https://` から最後まで通して数えます）は、`/` `:` `@` のまわりに加えて `.` `_` `=` `&` `?` の**後ろ**でも折れます（`example.／com`、`report.／pdf`）。記号の両側に英数字が 2 字以上ある所だけで、数字どうしの `.`、ハイフンでつながった語の中、`Next.js` や `example.com` のような短いもの、見出し、`<code>` `<kbd>` `<samp>` `<pre>` の中では折れません。折り目は `<wbr data-ed-link>` で、本文とリードに入り、`phrase` の段では無効です。`fitProseParagraphs` は折り目を使わない組み方も試し、使うほうがはっきり良い段落でだけ使います（スクリプトが動く前は、ブラウザーが入る所まで入れて折ります）。`linkBreaks: false`（`formatEditorialHtml`・`<EditorialText>`・`<EditorialLead>`・`rehypeEditorial`）で外せます。
+- **URL だけの行のために和文を開かない**: `fitProseParagraphs` は、行を見た目で目立つ順に比べます。和文の字の間が何か所も開く行がいちばん重く、1〜2 か所だけ大きく開く行はそれより軽く、欧文だけで右端に届かない行はさらに軽く数えます。URL の行が少し短くなっても、和文の行が大きく締まる組み方を選びます。
+- **折り目**: 語単位の段で足される折り目は `<wbr data-ed-soft>` です。両端揃えの本文でだけ有効になり（左揃えや UI では `display: none` で無効）、CSS だけで働くので JavaScript もレイアウトシフトもありません。文節がそのまま収まる行では折り目を取り消したい場合は `fitProseParagraphs(root, { preferPhraseBreaks: true })` を使えます（属性の切り替えだけで段落の高さは変わりませんが、語が行をまたいで動くため、表示後に実行するとブラウザーはレイアウトシフトとして数えます。既定では無効です）。
+- **段を個別に指定**: 祖先か段落に `data-ed-break="char | auto | word | phrase"`（React は `<EditorialText breakLevel="char">`、rehype は `rehypeEditorial({ breakLevel: "char" })`）。書いた人が付けた `data-ed-break`（例: `docs` の中の `data-ed-break="word"`）は `auto` でも上書きされません。語を守りたい段落は `.ed-prose-left`（左揃え）にすると、書籍の段の中でも語単位になります。`char` の段では、flex の中の見出しのように幅が中身で決まる所も1字の幅まで縮むので、そこには `.ed-prose-left` か `flex-shrink: 0` を使ってください。
+- **表のセル**: `td` と `th`（中の段落と箇条書きも）は、どの段でも左揃えで、語を守ります。幅の狭い列で字間が開いたり、見出しの列が1字の幅までつぶれたりしません。Markdown の列の右寄せ・中央寄せ（`align`）と、長い URL の折れ目はそのまま働きます。セルか段落そのものに付けた `.ed-prose-justify`（両端揃えに戻す）と `data-ed-break`（折り方だけを選ぶ。揃えは左のまま）が優先されます。
+- **語の中の切れ目（最後の手段）**: 語単位の段は語を割りませんが、語をすべて守った最良の組みでも `0.3em` を超える行が残る段落に限って、`fitProseParagraphs` が **複合語の意味の切れ目**（`お問い／合わせ`、`置き／換えます`、`引っ／越し`）でも折れるようにします。折り目は `<wbr data-ed-inner>` で、両側に2字以上残る位置にだけ入り、送り仮名の途中（`合／わせ`）・カタカナ語・欧文・`組み方` のような接尾の漢字の前には入りません。CSS だけでは折れず（常に `display: none`）、段落全体の行数を変えない組み合わせを段落最適化（Stage 2）が選び、最大の開きが狭まるときだけ `data-ed-inner="on"` にします。語を守ったまま `0.3em` 以内に収まる段落は語を割りません。`fitProseParagraphs(root, { innerFolds: false })` で無効、`innerBreaks: false`（`formatEditorialHtml`・`<EditorialText>`・`rehypeEditorial`）でマークアップからも外せます。
+- **目安であって上限ではないこと**: `fitProseParagraphs` は、まず `±0.016em`（`editorial`・`magazine`・`book` は、詰める側だけベタ組みに届く値まで）の字間で行数が 1 行減ってよく締まるかを試し（`allowReflow: false` なら試しません）、決まった行数のまま選べる折り方のうち、いちばん開いた行がほぼ最小になるものを選びます（`0.3em` 以内にできる段落は `0.3em` 以内に、できない段落はいちばん閉じる折り方に）。もとの組みより広げることはありません。それでも、次の語が長くて入らない行は目安を超えます。1行18〜24字では、`PostgreSQL` のような欧文や長い数字の手前で `0.5em` を超えることがあり、18字では `1em` を超えた例もありました。書籍の段でも、割れない数字や欧文の手前だけは四分を超えることがあります（18字で最大 `0.54em`）。
+- **限界**: 語の中の切れ目は Stage 2 が動く要素でだけ働きます（スクリプトなしの表示と、`data-ed-static-dom` のない React 管理下の要素では語を割らないままなので、1行20字前後で長い欧文や括弧つきの句が続くと `0.3em` を超える行が残ります）。切れ目のない語（カタカナ語など）しか動かせない行も残ります。字間を詰めて組みたい本文は `char` の段を使ってください。PDF パイプライン（`build_pdf.py`）は従来どおり文節単位です。
+
+**縦組みの数字**（`vertical-rl`）は次の形にそろえます。元の文字は変えないので、コピーや読み上げでは `2026` `10:30` のまま読まれます。
+
+| 数字 | 組み方 |
+| :--- | :--- |
+| 1〜2桁（`12月`、`4日`） | 縦中横（従来どおり） |
+| 記号でつながる数字（`10:30`、`¥12,800`、`3.5`、`2026/12/23`） | どのプリセットでも1組でまとめて横倒しにし、途中で列をまたがない。`10:30〜18:00` は「〜」の後ろで折れる2組 |
+| 3桁以上（`2026年`、`120部`） | `book` `magazine` `docs` は全角で一字ずつ立てる。ほかのプリセットは横倒し（`data-ed-vfig="upright | sideways"` で上書き可） |
+
+全角で立てる数字は CSS の `text-orientation: upright` と `font-variant-east-asian: full-width`（フォントの全角数字 `fwid`）で描くため、`fwid` を持たないフォントでは半角字形のまま立ちます。
+
+欧文フォントを先頭に置いた指定（`"Newsreader", "Shippori Mincho", serif` など）では、Chromium と Safari が漢字を列の中心から右へずらして描くため、立てた数字が左へ寄って見えます。`fitProseParagraphs` と `hydrateOpticalElements` は、このずれを書体の寸法から測って `--ed-vfig-shift` に入れ、数字を漢字の中心にそろえます（単独で呼ぶときは `alignVerticalFigures(root)`）。横倒しの数字（`10:30`、`¥12,800`）は `--ed-vside-shift` で漢字の中心に寄せ、同じ列の欧文の語（`Google` など）も同じ量だけ動かすので、数字と欧文のベースラインはそろったままです。列幅も折り返しも変わりません。スクリプトなしの表示では補正されません。Safari で和文フォントを先頭に置いた指定では、横倒しの数字は動かしません（フォントごとの位置を寸法から読み取れないため。`Noto Sans JP` などでは中心から約 `0.07em` 左に残ります）。
+
 ---
 
 <a id="performance--usage-guide"></a>
@@ -240,7 +277,8 @@ const css = formatFontPairingCss("line-seed-allo", { selector: ":root", latinSrc
 ### 長文ページでも重くならない理由
 
 1. **本文（`.ed-prose` / `<EditorialText>`）では `<canvas>` 計測を一切行いません（`0回`）**。  
-   本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結し、`fitProseParagraphs` も段落の行数・伸縮率を軽量チェックするだけです。
+   本文の改行制御はブラウザ標準の `Intl.Segmenter` による軽量なテキスト分割（外部辞書 `0 KB`）のみで完結します。`fitProseParagraphs` は、段落ごとに行の位置を読み、折れる所と字間を決めて、結果を測り直します。`canvas` は使いませんが、レイアウトの計算は何度か走ります。Apple M4 Pro での実測は、100 段落（幅 340px、`editorial` と `book` が半分ずつ）をまとめて組んで Chromium が約 0.5〜0.7 秒、WebKit が約 1.2〜1.6 秒です。とても長いページでは、`<EditorialClientHydrator fitProse={false} />` で止められます。  
+   `docs`（`auto`）も初回の実行時間は狭い幅・長文で `editorial`（`word`）と同程度（`0.18em` を超えた段落だけ `char` を試す分が加わり、同じ幅・内容の 2 回目以降は段落キャッシュにより数 ms）で、非常に長い資料で止めたい場合は `<EditorialClientHydrator fitProse={false} />`（静的焼き込みは `prekern_html.mjs --no-embed-hakogumi`）で本文の追い込み自体を止めるか、祖先・段落の `data-ed-break="word"` / `"char"`（React は `<EditorialText breakLevel="word">`）で段落ごとの切り替えを外せます。
 2. **`<canvas>` 2D スキャンライン計測が走るのは見出し（`.ed-optical`：`h1`〜`h3`）のみ**です。  
    `(フォント, OpenType 特徴量, バリアブル軸, 文字)` 単位でピクセル輪郭をメモリキャッシュ（`_GLYPH_CACHE`）し、インク外接矩形のみを読み出すため、実測（Chrome / `LINE Seed JP`・`Shippori Mincho`）では **初回キャッシュ構築込みで約 7〜17 ms / 見出し、キャッシュ後は約 0.2 ms / 見出し**（見出し 5〜15 個でも合計数 ms、`document.fonts.ready` 後に 1 回のみ、スクロール中の再計算ゼロ）で完了します。
 3. **安全弁（Safety Valves）**：  
@@ -290,8 +328,8 @@ const css = formatFontPairingCss("line-seed-allo", { selector: ":root", latinSrc
 3. **縦組み（`vertical-rl`）統一 2D 垂直輪郭ソルバー・自動縦中横・天地箱組み**  
    横組みと同一の純粋 2D モデル（`web/core/optical-model.mjs`）へ `colTop`/`colBot` を 90° 転置して入力（文字リスト・字種別係数なし）。扁平字（`一`・`二`）の上下アキを自然に均等化し、縦回転する長音 `ー` を正確に識別。`1〜2桁数字`・`%`・`2文字略語（AI / UI）`・`！？` は正立縦中横（`.ed-tcy`）へ（`tcy: false` で無効化可）、`Official Typography` や `Next.js 15` は横倒し一体保護へ自動振り分けし、縦組み本文では天（上端）・地（下端）が揃う箱組みを実現します。
 4. **2段階ピッチ均等化箱組み（Stage 1 分散スコア追い込み ＋ Stage 2 ゼロ `<br>` Knuth-Plass 段落均等化 / `fitProseParagraphs`）**  
-   - **Stage 1（DOM 非変更・全環境安全）**：`持続可能性` や `Next.js 15` の語中分断を防ぎつつ、先行行の字間ばらつき（`spread`・`stdDev`）を最小化する `--ed-fit-offset`（`-0.038em .. +0.042em`）を自動選定します。DOM ノードを一切書き換えないため、動的 React 画面でも安全に動作します。
-   - **Stage 2（ネイティブ `text-align: justify` × ゼロ `<br>` Knuth-Plass 段落均等化）**：段落の総行数を維持したまま、可逆な非改行グルー（`unwrapParagraphBalance` で完全復元）により行間の余白ムラを再配分し、コピー＆ペースト時の `innerText` を 100% 無傷（`\n`・`<br>` なし）に保ちます。`balanceParagraph: "auto" | "force" | false`（既定 `"auto"`）で制御でき、React Fiber 管理要素では自動で Stage 1 のみへフォールバック（静的コンテナは `data-ed-static-dom` または `balanceParagraph: "force"` で明示有効化）します。
+   - **Stage 1（DOM 非変更・全環境安全）**：`持続可能性` や `Next.js 15` の語中分断を防ぎつつ、先行行の字間ばらつき（`spread`・`stdDev`）を最小化する `--ed-fit-offset`（既定は `±0.016em`。`editorial`・`magazine`・`book` は、詰める側だけベタ組みに届く値 `-0.018em`・`-0.02em`・`-0.028em` まで。暗い背景や `data-ed-tone` で字間を足した段落は、合計が `0.02em` を超えれば `±0.016em` のまま。`fitOffsetMaxEm` で変更可）を自動選定します。字間が締まるなら 1 行減る値も選び、行が増える値は選びません（`allowReflow: false` で行数を固定）。DOM ノードを一切書き換えないため、動的 React 画面でも安全に動作します。
+   - **Stage 2（ネイティブ `text-align: justify` × ゼロ `<br>` Knuth-Plass 段落均等化）**：Stage 1 で決まった総行数を維持したまま、可逆な非改行グルー（`unwrapParagraphBalance` で完全復元）により行間の余白ムラを再配分し、コピー＆ペースト時の `innerText` を 100% 無傷（`\n`・`<br>` なし）に保ちます。`balanceParagraph: "auto" | "force" | false`（既定 `"auto"`）で制御でき、React Fiber 管理要素では自動で Stage 1 のみへフォールバック（静的コンテナは `data-ed-static-dom` または `balanceParagraph: "force"` で明示有効化）します。語単位の段で `0.3em`（`--ed-stretch-max`）を超える行が残った段落は、**いちばん開いた行を狭めることを最優先**にして折る場所を選び直します。行数と段落の高さは変えず、最後の行は句読点を除いて4字以上（もとがそれより短ければもとの字数以上）を保ち、測り直して本当に狭まったときだけ採用します。
    - **Stage 4（Safari / WebKit の行ごとの追い込み）**：WebKit は `text-align: justify` で欧文の語間しか広げず、`word-break: keep-all` の和文は語の切れ目で折り返した行が短いまま残ります（見本ページで 26 字詰め最大 50px、スマホ幅 130px）。このときWebKitは余りを欧文の語間だけに流し込む（`LINE　　Seed　　JP`）ため、和字の間を広げないブラウザだと一度だけ判定したら、段落を行頭揃えにして各行の和字のあいだに `letter-spacing` を行単位で配ります（和字が少なく上限に届く行だけ、残りを語間へ）。改行位置は一切動かしません（動くなら元に戻す）。欧文・大文字・縦中横・コード・ルビの字間は触りません。Chromium・Firefox は自前で揃えるので何もしません。`lineFill: true | "force" | false`、上限 `lineFillMaxEm`（既定 1em）。行頭・行末に来た和欧間のアキ（1/8em）も外します（外すと次の語が繰り上がる行だけは残します）。
    - **長大インライン `<code>` の事前川緩和 ＆ A4 印刷対応**：長い `<code>` 識別子が直前行に極端な空白の川を作る場合、非 React DOM では `_` / `/` / `-` / `.` の直後に可逆な `<wbr>` を補い、区切り文字なしや React 管理要素では可逆な CSS 折り返しへフォールバックします。A4 印刷 PDF（`scripts/prekern_html.mjs --match-last-line-print` / `build_pdf.py`）でも自動統合され、`--no-balance-print` で無効化できます。
 5. **9項目光学スペーシング監査 ＆ 4段客観視校正シート（`scripts/audit_spacing.mjs`）**  
@@ -330,7 +368,12 @@ python3 scripts/build_pdf.py report.md -o report.pdf --vertical --para space --r
 - **行取り**：本文 1 行 = 15.6pt。見出しは 3 行取り（h1・h2）/ 2 行取り（h3）、リストは前後 1 行アキ、表・コード・図は `assets/hakogumi-grid.js` が後ろを詰め物して次の行に揃えます。版面の高さも行の整数倍（A4 で 48 行、1 ページ目 47 行）なので、ページをまたいでも本文の行位置は揃います。`--no-grid-snap` で表まわりの調整だけ外せます。
 - **柱とノンブル**：2 ページ目以降の左上に柱（既定は最初の h1、`--running-head ''` で無し）、下中央にノンブル。
 - **段落**：既定は 1 字下げ（書籍・白書の流儀）。`--para space` で 1 行アキ。
-- **強調**：`<em>` は圏点（ゴマ）。`--ed-em-mark: none` で無効。ルビは親文字の半分、行送りを乱しません。
+- **強調**：PDF では、本文の `<em>` に圏点（ゴマ）が付きます。見出しには付きません。Web では次のとおりです。
+  - **付く所**：`editorial`・`magazine`・`book`・`luxury`（と、プリセットの指定がないとき）の本文（`.ed-prose`）とリード（`.ed-lead`）。
+  - **付かない所**：見出し、`ui`・`slide`・`lp`・`docs`・`poster`、行の高さが文字の 1.75 倍に満たない段落。`<em>` は直立で、太さもまわりと同じです。圏点の付く `<em>` の中でも、欧文と `<code>`・`<kbd>`・`<samp>` には付きません。
+  - **Safari**：点の高さが、`font-family` の先頭のフォントで決まります。点が自分の文字から離れて隣の行に寄るフォント（`Noto Sans JP`、`Shippori Mincho` など）が先頭なら付けません。確かめるのは `fitProseParagraphs` と `hydrateOpticalElements` なので（単独なら `settleEmphasisMarks(root)`）、スクリプトが動くまでと、動かないページでは付きません。段落の `style` に `line-height` を直接書いたときは、どのブラウザーでも同じように、確かめてから付けます。
+  - **指定のしかた**：`--ed-em-mark: filled dot`（`filled sesame`・`open sesame` など）で印の形を選びます。この指定がある本文とリードには、プリセット・行間・ブラウザーによらず付きます。`--ed-em-mark: none` で無し。見出しに付けるときは `--ed-heading-em-mark` を使い、行間を広めに取ってください。`data-ed-em="bold"` で太字、`data-ed-em="none"` で印なしになり、どちらも `--ed-em-mark` より優先します。
+- **ルビ**：親文字の半分の大きさで、行送りを乱しません。
 
 ---
 
@@ -339,7 +382,7 @@ python3 scripts/build_pdf.py report.md -o report.pdf --vertical --para space --r
 ```text
 jp-editorial-engine/
 ├── .github/workflows/ci.yml         # Unit/invariant tests, demo build, npm pack & .d.ts typecheck CI
-├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.0)
+├── SKILL.md                         # Agent instructions for Web & PDF workflows (v3.1)
 ├── package.json                     # Zero-dependency ESM package (/react, /client, /rehype, /optical, /model, /hakogumi, /wao, /css)
 ├── requirements.txt                 # Python deps for PDF workflow (janome, pymupdf, budoux)
 ├── vercel.json                      # Vercel static deployment config for the live interactive demo
@@ -351,6 +394,7 @@ jp-editorial-engine/
 │   │   ├── optical-model.mjs        # Pure-math ASCII-only 2D pairwise contour gap model (zero DOM / zero tables)
 │   │   ├── hakogumi-fit.mjs         # Stage 1 pitch-dispersion fitter + Stage 2 zero-<br> Knuth-Plass composer (0 canvas)
 │   │   ├── presets.mjs              # 9 agent-ready medium presets, `recommendMediumPreset()`, `formatPresetCss()`
+│   │   ├── break-levels.mjs         # Line-break levels by medium (char / word / phrase), soft folds, chunk boxes
 │   │   ├── font-pairings.mjs        # Named eye-tuned (JP, Latin) pairings (`line-seed-allo`), `formatFontPairingCss()`
 │   │   └── wao-tokens.mjs           # Shared Wao/TCY tokenizer, `<wbr>` aligner, `strength` & `tone`/`tracking` resolvers
 │   ├── presets.d.ts                 # TypeScript declarations for `jp-editorial-engine/presets`

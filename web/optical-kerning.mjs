@@ -47,11 +47,19 @@ import {
   unwrapParagraphBalance,
   unwrapLineFill,
   planLineFill,
+  unwrapSoftFolds,
+  computeLineOpenings,
+  measureLineOpenings,
+  alignVerticalFigures,
+  settleEmphasisMarks,
   fitProseParagraphs,
   observeProseHakogumi,
 } from "./core/hakogumi-fit.mjs";
 import {
   VERTICAL_TCY_RE,
+  NUMBER_GROUP_SOURCE,
+  NUMBER_GROUP_RE,
+  VERTICAL_LONG_NUMBER_RE,
   OPTICAL_STRENGTH_PRESETS,
   SPACING_TONE_PRESETS,
   resolveOpticalStrength,
@@ -90,6 +98,11 @@ export {
   unwrapParagraphBalance,
   unwrapLineFill,
   planLineFill,
+  unwrapSoftFolds,
+  computeLineOpenings,
+  measureLineOpenings,
+  alignVerticalFigures,
+  settleEmphasisMarks,
   fitProseParagraphs,
   observeProseHakogumi,
 };
@@ -135,6 +148,8 @@ const MID_PUNCT_SET = new Set("・：；！？!?".split(""));
 
 export function classifyChar(unit) {
   if (!unit) return "other";
+  // A currency-prefixed figure (`¥12,800`, `$9.99`): one sideways run in vertical text, like any other figure group.
+  if (unit.length > 1 && /^[¥$€£][0-9]/.test(unit) && NUMBER_GROUP_RE.test(unit)) return "latin_run";
   if (unit.length > 1 && /^[A-Za-z0-9.+#\-_\u2060'\u00a0,&/: ]+$/.test(unit) && /[A-Za-z0-9]/.test(unit)) {
     const clean = unit.replace(/[\u2060\u00a0 ]/g, "");
     if (!/[a-z]/.test(clean) && (clean.match(/[A-Z]/g) || []).length >= 2) {
@@ -170,6 +185,13 @@ export function classifyChar(unit) {
  *   - Standalone 2-5 letter ALL CAPS embedded between CJK characters (`AI時代のUI`) become `latin_caps_cjk`.
  *   - Japanese characters split into Unicode grapheme clusters (`葛\u{E0100}`, `が`, `っ`).
  */
+const HORIZONTAL_PHRASE_RE =
+  /([A-Za-z][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\.[0-9]+)*%?)/g;
+const VERTICAL_PHRASE_RE = new RegExp(
+  `([!?！？]{2}|${NUMBER_GROUP_SOURCE}|[A-Za-z][A-Za-z0-9.+#\\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\\.[0-9]+)*%?)`,
+  "g"
+);
+
 export function tokenizeOpticalUnits(rawText, { fontFamily = "", direction = "horizontal" } = {}) {
   const norm = normalizeJapaneseKana(rawText).replace(
     /\b([A-Za-z][A-Za-z0-9.+#\-_]*)\s+(\d+(?:\.\d+)*)(?![0-9])/g,
@@ -178,17 +200,18 @@ export function tokenizeOpticalUnits(rawText, { fontFamily = "", direction = "ho
   if (!norm) return [];
   if (isCursiveFontFamily(fontFamily)) return [norm];
 
-  // Match contiguous Western words, multi-word Western phrases, and (in vertical mode) double !?/!! tcy pairs
-  const phraseRe =
-    direction === "vertical"
-      ? /([!?！？]{2}|[A-Za-z][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\.[0-9]+)*%?)/g
-      : /([A-Za-z][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*(?: +[A-Za-z0-9&][A-Za-z0-9.+#\-_\u2060'\u00a0,&/:]*)*|[0-9]+(?:\.[0-9]+)*%?)/g;
+  // Match contiguous Western words, multi-word Western phrases, and (in vertical mode) double !?/!! tcy pairs and
+  // figures joined by symbols (`10:30`, `¥12,800`), which lie sideways as one unit
+  const phraseRe = direction === "vertical" ? VERTICAL_PHRASE_RE : HORIZONTAL_PHRASE_RE;
   const parts = norm.split(phraseRe);
   const units = [];
 
   for (const part of parts) {
     if (!part) continue;
-    if (/^[A-Za-z0-9]/.test(part) || (direction === "vertical" && /^[!?！？]{2}$/.test(part))) {
+    if (
+      /^[A-Za-z0-9]/.test(part) ||
+      (direction === "vertical" && (/^[!?！？]{2}$/.test(part) || NUMBER_GROUP_RE.test(part)))
+    ) {
       units.push(part);
     } else {
       for (const g of splitGraphemes(part)) {
@@ -262,15 +285,25 @@ export function isFontFeatureEnabled(fontFeatureSettings, tag) {
   return enabled;
 }
 
-function syncCanvasTypography(canvas, featureSettings, variationSettings) {
+// A `<canvas>` reads the font features of its own style when `ctx.font` is assigned. Safari takes the style as it was last
+// resolved, so a change made just before does not count yet, and skips an assignment of the font it already has. After a
+// change the style is resolved and another font set in between: otherwise a glyph is measured with the features of the one
+// before it, and a `、` without its `palt` width takes the next letter on top of it.
+function syncCanvasTypography({ canvas, ctx }, featureSettings, variationSettings) {
+  let changed = false;
   if (_LAST_CANVAS_FEAT !== featureSettings) {
     canvas.style.fontFeatureSettings = featureSettings;
     _LAST_CANVAS_FEAT = featureSettings;
+    changed = true;
   }
   if (variationSettings !== undefined && _LAST_CANVAS_VAR !== variationSettings) {
     canvas.style.fontVariationSettings = variationSettings;
     _LAST_CANVAS_VAR = variationSettings;
+    changed = true;
   }
+  if (!changed) return;
+  void getComputedStyle(canvas).fontFeatureSettings;
+  ctx.font = "10px sans-serif";
 }
 
 function getAttachedCanvasCtx() {
@@ -316,8 +349,8 @@ export function hasNativeLatinGposKern(fontFamily, fontWeight = 600) {
   const key = `${fontWeight}|${resolved}`;
   if (_GPOS_CACHE.has(key)) return _GPOS_CACHE.get(key);
 
-  const { canvas, ctx } = env;
-  syncCanvasTypography(canvas, '"kern" 1, "liga" 1');
+  const { ctx } = env;
+  syncCanvasTypography(env, '"kern" 1, "liga" 1');
   ctx.font = `${fontWeight} 100px ${resolved}`;
   let maxDelta = 0;
   for (const [a, b] of [
@@ -380,12 +413,12 @@ function rasterizeGlyphScanlines(unit, fontCss, featureSettings, variationSettin
 
   const env = getAttachedCanvasCtx();
   if (!env) return null;
-  const { canvas, ctx } = env;
+  const { ctx } = env;
 
   // Only write DOM styles when feature/variation strings change, avoiding redundant Blink style recalcs per glyph.
   // A `<canvas>` draws variable fonts at the optical size of its own raster size (`S` px); the caller passes
   // the `opsz` of the size the DOM really renders so sidebearings and heights match the page.
-  syncCanvasTypography(canvas, featureSettings, variationSettings);
+  syncCanvasTypography(env, featureSettings, variationSettings);
   ctx.clearRect(0, 0, CW, CH);
   ctx.font = fontCss;
   ctx.fontKerning = "normal";
@@ -1142,6 +1175,8 @@ export function solveVerticalCanvasOpticalKerning(rawText, options = {}) {
  *   - Upgrades CJK `[data-ed-u]` unit spans with exact DOM-attached `<canvas>` HTLS kerning.
  *   - Leaves `.ed-latin` mixed/lowercase words 100% unbroken (preserving native GPOS `kern` & `liga`).
  *   - Leaves `.ed-caps` and `.ed-tcy` intact, applying trailing boundary cushions via `--ed-wao-right` (`margin-inline-end`).
+ *   - `opts.allowReflow: false` leaves a heading as served where the kerning would change its line count (default: every
+ *     heading is kerned, and one may take a line more or fewer than the server rendered).
  */
 export async function hydrateOpticalElements(root = typeof document !== "undefined" ? document : null, opts = {}) {
   if (!root || typeof document === "undefined") return 0;
@@ -1240,7 +1275,10 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     const r = el.getBoundingClientRect();
     return { w: r.width, h: r.height };
   };
-  const before = pending.map((p) => blockSize(p.host));
+  // `allowReflow: false`: a heading whose line count the measured kerning would change keeps its server-rendered spacing
+  // (`data-ed-hydrated="kept-ssr"`), so nothing below it moves. By default every heading is kerned.
+  const keepLines = opts.allowReflow === false;
+  const before = keepLines ? pending.map((p) => blockSize(p.host)) : [];
   const saved = [];
   for (const { optEl, unitEls, solved, isVertical } of pending) {
     saved.push(
@@ -1283,9 +1321,7 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
     updated++;
   }
 
-  // Layout-shift guard: the measured kerning must not change a heading's line count. If it would, keep the
-  // server-rendered spacing for that heading (`data-ed-hydrated="kept-ssr"`); `opts.allowReflow` disables this.
-  if (!opts.allowReflow) {
+  if (keepLines) {
     for (let k = 0; k < pending.length; k++) {
       const { optEl, host, unitEls, isVertical } = pending[k];
       const now = blockSize(host);
@@ -1306,6 +1342,8 @@ export async function hydrateOpticalElements(root = typeof document !== "undefin
       updated--;
     }
   }
+  alignVerticalFigures(root, { force: true });
+  settleEmphasisMarks(root);
   return updated;
 }
 
@@ -1398,12 +1436,15 @@ export function groupOpticalRuns(kernedNodes, wbrIndices = new Set(), { directio
       continue;
     }
     if (n.kind === "latin_run" || n.kind === "latin_upper" || n.kind === "latin_lower" || n.kind === "digit") {
-      runs.push({
+      const run = {
         type: "latin",
         text: n.char,
         pureLatin: !hasAnyCjk,
         trackingEm: n.trackingEm || 0,
-      });
+      };
+      // A plain number of three or more digits in vertical text (`2026年`): class `ed-vnum`, see `wao-tokens.mjs`
+      if (direction === "vertical" && VERTICAL_LONG_NUMBER_RE.test(clean)) run.figure = "long";
+      runs.push(run);
       continue;
     }
     runs.push({

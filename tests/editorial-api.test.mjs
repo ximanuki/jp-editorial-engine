@@ -363,8 +363,12 @@ test("editorial-web.css sets the measure in ic and keeps every preset in sync wi
     assert.ok(block, name);
     assert.ok(block[0].includes(`--ed-measure-max: ${p.prose.measureIc[1]}ic;`), `${name} measure max`);
     assert.ok(block[0].includes(`--ed-measure-min: ${p.prose.measureIc[0]}ic;`), `${name} measure min`);
+    const dots = `--ed-em-auto: ${p.prose.emphasisDots ? "filled sesame" : "none"};`;
+    assert.ok(block[0].includes(dots) && presetsMod.formatPresetCss(name).includes(dots), `${name} emphasis`);
   }
   assert.ok(css.includes("max-inline-size: var(--ed-measure-max, 40ic)"));
+  const dotted = presetsMod.MEDIUM_PRESET_NAMES.filter((name) => presetsMod.getMediumPreset(name).prose.emphasisDots);
+  assert.deepEqual([...dotted].sort(), ["book", "editorial", "luxury", "magazine"], "圏点 only where text is set for reading");
 });
 
 test("preset, orthogonal tracking, and numeric tone emit consistent attributes in HTML and Rehype", () => {
@@ -441,7 +445,7 @@ test("hakogumi-fit exports stay in exact parity across editorial.mjs, optical-ke
   }
 });
 
-test("client.mjs exports hydrators and forwards hakogumiOptions into fitProseParagraphs and observeProseHakogumi", async () => {
+test("client.mjs exports hydrators and forwards allowReflow to headings and body text, hakogumiOptions to the body text", async () => {
   const fs = await import("node:fs");
   const { execFileSync } = await import("node:child_process");
   const clientPath = new URL("../web/client.mjs", import.meta.url);
@@ -458,7 +462,7 @@ test("client.mjs exports hydrators and forwards hakogumiOptions into fitProsePar
   const reactStub =
     'export function useEffect(fn){ const cleanup = fn(); if (typeof cleanup === "function") globalThis.__edCleanup = cleanup; }';
   const opticalStub =
-    'export async function hydrateOpticalElements(){ return 0; } export function fitProseParagraphs(r, o){ globalThis.__edFitCalls = (globalThis.__edFitCalls || []); globalThis.__edFitCalls.push(o); return 0; } export function observeProseHakogumi(r, o){ globalThis.__edObsCalls = (globalThis.__edObsCalls || []); globalThis.__edObsCalls.push(o); return () => {}; }';
+    'export async function hydrateOpticalElements(r, o){ (globalThis.__edHydCalls ||= []).push(o); return 0; } export function fitProseParagraphs(r, o){ globalThis.__edFitCalls = (globalThis.__edFitCalls || []); globalThis.__edFitCalls.push(o); return 0; } export function observeProseHakogumi(r, o){ globalThis.__edObsCalls = (globalThis.__edObsCalls || []); globalThis.__edObsCalls.push(o); return () => {}; }';
   const hookCode = `export async function resolve(s, c, n) {
     if (s === "react") return { shortCircuit: true, url: "data:text/javascript;base64,${Buffer.from(reactStub).toString("base64")}" };
     if (s === "./optical-kerning.mjs" && c.parentURL && c.parentURL.endsWith("/client.mjs")) return { shortCircuit: true, url: "data:text/javascript;base64,${Buffer.from(opticalStub).toString("base64")}" };
@@ -477,6 +481,7 @@ test("client.mjs exports hydrators and forwards hakogumiOptions into fitProsePar
       root: { nodeType: 1 },
       fitProse: true,
       observeMutations: false,
+      allowReflow: false,
       hakogumiOptions: opts,
     });
     if (res !== null) throw new Error("EditorialClientHydrator must return null");
@@ -485,7 +490,25 @@ test("client.mjs exports hydrators and forwards hakogumiOptions into fitProsePar
     if (obs.length !== 1 || obs[0]?.balanceParagraph !== "force" || obs[0]?.minLastCore !== 6) {
       throw new Error("observeProseHakogumi did not receive hakogumiOptions: " + JSON.stringify(obs));
     }
+    if (obs[0].allowReflow !== false) throw new Error("observeProseHakogumi did not receive allowReflow: " + JSON.stringify(obs));
     if (typeof globalThis.__edCleanup === "function") globalThis.__edCleanup();
+    // The body text goes by its own option where that is given, and by the default where neither is
+    const base = { root: { nodeType: 1 }, observeMutations: false };
+    mod.EditorialClientHydrator({ ...base, allowReflow: false, hakogumiOptions: { allowReflow: true } });
+    mod.EditorialClientHydrator({ ...base, hakogumiOptions: opts });
+    mod.EditorialClientHydrator(base);
+    await new Promise((r) => setTimeout(r, 20));
+    const own = obs.slice(1).map((o) => o?.allowReflow);
+    if (own.length !== 3 || own[0] !== true || own[1] !== undefined || own[2] !== undefined) {
+      throw new Error("the body text got the wrong allowReflow: " + JSON.stringify(own));
+    }
+    globalThis.__edHydCalls.splice(1);
+    mod.EditorialClientHydrator({ root: { nodeType: 1 }, fitProse: false, observeMutations: false });
+    await new Promise((r) => setTimeout(r, 20));
+    const hyd = (globalThis.__edHydCalls || []).map((o) => o?.allowReflow);
+    if (hyd.length !== 2 || hyd[0] !== false || hyd[1] !== undefined) {
+      throw new Error("hydrateOpticalElements did not receive allowReflow: " + JSON.stringify(hyd));
+    }
     console.log("CLIENT_OK");
   `;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", probeScript], {

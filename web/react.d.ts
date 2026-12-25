@@ -1,5 +1,5 @@
 import type { ElementType, ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
-import type { EditorialOptions, SpacingTone, MediumPresetName } from "./editorial.js";
+import type { EditorialOptions, SpacingTone, MediumPresetName, BreakLevelName } from "./editorial.js";
 import type { OpticalStrength } from "./optical-kerning.js";
 
 export declare function renderEditorialNodes(text: string, options?: EditorialOptions): ReactNode;
@@ -53,10 +53,26 @@ export type EditorialHeadingProps<T extends ElementType = "h2"> = BaseEditorialP
 
 export type EditorialLeadProps<T extends ElementType = "p"> = BaseEditorialProps<T> & {
   fontSizePx?: number;
+  /** Emit the link folds (`<wbr data-ed-link>` after `.` `_` `=` `&` `?` inside a long URL or file name; default `true`). */
+  linkBreaks?: boolean;
+};
+
+export type EditorialTextProps<T extends ElementType = "p"> = BaseEditorialProps<T> & {
+  /**
+   * Line-break level of this element (`data-ed-break`), overriding the one its preset picks:
+   * `"char"` 字単位 (書籍の基準), `"auto"` 段落ごと (資料), `"word"` 語単位 (Web本文), `"phrase"` 文節単位 (UI・図解).
+   */
+  breakLevel?: BreakLevelName;
+  /** Emit the soft folds of the `word` level (`<wbr data-ed-soft>`, default `true`). */
+  softBreaks?: boolean;
+  /** Emit the inner folds (`<wbr data-ed-inner>`, dormant until the fitter turns one on; default `true`). */
+  innerBreaks?: boolean;
+  /** Emit the link folds (`<wbr data-ed-link>` after `.` `_` `=` `&` `?` inside a long URL or file name; default `true`). */
+  linkBreaks?: boolean;
 };
 
 export declare function EditorialText<T extends ElementType = "p">(
-  props: BaseEditorialProps<T>
+  props: EditorialTextProps<T>
 ): ReactElement;
 
 export declare function EditorialLead<T extends ElementType = "p">(

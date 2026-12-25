@@ -8,6 +8,36 @@ export const WAO_TOKEN_RE =
 
 export const VERTICAL_TCY_RE = /^(?:[0-9]{1,2}|[A-Z]{2}|[!?！？]{2}|[%％])$/;
 
+/** The symbols that join the parts of a figure; full-width ones too (`2026／12／23`). */
+const NUMBER_JOINT = "[.,:/\\-．，：／－]";
+/**
+ * A figure joined by symbols: `10:30`, `12,800`, `3.5`, `2026/12/23`, `03-1234-5678`, with a currency sign in
+ * front (`¥12,800`, `$9`) and a percent sign behind (`12.5%`). In vertical text the whole group lies sideways as
+ * one run (横倒し); setting its parts one by one would stand `10` and `30` upright around a colon lying on its side.
+ * A wave dash makes a range of two groups, not one group.
+ */
+export const NUMBER_GROUP_SOURCE = `[¥$€£][0-9]+(?:${NUMBER_JOINT}[0-9]+)*[%％]?|[0-9]+(?:${NUMBER_JOINT}[0-9]+)+[%％]?`;
+export const NUMBER_GROUP_RE = new RegExp(`^(?:${NUMBER_GROUP_SOURCE})$`);
+/** The same groups inside running text; the digits of a product code or a URL (`AB-1234/56`) are not a group. */
+const NUMBER_GROUP_IN_TEXT_RE = new RegExp(`(?<![A-Za-z0-9])(?<![A-Za-z0-9][.,:/\\-_])(?:${NUMBER_GROUP_SOURCE})`, "g");
+
+/**
+ * Where the symbol-joined figures of `text` are, as `[start, end)` code-unit ranges.
+ * @param {string} text
+ * @returns {Array<[number, number]>}
+ */
+export function findNumberGroups(text) {
+  return Array.from(String(text || "").matchAll(NUMBER_GROUP_IN_TEXT_RE), (m) => [m.index, m.index + m[0].length]);
+}
+/** A plain number of three or more digits (`2026`, `120`): sideways, or upright one digit per character (書籍の基準). */
+export const VERTICAL_LONG_NUMBER_RE = /^[0-9]{3,}$/;
+
+/** `WAO_TOKEN_RE` for vertical text: a symbol-joined figure is matched whole, before its digits. */
+export const WAO_TOKEN_VERTICAL_RE = new RegExp(
+  `([!?！？]{2}|${NUMBER_GROUP_SOURCE}|[%％]|[A-Za-z][A-Za-z0-9.+#\\-_\u2060']*(?:[\\s\u00a0]+[A-Za-z0-9][A-Za-z0-9.+#\\-_\u2060']*)*|[0-9]+(?:\\.[0-9]+)?)`,
+  "g"
+);
+
 export const OPTICAL_STRENGTH_PRESETS = Object.freeze({
   none: 0,
   subtle: 0.35,
@@ -91,19 +121,29 @@ export function formatEmValue(value) {
 
 /**
  * Split one segmented chunk into typed Wao / TCY / plain text tokens without touching HTML entities.
+ *
+ * Figures in vertical text:
+ *   - one or two digits alone (`12月`, `4日`): 縦中横 (`tcy`);
+ *   - a figure joined by symbols (`10:30`, `¥12,800`): one sideways `latin` run, `figure: "group"`;
+ *   - a plain number of three or more digits (`2026年`): a `latin` run with `figure: "long"` (class `ed-vnum`),
+ *     which the stylesheet lays sideways or stands upright, one full-width digit per character, by preset.
+ * The text itself is never changed, so copying and screen readers get the source figures.
+ *
  * @param {string} segment
  * @param {{ direction?: "horizontal" | "vertical", tcy?: boolean }} [options]
- * @returns {Array<{ type: "text" | "tcy" | "latin" | "caps", value: string }>}
+ * @returns {Array<{ type: "text" | "tcy" | "latin" | "caps", value: string, figure?: "group" | "long" }>}
  */
 export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = true } = {}) {
   if (!segment) return [];
-  const parts = segment.split(WAO_TOKEN_RE);
+  const parts = segment.split(direction === "vertical" ? WAO_TOKEN_VERTICAL_RE : WAO_TOKEN_RE);
   if (parts.length === 1) return [{ type: "text", value: segment }];
   const tokens = [];
   for (const p of parts) {
     if (!p) continue;
     const clean = p.replace(/\u2060/g, "");
-    if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
+    if (direction === "vertical" && NUMBER_GROUP_RE.test(clean)) {
+      tokens.push({ type: "latin", value: p, figure: "group" });
+    } else if (direction === "vertical" && tcy && VERTICAL_TCY_RE.test(clean)) {
       tokens.push({ type: "tcy", value: p });
     } else if (/^(?:[!?！？]{2}|[%％])$/.test(clean)) {
       tokens.push({ type: "text", value: p });
@@ -111,6 +151,8 @@ export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = tr
       tokens.push({ type: "latin", value: p });
     } else if ((clean.match(/[A-Z]/g) || []).length >= 2) {
       tokens.push({ type: "caps", value: p });
+    } else if (direction === "vertical" && VERTICAL_LONG_NUMBER_RE.test(clean)) {
+      tokens.push({ type: "latin", value: p, figure: "long" });
     } else if (direction === "vertical" && /^[0-9]{3,}/.test(clean)) {
       tokens.push({ type: "latin", value: p });
     } else {
@@ -124,6 +166,34 @@ export function tokenizeWaoSegment(segment, { direction = "horizontal", tcy = tr
     else out.push(tok);
     return out;
   }, []);
+}
+
+/**
+ * `tokenizeWaoSegment` for a run that begins or ends inside a Latin phrase (`Studio ` `Display 2台`: a line may break at
+ * the space, so only the last word is boxed with the figure and its counter). The pieces keep the type of the phrase they come from, and
+ * with it their size and baseline.
+ * @param {string} segment
+ * @param {{ direction?: "horizontal" | "vertical", tcy?: boolean }} options
+ * @param {{ start?: { length: number, type: string }, end?: { length: number, type: string } }} [cut] what `planChunk` says of the run
+ */
+export function tokenizeWaoRun(segment, options, cut) {
+  if (!cut) return tokenizeWaoSegment(segment, options);
+  const a = cut.start ? cut.start.length : 0;
+  const b = segment.length - (cut.end ? cut.end.length : 0);
+  return [
+    ...(a ? [{ type: cut.start.type, value: segment.slice(0, a) }] : []),
+    ...tokenizeWaoSegment(segment.slice(a, b), options),
+    ...(b < segment.length ? [{ type: cut.end.type, value: segment.slice(b) }] : []),
+  ];
+}
+
+/** Class of a Wao token's span: `ed-latin`, `ed-latin ed-vnum` (a long vertical number), `ed-caps` or `ed-tcy`. */
+export function waoTokenClass(tok) {
+  if (!tok) return "";
+  if (tok.type === "tcy") return "ed-tcy";
+  if (tok.type === "caps") return "ed-caps";
+  if (tok.type === "latin") return tok.figure === "long" ? "ed-latin ed-vnum" : "ed-latin";
+  return "";
 }
 
 /**

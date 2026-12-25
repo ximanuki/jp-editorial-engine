@@ -1,6 +1,6 @@
 {
   "name": "jp-editorial-engine",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "HT Letterspacer 2D polygon CJK optical spacing, native Latin GPOS Metrics protection, Wao auto-calibration, and mobile-to-PDF Hakogumi engine",
   "license": "MIT",
   "author": "ximanuki",

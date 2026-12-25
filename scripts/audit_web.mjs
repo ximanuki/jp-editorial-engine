@@ -22,7 +22,9 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { segmentJapaneseWords } from "../web/editorial.mjs";
-import { findKinsokuViolations } from "../web/core/kinsoku.mjs";
+import { findKinsokuViolations, isRangeBreak } from "../web/core/kinsoku.mjs";
+import { findLinkBreakOffsets } from "../web/core/break-levels.mjs";
+import { NUMBER_GROUP_SOURCE } from "../web/core/wao-tokens.mjs";
 import { launchChromeCdp } from "./lib/cdp.mjs";
 
 export function cleanVisible(s) {
@@ -36,10 +38,21 @@ export function stripPunct(s) {
   );
 }
 
-export function estimateNaturalEm(visStr, isVertical = false) {
-  const s = isVertical
-    ? visStr.replace(/(?<![0-9.])[0-9]{1,2}(?![0-9.])|(?<![A-Za-z])[A-Z]{2}(?![A-Za-z])|[!?！？]{2}|[%％]/g, "漢")
-    : visStr;
+const NUMBER_GROUP_G_RE = new RegExp(NUMBER_GROUP_SOURCE, "g");
+
+/**
+ * Natural advance of a line in em. In vertical text one- and two-digit numbers are 縦中横 (one em), a figure joined
+ * by symbols (`10:30`, `¥12,800`) lies sideways as one run (about half an em per character) and, where the level
+ * stands long numbers upright (`uprightFigures`), each digit of `2026` takes one em.
+ */
+export function estimateNaturalEm(visStr, isVertical = false, { uprightFigures = false } = {}) {
+  let s = visStr;
+  if (isVertical) {
+    // Sideways groups first (placeholder: one Latin-width character each), so their digits are not counted as 縦中横
+    s = s.replace(NUMBER_GROUP_G_RE, (m) => "x".repeat(m.length));
+    if (uprightFigures) s = s.replace(/(?<![0-9.])[0-9]{3,}(?![0-9.])/g, (m) => "漢".repeat(m.length));
+    s = s.replace(/(?<![0-9.])[0-9]{1,2}(?![0-9.])|(?<![A-Za-z])[A-Z]{2}(?![A-Za-z])|[!?！？]{2}|[%％]/g, "漢");
+  }
   let em = 0;
   for (const ch of s) {
     const cp = ch.codePointAt(0) || 0;
@@ -95,8 +108,12 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
     });
   }
 
-  // 2. Mid-word split check (for body prose blocks) using whitespace-preserving rawText
-  if (!isHeading) {
+  // 2. Mid-word split check (for body prose blocks) using whitespace-preserving rawText.
+  //    The line-break level decides what counts as a split (改行の4段): at the char level (`word-break: normal`,
+  //    書籍の基準) a line may break between any two characters kinsoku allows, so only check 2b applies; at the word
+  //    level the soft folds (before a particle, between number groups) are legitimate breaks too, and so are the
+  //    inner folds in a paragraph where the fitter turned one on.
+  if (!isHeading && blk.wordBreak !== "normal") {
     const fullVis = lines.map((l) => l.vis).join("");
     const sourceText =
       typeof blk.rawText === "string" && cleanVisible(blk.rawText) === fullVis
@@ -105,6 +122,9 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
     const validTokens = segmentJapaneseWords(sourceText, {
       protect,
       minTailChars: 0,
+      softSplit: Boolean(blk.softBreaks),
+      // Where the fitter turned an inner fold on (a line opened past the allowance), `問い／合わせ` is a legitimate break
+      innerSplit: Boolean(blk.softBreaks && blk.innerFolds),
     })
       .map((t) => cleanVisible(t))
       .filter(Boolean);
@@ -115,11 +135,13 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
       acc += vt.length;
       validBreaks.add(acc);
     }
+    // Inside a long URL, address or file name a line may also break after `.` `_` `=` `&` `?` (link folds)
+    for (const off of findLinkBreakOffsets(sourceText)) validBreaks.add(cleanVisible(sourceText.slice(0, off)).length);
 
     let curPos = 0;
     for (let i = 0; i < lines.length - 1; i++) {
       curPos += lines[i].vis.length;
-      if (!validBreaks.has(curPos) && !lines[i].hasCode && !lines[i + 1].hasCode) {
+      if (!validBreaks.has(curPos) && !isRangeBreak(lines[i].vis, lines[i + 1].vis) && !lines[i].hasCode && !lines[i + 1].hasCode) {
         let tAcc = 0;
         let broken = "";
         for (const vt of validTokens) {
@@ -171,12 +193,13 @@ export function evaluateBlockIssues(blk, { minLast = 3, protect = [], stretchLim
       const allCode = Boolean(ln.allCode);
 
       if (!allCode && ln.vis.length >= 2) {
+        const figOpts = { uprightFigures: Boolean(blk.uprightFigures) };
         const estimatedFullPx =
-          estimateNaturalEm(ln.vis, Boolean(blk.isVertical)) * fs + ln.vis.length * lsPx;
+          estimateNaturalEm(ln.vis, Boolean(blk.isVertical), figOpts) * fs + ln.vis.length * lsPx;
         let natPx = estimatedFullPx;
         if (ln.hasCode && typeof ln.codeSpanPx === "number" && ln.codeSpanPx > 0) {
           const mixedNatPx =
-            estimateNaturalEm(ln.nonCodeVis, Boolean(blk.isVertical)) * fs +
+            estimateNaturalEm(ln.nonCodeVis, Boolean(blk.isVertical), figOpts) * fs +
             ln.nonCodeVis.length * lsPx +
             ln.codeSpanPx;
           natPx = Math.max(estimatedFullPx, mixedNatPx);
@@ -244,6 +267,7 @@ const DOM_EXTRACT_SCRIPT = `
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
   const selectors = "p, li, td, blockquote, dd, figcaption, h1, h2, h3, h4";
+  const NUMBER_GROUP_G = new RegExp(${JSON.stringify(NUMBER_GROUP_SOURCE)}, "g");
   const elems = Array.from(document.querySelectorAll(selectors));
   const results = [];
 
@@ -289,7 +313,8 @@ const DOM_EXTRACT_SCRIPT = `
       const inTcy = Boolean(pEl && (pEl.closest(".ed-tcy") || getComputedStyle(pEl).textCombineUpright === "all"));
       const str = tNode.nodeValue || "";
       if (isVertical && !inCode && !inTcy) {
-        const m = str.match(/(?:^|[^A-Za-z0-9.])([0-9]{1,2}|[A-Z]{2})(?![A-Za-z0-9.])/);
+        // A figure joined by symbols (10:30, ¥12,800) lies sideways as one group: its digits are not missing 縦中横
+        const m = str.replace(NUMBER_GROUP_G, " ").match(/(?:^|[^A-Za-z0-9.])([0-9]{1,2}|[A-Z]{2})(?![A-Za-z0-9.])/);
         if (m) missingTcy.push(m[1]);
       }
       const graphemes = gSeg ? Array.from(gSeg.segment(str), (s) => s.segment) : Array.from(str);
@@ -395,6 +420,11 @@ const DOM_EXTRACT_SCRIPT = `
         isVertical,
         missingTcy,
         textAlign: cs.textAlign,
+        // Line-break level as rendered: word-break normal = 字単位; soft folds live = 語単位
+        wordBreak: cs.wordBreak,
+        softBreaks: cs.getPropertyValue("--ed-soft-wbr").trim() === "inline",
+        innerFolds: el.querySelector('wbr[data-ed-inner="on"]') !== null,
+        uprightFigures: cs.getPropertyValue("--ed-vfig-up").trim() === "1",
         fontSize: fsEst,
         letterSpacingPx: lsPx,
         contentWidth,

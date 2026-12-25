@@ -10,18 +10,84 @@
  *      and Ch 4 & Ch 6 `.ed-latin` / `.ed-caps` / `.ed-tcy` Wao-konshoku isolation.
  *   3. Skips `<pre>`, `<code>`, `<svg>`, `<script>`, `<style>`, and `.nowrap` / `.ed-nowrap` / `.not-prose`.
  */
-import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords } from "./editorial.mjs";
+import { WORD_JOINER, protectInternalBreaks, segmentJapaneseWords, segmentJapaneseBreaks } from "./editorial.mjs";
 import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
+import { planChunk, cutHeld, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
 import { INLINE_PHRASING_TAGS as RUN_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
-import { splitGraphemes as _splitGraphemesForGlue } from "./optical-kerning.mjs";
 
-const GLUE_MAX_GRAPHEMES = 24;
+function softWbrHast() {
+  return { type: "element", tagName: "wbr", properties: { dataEdSoft: "" }, children: [] };
+}
 
-/** Same rule as `formatEditorialHtml`: keep a token whole with a nowrap box instead of a U+2060 joiner. */
-function glueHastNodes(plainPiece, nodes) {
-  if (!findNativeBreaksToSuppress(plainPiece).length) return nodes;
-  if (_splitGraphemesForGlue(plainPiece).length > GLUE_MAX_GRAPHEMES) return nodes;
-  return [{ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdGlue: "" }, children: nodes }];
+function linkWbrHast() {
+  return { type: "element", tagName: "wbr", properties: { dataEdLink: "" }, children: [] };
+}
+
+/**
+ * Same boxes as `formatEditorialHtml` (`renderChunkBoxes`): inseparable groups (`data-ed-keep`), the glue that
+ * keeps a token whole instead of a U+2060 joiner (`data-ed-glue`, `data-ed-split`) and the soft folds of the 語
+ * level (`<wbr data-ed-soft>`) between the parts of a chunk.
+ */
+function chunkToHastNodes(plainPiece, soft, renderText, { protect, direction } = {}, innerFolds = []) {
+  const foldHast = (fold) => (fold === "inner" ? { type: "element", tagName: "wbr", properties: { dataEdInner: "" }, children: [] } : softWbrHast());
+  const out = [];
+  for (const plan of planChunk(plainPiece, soft, { protect, inner: innerFolds, direction })) {
+    const nodes = [];
+    for (const part of plan.parts) {
+      if (part.fold) nodes.push(foldHast(part.fold));
+      const inner = [];
+      for (const run of part.runs) {
+        if (run.keep) {
+          inner.push({ type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdKeep: "" }, children: renderText(run.text, null, run.cut) });
+        } else {
+          inner.push(...renderText(run.text, run.held, run.cut));
+        }
+      }
+      if (part.glue) nodes.push(glueHast(inner));
+      else nodes.push(...inner);
+    }
+    if (plan.fold) out.push(foldHast(plan.fold));
+    if (!plan.outerGlue) {
+      out.push(...nodes);
+      continue;
+    }
+    const box = glueHast(nodes);
+    if (plan.split) box.properties.dataEdSplit = "";
+    out.push(box);
+  }
+  return out;
+}
+
+function glueHast(children) {
+  return { type: "element", tagName: "span", properties: { className: ["ed-nowrap"], dataEdGlue: "" }, children };
+}
+
+const classListOf = (node) => [].concat(node.properties?.className ?? node.properties?.class ?? []).join(" ").split(/\s+/);
+
+function lastTextOf(node) {
+  if (!node) return "";
+  if (node.type === "text") return node.value || "";
+  const list = node.children || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = lastTextOf(list[i]);
+    if (s) return s;
+  }
+  return "";
+}
+
+/** The empty box a hanging `、` `。` needs between the `<wbr>` and a `nowrap` box (`HANGING_MARK_END_RE`). */
+function addHangGaps(list) {
+  const out = [];
+  list.forEach((node, i) => {
+    const wbr = list[i - 1];
+    const plainWbr = wbr?.tagName === "wbr" && !Object.keys(wbr.properties || {}).length;
+    const inLatin = node.tagName === "span" && /^ed-(?:latin|caps)/.test(classListOf(node)[0]) && node.children?.[0]?.tagName === "span";
+    if (plainWbr && node.tagName === "span" && classListOf(inLatin ? node.children[0] : node).some((c) => c === "ed-nowrap" || c === "nowrap") && HANGING_MARK_END_RE.test(lastTextOf(list[i - 2]))) {
+      out.push({ type: "element", tagName: "span", properties: { dataEdGap: "" }, children: [] });
+    }
+    out.push(node);
+  });
+  return out;
 }
 
 /** A joiner across a tag boundary is only needed where the browser would break (after `」`, `％`, `〜` …). */
@@ -42,6 +108,8 @@ import {
 } from "./optical-kerning.mjs";
 import {
   tokenizeWaoSegment,
+  tokenizeWaoRun,
+  waoTokenClass,
   computeOpticalWbrIndices,
   resolveSpacingTone,
   resolveTrackingEm,
@@ -135,8 +203,9 @@ function getEdgeTextMeta(node, map, edge) {
   return null;
 }
 
-function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement, joiner }) {
+function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, waoIsolate, tcy, precededByElement, joiner, softBreaks: softOpt, innerBreaks: innerOpt }) {
   const joinerMode = joiner === "wj" ? "wj" : "span";
+  const useSoft = softOpt !== false && joinerMode !== "wj";
   const acc = { flat: "", map: new WeakMap() };
   collectRunTextEntries(runNodes, acc);
   const flat = acc.flat;
@@ -152,15 +221,20 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
   const trailLen = trailWsMatch ? trailWsMatch[1].length : 0;
   const trimBody = flat.slice(leadLen, flat.length - trailLen);
   const hasJp = /[\u3040-\u30ff\u4e00-\u9fff]/.test(trimBody);
-  const segs = trimBody
+  const chunks = trimBody
     ? hasJp
-      ? segmentJapaneseWords(trimBody, { protect, minTailChars })
-      : [trimBody]
+      ? segmentJapaneseBreaks(trimBody, { protect, minTailChars, direction })
+      : [{ text: trimBody, soft: [], inner: [] }]
     : [];
+  const segs = chunks.map((c) => c.text);
 
   const validBreaks = new Set();
+  const softBreaks = new Set();
+  const innerBreaks = new Set();
   let off = leadLen;
   for (let s = 0; s < segs.length; s++) {
+    if (useSoft) for (const o of chunks[s].soft) softBreaks.add(off + o);
+    if (useSoft && innerOpt !== false) for (const o of chunks[s].inner) innerBreaks.add(off + o);
     off += segs[s].length;
     if (s + 1 < segs.length && !/^\s+$/.test(segs[s]) && !/^\s+$/.test(segs[s + 1])) {
       validBreaks.add(off);
@@ -186,25 +260,34 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
     pieces.push(norm.slice(sliceStart));
 
     const out = [];
+    let pieceStart = start;
     for (let pIdx = 0; pIdx < pieces.length; pIdx++) {
-      let piece = pieces[pIdx];
+      const piece = pieces[pIdx];
       if (!piece) continue;
-      if (pIdx === 0 && prependJoiner) {
-        piece = WORD_JOINER + piece;
-      }
+      const pieceOffset = pieceStart;
+      pieceStart += piece.length;
+      const lead = pIdx === 0 && prependJoiner ? WORD_JOINER : "";
       if (/^\s+$/.test(piece)) {
-        out.push({ type: "text", value: piece });
+        out.push({ type: "text", value: lead + piece });
       } else {
         if (out.length > 0 && !(out[out.length - 1].type === "text" && /^\s+$/.test(out[out.length - 1].value))) {
           out.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
         }
         if (joinerMode === "wj") {
-          const prot = hasJp ? protectInternalBreaks(piece) : piece;
+          const prot = hasJp ? protectInternalBreaks(lead + piece) : lead + piece;
           out.push(...segmentToHastNodes(prot, { direction, waoIsolate, tcy }));
+        } else if (!hasJp) {
+          out.push(...segmentToHastNodes(lead + piece, { direction, waoIsolate, tcy }));
         } else {
-          const plain = piece.replace(/\u2060/g, "");
-          const nodes = segmentToHastNodes(piece, { direction, waoIsolate, tcy });
-          out.push(...(hasJp ? glueHastNodes(plain, nodes) : nodes));
+          if (lead) out.push({ type: "text", value: lead });
+          const soft = [];
+          const innerFolds = [];
+          for (let k = 1; k < piece.length; k++) {
+            if (softBreaks.has(pieceOffset + k)) soft.push(k);
+            else if (innerBreaks.has(pieceOffset + k)) innerFolds.push(k);
+          }
+          const renderText = (t, held, cut) => segmentToHastNodes(t, { direction, waoIsolate, tcy, held, cut });
+          out.push(...chunkToHastNodes(piece, soft, renderText, { protect, direction }, innerFolds));
         }
       }
     }
@@ -240,13 +323,17 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
             if (validBreaks.has(boundaryOffset)) {
               out.push({ type: "element", tagName: "wbr", properties: {}, children: [] });
               lastBoundaryHandledOffset = boundaryOffset;
-            } else if (
-              ch.type === "text" &&
-              /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm) &&
-              needsCrossTagJoiner(prevEdgeMeta.norm, firstMeta.norm, joinerMode)
-            ) {
-              prependJoiner = true;
-              lastBoundaryHandledOffset = boundaryOffset;
+            } else {
+              // A soft fold on a tag boundary sits between the two inline boxes, like a `<wbr>`.
+              if (softBreaks.has(boundaryOffset)) out.push(softWbrHast());
+              if (
+                ch.type === "text" &&
+                /^[はがをにでとのへやも、。）」』】]/.test(firstMeta.norm) &&
+                needsCrossTagJoiner(prevEdgeMeta.norm, firstMeta.norm, joinerMode)
+              ) {
+                prependJoiner = true;
+              }
+              if (prependJoiner || softBreaks.has(boundaryOffset)) lastBoundaryHandledOffset = boundaryOffset;
             }
           }
         }
@@ -265,7 +352,7 @@ function transformPhrasingRunHast(runNodes, { protect, minTailChars, direction, 
         prevEdgeMeta = lastMeta;
       }
     }
-    return out;
+    return addHangGaps(out);
   };
 
   return rewriteList(runNodes);
@@ -286,18 +373,21 @@ const HAST_SPACING_ADAPTER = {
     if (tag === "wbr") return { t: "wbr" };
     if (SKIP_TAGS.has(tag)) return { t: "break" };
     const cls = node.properties?.className;
+    const glue = hasProp(node, "dataEdGlue", "data-ed-glue") || hasProp(node, "dataEdKeep", "data-ed-keep");
     const box = classifyEngineBox(Array.isArray(cls) ? cls.join(" ") : String(cls || ""), {
-      glue: hasProp(node, "dataEdGlue", "data-ed-glue"),
+      glue,
       marked: hasProp(node, "dataEdPt", "data-ed-pt") || hasProp(node, "dataEdAs", "data-ed-as"),
     });
     // Blocks inside a target are targets themselves and were marked on their own.
     if (box === "break" || (!box && !RUN_TAGS.has(tag))) return { t: "break" };
-    return { t: "inline", k: box || "other", children: node.children || [] };
+    return { t: "inline", k: box || "other", nowrap: glue, children: node.children || [] };
   },
   text(node, pieces) {
     return pieces.map((x) =>
       typeof x === "string"
         ? { type: "text", value: x }
+        : x.fold
+        ? linkWbrHast()
         : {
             type: "element",
             tagName: "span",
@@ -305,6 +395,9 @@ const HAST_SPACING_ADAPTER = {
             children: [{ type: "text", value: x.s }],
           }
     );
+  },
+  after(node) {
+    return [node, linkWbrHast()];
   },
   box(node, children, classes) {
     if (Array.isArray(node)) return children.flat();
@@ -343,21 +436,19 @@ function extractHastPlainText(node) {
   return "";
 }
 
-function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true } = {}) {
-  if (!waoIsolate) return [{ type: "text", value: seg }];
-  const tokens = tokenizeWaoSegment(seg, { direction, tcy });
-  if (tokens.length === 1 && tokens[0].type === "text") return [{ type: "text", value: seg }];
-  return tokens.map((tok) => {
-    if (tok.type === "tcy") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-tcy"] }, children: [{ type: "text", value: tok.value }] };
-    }
-    if (tok.type === "latin") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-latin"] }, children: [{ type: "text", value: tok.value }] };
-    }
-    if (tok.type === "caps") {
-      return { type: "element", tagName: "span", properties: { className: ["ed-caps"] }, children: [{ type: "text", value: tok.value }] };
-    }
-    return { type: "text", value: tok.value };
+function segmentToHastNodes(seg, { direction = "horizontal", waoIsolate = true, tcy = true, held = null, cut = null } = {}) {
+  // `held` ranges (`planChunk`) go in a glue box inside the span they are part of
+  const inside = (text, from) =>
+    (held ? cutHeld(text, from, held) : [{ text, held: false }]).map((x) => (x.held ? glueHast([{ type: "text", value: x.text }]) : { type: "text", value: x.text }));
+  if (!waoIsolate) return inside(seg, 0);
+  const tokens = tokenizeWaoRun(seg, { direction, tcy }, cut);
+  if (!held && tokens.length === 1 && tokens[0].type === "text") return [{ type: "text", value: seg }];
+  let at = 0;
+  return tokens.flatMap((tok) => {
+    const children = inside(tok.value, at);
+    at += tok.value.length;
+    const cls = waoTokenClass(tok);
+    return cls ? { type: "element", tagName: "span", properties: { className: cls.split(" ") }, children } : children;
   });
 }
 
@@ -375,7 +466,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
     kerningMap,
   } = options;
   const fontSizePx = OPTICAL_HEADING_SIZES[tag] || 28;
-  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
+  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars, direction });
   const kerned = solveOpticalKerning(text, {
     direction,
     fontSizePx,
@@ -408,7 +499,7 @@ function buildOpticalFragmentHast(rawText, tag, options) {
       return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
     }
     if (r.type === "latin") {
-      const cls = r.pureLatin ? ["ed-latin", "ed-latin-pure"] : ["ed-latin"];
+      const cls = r.pureLatin ? ["ed-latin", "ed-latin-pure"] : r.figure === "long" ? ["ed-latin", "ed-vnum"] : ["ed-latin"];
       const props = { className: cls, "data-ed-u": "" };
       if (r.trackingEm) props.style = `--ed-wao-right:${r.trackingEm}em`;
       return { type: "element", tagName: "span", properties: props, children: [{ type: "text", value: r.text }] };
@@ -495,6 +586,10 @@ export default function rehypeEditorial(options = {}) {
     opticalHeadings = true,
     direction = "horizontal",
     preset,
+    breakLevel,
+    softBreaks = true,
+    innerBreaks = true,
+    linkBreaks = true,
     tone,
     tracking,
     strength,
@@ -502,6 +597,11 @@ export default function rehypeEditorial(options = {}) {
     darkMode = false,
   } = options;
   const presetDef = getMediumPreset(preset);
+  // 改行の段: the preset picks its level in the stylesheet; `breakLevel` overrides it (`data-ed-break`).
+  const breakAttr =
+    typeof breakLevel === "string" && Object.prototype.hasOwnProperty.call(BREAK_LEVELS, breakLevel.trim().toLowerCase())
+      ? breakLevel.trim().toLowerCase()
+      : null;
   const minTailChars = options.minTailChars !== undefined ? options.minTailChars : presetDef ? presetDef.minTailChars : 4;
   const effStrength = strength !== undefined && strength !== null ? strength : presetDef ? presetDef.heading.strength : undefined;
 
@@ -520,6 +620,7 @@ export default function rehypeEditorial(options = {}) {
         if (direction === "vertical") addClass(node, "ed-vertical");
         if (darkMode) addClass(node, "ed-on-dark");
         if (presetDef) node.properties["data-ed-preset"] = presetDef.id;
+        if (breakAttr && !isHeading) node.properties["data-ed-break"] = breakAttr;
         if (typeof tone === "string" && tone.trim()) {
           node.properties["data-ed-tone"] = tone.trim();
         } else if (typeof tone === "number" && Number.isFinite(tone)) {
@@ -610,6 +711,8 @@ export default function rehypeEditorial(options = {}) {
               tcy,
               precededByElement: runPrecededByEl,
               joiner: options.joiner,
+              softBreaks: isHeading ? false : softBreaks,
+              innerBreaks,
             })
           );
           runBuf = [];
@@ -637,6 +740,7 @@ export default function rehypeEditorial(options = {}) {
               atBlockStart: BLOCK_START_TAGS.has(tag),
               punctTrim: options.punctTrim !== false,
               autospace: options.autospace !== false && direction === "horizontal",
+              linkBreaks: linkBreaks && !isHeading && options.joiner !== "wj",
             })[0];
       }
       return;

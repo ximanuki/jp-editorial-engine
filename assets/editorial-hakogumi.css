@@ -53,7 +53,8 @@ body {
 }
 
 /* Prevent browser synthetic oblique shearing on Japanese glyphs: emphasis is set with sesame dots (圏点),
-   matching editorial-web.css. Set `--ed-em-mark: none` to get plain text back. */
+   like body text in editorial-web.css. Set `--ed-em-mark: none` to get plain text back. Headings are set too tight
+   for the dots and go without (`--ed-heading-em-mark` sets them there). */
 em {
     font-style: normal;
     -webkit-text-emphasis: var(--ed-em-mark, filled sesame);
@@ -61,6 +62,11 @@ em {
     -webkit-text-emphasis-position: over right;
     text-emphasis-position: over right;
     text-box: trim-both cap alphabetic;
+}
+
+:is(h1, h2, h3, h4, h5, h6, .ed-heading, .ed-optical) em {
+    -webkit-text-emphasis: var(--ed-heading-em-mark, none);
+    text-emphasis: var(--ed-heading-em-mark, none);
 }
 
 ruby {
@@ -306,6 +312,16 @@ pre code {
     white-space: nowrap;
 }
 
+/* Soft folds of the web engine's 語 level (`<wbr data-ed-soft>`) stay dormant in print: the PDF pipeline keeps its
+   phrase-level breaks and its own audit (MID_WORD / STRETCH). */
+wbr[data-ed-soft] {
+    display: none;
+}
+/* Inner folds (`<wbr data-ed-inner>`, `問い／合わせ`) are for the web fitter only. */
+wbr[data-ed-inner] {
+    display: none;
+}
+
 .ed-optical {
     letter-spacing: 0em;
     text-autospace: no-autospace;
@@ -489,6 +505,19 @@ body.ed-vertical {
     margin-inline: 0.12em;
 }
 
+/* `alignVerticalFigures`: figures, upright or sideways, on the centre line of the ideographs */
+.ed-vertical .ed-tcy {
+    position: relative;
+    left: var(--ed-vfig-shift, 0em);
+}
+.ed-vertical .ed-latin,
+.ed-vertical .ed-caps,
+.ed-vertical .ed-caps-phrase,
+.ed-vertical .ed-caps-optical {
+    position: relative;
+    left: var(--ed-vside-shift, 0em);
+}
+
 .ed-tcy {
     text-combine-upright: all;
     -webkit-text-combine: horizontal;
@@ -496,7 +525,7 @@ body.ed-vertical {
     text-indent: 0;
     vertical-align: baseline;
     margin-inline-end: calc(var(--ed-wao-right, 0em) + var(--ed-opt-track, 0em));
-    font-feature-settings: "tnum" 1, "hwid" 0;
+    font-feature-settings: "tnum" 1;
 }
 
 /* Orthogonal tracking & print medium preset parity (`--ed-tracking`, `[data-ed-preset]`) */

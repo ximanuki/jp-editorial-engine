@@ -11,6 +11,7 @@ import React, { Fragment, createElement } from "react";
 import {
   toEditorialSegments,
   segmentJapaneseWords,
+  segmentJapaneseBreaks,
   formatEditorialHtml,
   formatEditorialLeadHtml,
   formatOpticalHeadingHtml,
@@ -24,23 +25,28 @@ import {
 } from "./optical-kerning.mjs";
 import {
   tokenizeWaoSegment,
+  tokenizeWaoRun,
+  waoTokenClass,
   computeOpticalWbrIndices,
   resolveSpacingTone,
   resolveTrackingEm,
   formatEmValue,
 } from "./core/wao-tokens.mjs";
 import { getMediumPreset } from "./core/presets.mjs";
-import { findNativeBreaksToSuppress } from "./core/kinsoku.mjs";
-import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
+import { planChunk, planLeadBoxes, cutHeld, BREAK_LEVELS, HANGING_MARK_END_RE } from "./core/break-levels.mjs";
+import { INLINE_PHRASING_TAGS, BLOCK_START_TAGS, NO_LINK_TAG_RE, classifyEngineBox, markInlineTree } from "./core/run-spacing.mjs";
 
-const GLUE_MAX_GRAPHEMES = 24;
-
-/** Keep a token whole with a nowrap box (instead of injecting U+2060) where the browser would still break it. */
-function glueReactNode(plainWord, node, key, joiner) {
-  if (joiner === "wj") return node;
-  if (!findNativeBreaksToSuppress(plainWord).length) return node;
-  if (splitGraphemes(plainWord).length > GLUE_MAX_GRAPHEMES) return node;
-  return createElement("span", { key, className: "ed-nowrap", "data-ed-glue": "" }, node);
+/** One word of a lead from its runs, the element twin of `renderLeadRuns` in `editorial.mjs`. `props`: of the run's span. */
+function renderLeadRunNodes(runs, key, direction) {
+  const glueBox = (k, ...children) => createElement("span", { key: k, className: "ed-nowrap", "data-ed-glue": "" }, ...children);
+  const groups = planLeadBoxes(runs.map((r) => ({ ...r, box: Boolean(r.props) })), { direction }).map(({ glue, runs: list }, g) => {
+    const nodes = list.map((r, i) => {
+      const body = r.cut.map((x, c) => (x.held ? glueBox(`h-${c}`, x.text) : x.text));
+      return r.props ? createElement("span", { key: `r-${i}`, ...r.props }, ...body) : createElement(Fragment, { key: `r-${i}` }, ...body);
+    });
+    return glue ? glueBox(`g-${g}`, ...nodes) : createElement(Fragment, { key: `g-${g}` }, ...nodes);
+  });
+  return createElement(Fragment, { key }, ...groups);
 }
 
 /**
@@ -77,10 +83,14 @@ function editorialWords(text, options) {
   return options.joiner === "wj" ? toEditorialSegments(text, options) : segmentJapaneseWords(text, options);
 }
 
-function buildHostSpacingProps({ preset, tone, tracking, style }) {
+function buildHostSpacingProps({ preset, tone, tracking, style, breakLevel }) {
   const dataAttrs = {};
   const presetDef = getMediumPreset(preset);
   if (presetDef) dataAttrs["data-ed-preset"] = presetDef.id;
+  // 改行の段: a preset already picks its level in the stylesheet; `breakLevel` overrides it for this element.
+  if (typeof breakLevel === "string" && Object.prototype.hasOwnProperty.call(BREAK_LEVELS, breakLevel.trim().toLowerCase())) {
+    dataAttrs["data-ed-break"] = breakLevel.trim().toLowerCase();
+  }
   const extraStyle = {};
   if (typeof tone === "string" && tone.trim()) {
     dataAttrs["data-ed-tone"] = tone.trim();
@@ -95,15 +105,24 @@ function buildHostSpacingProps({ preset, tone, tracking, style }) {
   return { presetDef, dataAttrs, mergedStyle };
 }
 
-function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true) {
-  if (!waoIsolate) return seg;
-  const tokens = tokenizeWaoSegment(seg, { direction, tcy });
-  if (tokens.length === 1 && tokens[0].type === "text") return seg;
-  return tokens.map((tok, idx) => {
-    if (tok.type === "tcy") return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, tok.value);
-    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: "ed-latin" }, tok.value);
-    if (tok.type === "caps") return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, tok.value);
-    return tok.value;
+function renderWaoTokens(seg, keyPrefix, direction = "horizontal", waoIsolate = true, tcy = true, held = null, cut = null) {
+  // `held` ranges (`planChunk`) go in a glue box inside the span they are part of
+  const inside = (text, from) => {
+    const cut = held ? cutHeld(text, from, held) : [];
+    if (!cut.some((x) => x.held)) return [text];
+    return cut.map((x, i) => (x.held ? createElement("span", { key: `${keyPrefix}-hd-${from + i}`, className: "ed-nowrap", "data-ed-glue": "" }, x.text) : x.text));
+  };
+  if (!waoIsolate) return held ? inside(seg, 0) : seg;
+  const tokens = tokenizeWaoRun(seg, { direction, tcy }, cut);
+  if (!held && tokens.length === 1 && tokens[0].type === "text") return seg;
+  let at = 0;
+  return tokens.flatMap((tok, idx) => {
+    const body = inside(tok.value, at);
+    at += tok.value.length;
+    if (tok.type === "tcy") return createElement("span", { key: `${keyPrefix}-tcy-${idx}`, className: "ed-tcy" }, ...body);
+    if (tok.type === "latin") return createElement("span", { key: `${keyPrefix}-lat-${idx}`, className: waoTokenClass(tok) }, ...body);
+    if (tok.type === "caps") return createElement("span", { key: `${keyPrefix}-caps-${idx}`, className: "ed-caps" }, ...body);
+    return body;
   });
 }
 
@@ -137,21 +156,25 @@ const REACT_SPACING_ADAPTER = {
     const tag = typeof type === "string" ? type.toLowerCase() : "";
     if (tag === "wbr") return { t: "wbr" };
     if (UNTOUCHED_TAGS.has(tag) || !children.length) return { t: "break" };
+    const glue = props["data-ed-glue"] !== undefined || props["data-ed-keep"] !== undefined;
     const box = classifyEngineBox(typeof props.className === "string" ? props.className : "", {
-      glue: props["data-ed-glue"] !== undefined,
+      glue,
       marked: props["data-ed-pt"] !== undefined || props["data-ed-as"] !== undefined,
     });
     if (box === "break") return { t: "break" };
     // A component (`<Link>`) is taken as inline: its children are part of the sentence around it.
-    if (box || !tag || INLINE_PHRASING_TAGS.has(tag)) return { t: "inline", k: box || "other", children };
-    return { t: "block", children, start: BLOCK_START_TAGS.has(tag) };
+    if (box || !tag || INLINE_PHRASING_TAGS.has(tag)) return { t: "inline", k: box || "other", nowrap: glue, children };
+    return { t: "block", children, start: BLOCK_START_TAGS.has(tag), noLinks: NO_LINK_TAG_RE.test(tag) };
   },
   text(node, pieces) {
     return createElement(
       Fragment,
       null,
-      ...pieces.map((x) => (typeof x === "string" ? x : createElement("span", { className: x.cls, [`data-ed-${x.mark}`]: "" }, x.s)))
+      ...pieces.map((x) => (typeof x === "string" ? x : x.fold ? createElement("wbr", { "data-ed-link": "" }) : createElement("span", { className: x.cls, [`data-ed-${x.mark}`]: "" }, x.s)))
     );
+  },
+  after(node) {
+    return createElement(Fragment, { key: node.key ?? undefined }, node, createElement("wbr", { "data-ed-link": "" }));
   },
   box(node, children, classes) {
     if (Array.isArray(node)) return children.map((c, i) => (React.isValidElement(c) && c.key == null ? React.cloneElement(c, { key: `sp-${i}` }) : c));
@@ -166,6 +189,7 @@ function markReactSpacing(nodes, options, atBlockStart) {
     atBlockStart,
     punctTrim: options.punctTrim !== false,
     autospace: options.autospace !== false && (options.direction || "horizontal") === "horizontal",
+    linkBreaks: options.linkBreaks !== false && options.joiner !== "wj",
   })[0];
 }
 
@@ -176,9 +200,59 @@ function renderBodyChildren(as, children, options) {
 }
 
 /**
+ * One chunk with its boxes, the element twin of `renderChunkBoxes` in `editorial.mjs`: inseparable groups
+ * (`data-ed-keep`), the glue that holds a native break (`data-ed-glue`, `data-ed-split`) and the soft folds
+ * (`<wbr data-ed-soft>`) between its parts.
+ */
+function renderChunkNodes(chunk, soft, keyPrefix, renderText, { protect, direction } = {}, innerFolds = []) {
+  const foldNode = (fold, key) => createElement("wbr", { key, [fold === "inner" ? "data-ed-inner" : "data-ed-soft"]: "" });
+  const nodes = [];
+  planChunk(chunk, soft, { protect, inner: innerFolds, direction }).forEach((plan, s) => {
+    const at = `${keyPrefix}-${s}`;
+    const parts = [];
+    plan.parts.forEach((part, p) => {
+      if (part.fold) parts.push(foldNode(part.fold, `${at}-sf-${p}`));
+      const inner = part.runs.map((run, r) => {
+        const node = renderText(run.text, `${at}-${p}-${r}`, run.held, run.cut);
+        return run.keep
+          ? createElement("span", { key: `${at}-kp-${p}-${r}`, className: "ed-nowrap", "data-ed-keep": "" }, node)
+          : createElement(Fragment, { key: `${at}-tx-${p}-${r}` }, node);
+      });
+      parts.push(
+        part.glue
+          ? createElement("span", { key: `${at}-gl-${p}`, className: "ed-nowrap", "data-ed-glue": "" }, inner)
+          : createElement(Fragment, { key: `${at}-pt-${p}` }, inner)
+      );
+    });
+    if (plan.fold) nodes.push(foldNode(plan.fold, `${at}-fold`));
+    if (!plan.outerGlue) return nodes.push(createElement(Fragment, { key: at }, parts));
+    const props = { key: at, className: "ed-nowrap", "data-ed-glue": "" };
+    if (plan.split) props["data-ed-split"] = "";
+    nodes.push(createElement("span", props, parts));
+  });
+  return nodes.length === 1 ? React.cloneElement(nodes[0], { key: keyPrefix }) : createElement(Fragment, { key: keyPrefix }, nodes);
+}
+
+/** Does the rendered chunk open with a `nowrap` box? */
+function opensWithBox(node) {
+  const first = Array.isArray(node) ? node[0] : node;
+  if (!first || typeof first !== "object") return false;
+  if (first.type === Fragment || /^ed-(?:latin|caps)/.test(first.props?.className || "")) return opensWithBox(first.props.children);
+  return first.props?.className === "ed-nowrap";
+}
+
+/** `<wbr>`, and the empty box a hanging `、` `。` needs before a `nowrap` box (`HANGING_MARK_END_RE`). */
+function pushBreak(nodes, key, prevText, next) {
+  nodes.push(createElement("wbr", { key }));
+  if (HANGING_MARK_END_RE.test(prevText) && opensWithBox(next)) nodes.push(createElement("span", { key: `${key}-gap`, "data-ed-gap": "" }));
+}
+
+/**
  * Convert plain Japanese text into React nodes interleaved with `<wbr />` and Wao isolation spans, with the same
  * punctuation-trim and 和欧アキ marks as `formatEditorialHtml` (`punctTrim`, `autospace`). An opening bracket at the very
  * start is left alone: only the caller knows whether the nodes start a block.
+ * The soft folds of the 語 level (`<wbr data-ed-soft />`) are part of the markup; the stylesheet decides whether
+ * they are live (`softBreaks: false` leaves them out). `linkBreaks: false` leaves out the folds in long URLs.
  */
 export function renderEditorialNodes(rawText, options = {}) {
   const nodes = renderBodyNodes(rawText, options);
@@ -189,15 +263,32 @@ function renderBodyNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", waoIsolate = true, tcy = true } = options;
-  const segs = editorialWords(text, options);
-  const nodes = [];
-  for (let i = 0; i < segs.length; i++) {
-    const seg = segs[i];
-    if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
-      nodes.push(createElement("wbr", { key: `wbr-${i}` }));
+  if (options.joiner === "wj") {
+    const segs = editorialWords(text, options);
+    const wjNodes = [];
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (!/^\s+$/.test(seg) && i > 0 && !/^\s+$/.test(segs[i - 1])) {
+        wjNodes.push(createElement("wbr", { key: `wbr-${i}` }));
+      }
+      wjNodes.push(renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy));
     }
-    const rendered = renderWaoTokens(seg, `seg-${i}`, direction, waoIsolate, tcy);
-    nodes.push(/^\s+$/.test(seg) ? rendered : glueReactNode(seg, rendered, `nw-${i}`, options.joiner));
+    return wjNodes;
+  }
+  const chunks = segmentJapaneseBreaks(text, options);
+  const useSoft = options.softBreaks !== false;
+  const nodes = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const seg = chunks[i].text;
+    if (/^\s+$/.test(seg)) {
+      nodes.push(seg);
+      continue;
+    }
+    const renderText = (t, key, held, cut) => renderWaoTokens(t, key, direction, waoIsolate, tcy, held, cut);
+    const useInner = useSoft && options.innerBreaks !== false;
+    const node = renderChunkNodes(seg, useSoft ? chunks[i].soft : [], `nw-${i}`, renderText, options, useInner ? chunks[i].inner : []);
+    if (i > 0 && !/^\s+$/.test(chunks[i - 1].text)) pushBreak(nodes, `wbr-${i}`, chunks[i - 1].text, node);
+    nodes.push(node);
   }
   return nodes;
 }
@@ -225,7 +316,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
     return renderLeadNodes(text, options);
   }
 
-  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars });
+  const wordSegs = segmentJapaneseWords(text, { protect, minTailChars, direction });
   const kerned = solveOpticalKerning(text, {
     direction,
     fontSizePx,
@@ -257,7 +348,7 @@ function renderOpticalFragmentNodes(rawText, options = {}) {
       return createElement("span", { key: `otcy-${idx}`, className: "ed-tcy", "data-ed-u": "", style: st }, r.text);
     }
     if (r.type === "latin") {
-      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : "ed-latin";
+      const cls = r.pureLatin ? "ed-latin ed-latin-pure" : r.figure === "long" ? "ed-latin ed-vnum" : "ed-latin";
       const st = r.trackingEm ? { "--ed-wao-right": `${r.trackingEm}em` } : undefined;
       return createElement("span", { key: `olat-${idx}`, className: cls, "data-ed-u": "", style: st }, r.text);
     }
@@ -314,13 +405,14 @@ function renderLeadNodes(rawText, options = {}) {
   const text = normalizeJapaneseKana(rawText);
   if (!text) return null;
   const { direction = "horizontal", protect = [], minTailChars = 5, tcy = true } = options;
-  const words = editorialWords(text, { protect, minTailChars, joiner: options.joiner });
+  const words = editorialWords(text, { protect, minTailChars, joiner: options.joiner, direction });
   const out = [];
   for (let wIdx = 0; wIdx < words.length; wIdx++) {
     const word = words[wIdx];
-    if (wIdx > 0 && !/^\s+$/.test(word) && !/^\s+$/.test(words[wIdx - 1])) {
-      out.push(createElement("wbr", { key: `lwbr-${wIdx}` }));
-    }
+    const push = (node) => {
+      if (wIdx > 0 && !/^\s+$/.test(words[wIdx - 1])) pushBreak(out, `lwbr-${wIdx}`, words[wIdx - 1], node);
+      out.push(node);
+    };
     if (/^\s+$/.test(word)) {
       out.push(word);
       continue;
@@ -330,33 +422,30 @@ function renderLeadNodes(rawText, options = {}) {
     const hasSigKana = kerned.some(
       (k) => ["hiragana", "katakana", "small_kana", "chouon"].includes(k.kind) && Math.abs(k.trackingEm) >= 0.014
     );
+    const joined = options.joiner === "wj";
     if (!hasSigKana) {
-      out.push(
-        glueReactNode(
-          cleanWord,
-          renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy),
-          `lnw-${wIdx}`,
-          options.joiner
-        )
-      );
-    } else {
-      const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy });
-      out.push(
-        glueReactNode(cleanWord, createElement(
-          Fragment,
-          { key: `lkf-${wIdx}` },
-          runs.map((r, rIdx) => {
-            if (r.type === "tcy") return createElement("span", { key: `ltcy-${wIdx}-${rIdx}`, className: "ed-tcy" }, r.text);
-            if (r.type === "latin") return createElement("span", { key: `llat-${wIdx}-${rIdx}`, className: "ed-latin" }, r.text);
-            if (r.type === "caps_phrase") return createElement("span", { key: `lcp-${wIdx}-${rIdx}`, className: "ed-caps-phrase" }, r.text);
-            if (r.type === "caps") return createElement("span", { key: `lcaps-${wIdx}-${rIdx}`, className: "ed-caps" }, r.text);
-            return Math.abs(r.trackingEm) >= 0.014
-              ? createElement("span", { key: `lk-${wIdx}-${rIdx}`, style: { letterSpacing: `${r.trackingEm}em` } }, r.char)
-              : r.char;
-          })
-        ), `lnw-${wIdx}`, options.joiner)
-      );
+      if (joined || options.waoIsolate === false) {
+        const plain = renderWaoTokens(word, `lw-${wIdx}`, direction, options.waoIsolate !== false, tcy);
+        push(joined ? plain : renderLeadRunNodes([{ text: word }], `lnw-${wIdx}`, direction));
+        continue;
+      }
+      const runs = tokenizeWaoSegment(word, { direction, tcy }).map((tok) => {
+        const cls = waoTokenClass(tok);
+        return { text: tok.value, props: cls ? { className: cls } : null };
+      });
+      push(renderLeadRunNodes(runs, `lnw-${wIdx}`, direction));
+      continue;
     }
+    const LEAD_CLASS = { tcy: "ed-tcy", latin: "ed-latin", caps_phrase: "ed-caps-phrase", caps: "ed-caps" };
+    const runs = groupOpticalRuns(kerned, new Set(), { direction, tcy }).map((r) => {
+      if (LEAD_CLASS[r.type]) return { text: r.text, props: { className: LEAD_CLASS[r.type] } };
+      return { text: r.char, props: Math.abs(r.trackingEm) >= 0.014 ? { style: { letterSpacing: `${r.trackingEm}em` } } : null };
+    });
+    push(
+      joined
+        ? createElement(Fragment, { key: `lkf-${wIdx}` }, ...runs.map((r, i) => (r.props ? createElement("span", { key: `lk-${wIdx}-${i}`, ...r.props }, r.text) : r.text)))
+        : renderLeadRunNodes(runs, `lnw-${wIdx}`, direction)
+    );
   }
   return out;
 }
@@ -417,6 +506,8 @@ function transformChildren(children, mode, options) {
 
 /**
  * Tier 3 Body Prose (`<p>`, `<li>`, `<td>`, `<div>`, `<blockquote>`).
+ * `breakLevel` ("char" | "auto" | "word" | "phrase") overrides the line-break level the preset picks (改行の4段); it only
+ * sets `data-ed-break`, the markup is the same at every level.
  */
 export function EditorialText({
   as = "p",
@@ -429,6 +520,10 @@ export function EditorialText({
   autospace = true,
   vertical = false,
   preset,
+  breakLevel,
+  softBreaks = true,
+  innerBreaks = true,
+  linkBreaks = true,
   tone,
   tracking,
   darkMode = false,
@@ -439,7 +534,7 @@ export function EditorialText({
   ...rest
 }) {
   const direction = vertical ? "vertical" : "horizontal";
-  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style });
+  const { presetDef, dataAttrs, mergedStyle } = buildHostSpacingProps({ preset, tone, tracking, style, breakLevel });
   const effMinTail = minTailChars !== undefined ? minTailChars : presetDef ? presetDef.minTailChars : 4;
   const classes = [
     "ed-prose",
@@ -461,6 +556,9 @@ export function EditorialText({
         waoIsolate,
         tcy,
         direction,
+        softBreaks,
+        innerBreaks,
+        linkBreaks: linkBreaks && !NO_LINK_TAG_RE.test(as),
         joiner,
         punctTrim,
         autospace,
@@ -470,7 +568,7 @@ export function EditorialText({
   return createElement(
     as,
     props,
-    renderBodyChildren(as, children, { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, joiner, punctTrim, autospace })
+    renderBodyChildren(as, children, { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, tone, darkMode, softBreaks, innerBreaks, linkBreaks: linkBreaks && !NO_LINK_TAG_RE.test(as), joiner, punctTrim, autospace })
   );
 }
 
@@ -486,6 +584,7 @@ export function EditorialLead({
   joiner,
   punctTrim = true,
   autospace = true,
+  linkBreaks = true,
   vertical = false,
   preset,
   tone = "neutral",
@@ -525,24 +624,22 @@ export function EditorialLead({
         darkMode,
         fontSizePx,
         joiner,
+        linkBreaks,
       })
     );
   }
-  return createElement(
-    as,
-    props,
-    transformChildren(children, "lead", {
-      protect,
-      minTailChars: effMinTail,
-      waoIsolate,
-      tcy,
-      direction,
-      tone,
-      darkMode,
-      fontSizePx,
-      joiner,
-    })
-  );
+  const nodes = transformChildren(children, "lead", {
+    protect,
+    minTailChars: effMinTail,
+    waoIsolate,
+    tcy,
+    direction,
+    tone,
+    darkMode,
+    fontSizePx,
+    joiner,
+  });
+  return createElement(as, props, markReactSpacing(nodes, { punctTrim: false, autospace: false, linkBreaks, joiner }, false));
 }
 
 /**
@@ -605,13 +702,14 @@ export function EditorialHeading({
     joiner,
     punctTrim,
     autospace,
+    linkBreaks: false,
   };
 
   const plainHeading = htmlMode ? plainChildrenText(children) : null;
   if (plainHeading !== null) {
     const text = normalizeJapaneseKana(plainHeading);
     if (!optical) {
-      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, joiner, punctTrim, autospace }));
+      return htmlHost(as, hostProps, formatEditorialHtml(escapeHtmlText(text), { protect, minTailChars: effMinTail, waoIsolate, tcy, direction, joiner, punctTrim, autospace, linkBreaks: false }));
     }
     return htmlHost(
       as,

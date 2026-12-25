@@ -20,6 +20,8 @@ import type {
   MediumPreset,
   ResolvedMediumPreset,
   MediumPresetRecommendation,
+  BreakLevelName,
+  BreakLevel,
 } from "./presets.js";
 import type { FontPairing, FontPairingName, FontPairingWeightKey } from "./font-pairings.js";
 
@@ -44,6 +46,8 @@ export type {
   MediumPreset,
   ResolvedMediumPreset,
   MediumPresetRecommendation,
+  BreakLevelName,
+  BreakLevel,
   FontPairing,
   FontPairingName,
   FontPairingWeightKey,
@@ -70,6 +74,11 @@ export {
   unwrapParagraphBalance,
   unwrapLineFill,
   planLineFill,
+  unwrapSoftFolds,
+  computeLineOpenings,
+  measureLineOpenings,
+  alignVerticalFigures,
+  settleEmphasisMarks,
   fitProseParagraphs,
   observeProseHakogumi,
   isCursiveFontFamily,
@@ -117,6 +126,10 @@ export {
   resolveMediumPreset,
   recommendMediumPreset,
   formatPresetCss,
+  formatBreakLevelCss,
+  BREAK_LEVELS,
+  DEFAULT_BREAK_LEVEL,
+  resolveBreakLevel,
 } from "./presets.js";
 
 export {
@@ -159,6 +172,33 @@ export interface EditorialOptions extends OpticalKerningOptions {
    * 1/8 em that browsers drop at the engine's own `<wbr>` (horizontal text only, default: `true`).
    */
   autospace?: boolean;
+  /**
+   * Emit the soft folds of the `word` line-break level (`<wbr data-ed-soft>`: before a particle that follows a
+   * content word, and between number groups). They are dormant unless the stylesheet makes them live (justified body
+   * text at the `word` level), so the same markup serves every level. Default `true`; `false` gives phrase-level
+   * markup only.
+   */
+  softBreaks?: boolean;
+  /**
+   * Emit the inner folds (`<wbr data-ed-inner>`): the seam inside a compound word (`問い／合わせ`, `置き／換えます`),
+   * with at least two characters on each side, never inside okurigana, katakana or Latin. They give no break by CSS
+   * at any level. Only `fitProseParagraphs` turns one on (`data-ed-inner="on"`), in a `word`-level paragraph whose
+   * best setting with whole words still opens a line past `--ed-stretch-max`. Default `true` (needs `softBreaks`);
+   * `false` leaves them out of the markup.
+   */
+  innerBreaks?: boolean;
+  /**
+   * Emit the link folds (`<wbr data-ed-link>`): inside a long URL, mail address, path, file or account name (16
+   * characters or more without a space), after `.` `_` `=` `&` `?` with two letters or figures on each side; never after
+   * the point of a number, inside letters joined by a hyphen, in headings or in code. Live in justified body text and in
+   * leads, dormant at the `phrase` level; `fitProseParagraphs` takes one only where the lines come out better for it.
+   * Default `true`.
+   */
+  linkBreaks?: boolean;
+  /** `segmentJapaneseWords` only: also split the returned chunks at the soft folds (default `false`). */
+  softSplit?: boolean;
+  /** `segmentJapaneseWords` only, with `softSplit`: also split at the inner folds (default `false`). */
+  innerSplit?: boolean;
 }
 
 export type KinsokuRule =
@@ -188,6 +228,54 @@ export declare const WORD_JOINER: string;
 
 export declare function protectInternalBreaks(token: string): string;
 export declare function segmentJapaneseWords(text: string, options?: EditorialOptions): string[];
+/** Same chunks as `segmentJapaneseWords`, each with the offsets of its soft folds (`word` level) and inner folds. */
+export declare function segmentJapaneseBreaks(
+  text: string,
+  options?: EditorialOptions
+): Array<{ text: string; soft: number[]; inner: number[] }>;
+/** Level names in order of strictness: `char` (書籍), `auto` (資料・段落ごと), `word` (Web本文), `phrase` (UI・図解). */
+export declare const BREAK_LEVEL_NAMES: readonly BreakLevelName[];
+/**
+ * Where inside one phrase chunk a line may also break at the `word` level: before a particle that follows a
+ * content word, and between number groups. `bounds` are the dictionary's word boundaries inside the chunk.
+ */
+export declare function findSoftBreakOffsets(
+  chunk: string,
+  bounds?: number[],
+  options?: { minTailChars?: number }
+): number[];
+/**
+ * Where inside one phrase chunk a word may be split as a last resort: a kanji that follows a kanji stem and its
+ * okurigana opens a new part of a compound (`問い／合わせ`, `引っ／越し`). Never inside okurigana, an inflection, a
+ * hiragana word, katakana or Latin; never before a kanji that only closes the word (`組み方`, `買い物`); two
+ * characters at least on each side. `soft` are the chunk's soft folds, which are never repeated.
+ */
+export declare function findInnerBreakOffsets(
+  chunk: string,
+  bounds?: number[],
+  soft?: number[],
+  options?: { minTailChars?: number }
+): number[];
+/**
+ * How a stretch of text that is held as a whole is boxed: inseparable groups (`keep`), native-break glue (`glue`) and the folds between parts.
+ * Each part after the first says which fold precedes it (`"soft"` or `"inner"`).
+ */
+export declare function planChunkBoxes(
+  text: string,
+  soft?: number[],
+  /** `direction: "vertical"`: a figure joined by symbols (`2026-12-23`) is never cut and never spans two columns. */
+  options?: { protect?: string[]; keep?: boolean; inner?: number[]; direction?: "horizontal" | "vertical" }
+): {
+  outerGlue: boolean;
+  split: boolean;
+  parts: Array<{ glue: boolean; fold: null | "soft" | "inner"; runs: Array<{ text: string; keep: boolean }> }>;
+};
+/**
+ * `[start, end)` ranges that must never break at any level and that the browser would break at character level
+ * (`30万円`, `二〇二六`, `5㎜`, the Japanese parts of a protected term). `¥12,800`, `25℃` or a word in Latin letters
+ * need no box: browsers keep them natively. A space inside a protected term stays a break opportunity.
+ */
+export declare function findKeepRanges(text: string, options?: { protect?: string[] }): Array<[number, number]>;
 export declare function toEditorialSegments(text: string, options?: EditorialOptions): string[];
 export declare function isolateWaoTokensHtml(
   htmlSafeSegment: string,

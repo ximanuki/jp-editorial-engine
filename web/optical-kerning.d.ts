@@ -365,7 +365,7 @@ export interface GlyphKerningNode {
 export type OpticalRun =
   | { type: "wbr" }
   | { type: "tcy"; text: string; trackingEm?: number }
-  | { type: "latin"; text: string; pureLatin?: boolean; trackingEm?: number }
+  | { type: "latin"; text: string; pureLatin?: boolean; trackingEm?: number; /** a plain number of 3+ digits in vertical text (`ed-vnum`) */ figure?: "long" }
   | { type: "caps_phrase"; text: string; pureLatin?: boolean; trackingEm?: number }
   | { type: "caps"; text: string; fallbackCaps?: Array<{ char: string; trackingEm: number }> | null; trackingEm?: number }
   | { type: "char"; char: string; kind: string; trackingEm: number };
@@ -444,9 +444,17 @@ export interface KnuthPlassSegment {
   allCode?: boolean;
   spaceAfter?: boolean;
   insideProtectedAfter?: boolean;
+  /** The boundary after this segment is a soft fold of the `word` level, not a phrase boundary. */
+  softAfter?: boolean;
+  /** The boundary after this segment is an inner fold: a break there splits a word at its seam. */
+  innerAfter?: boolean;
 }
 
 export interface KnuthPlassOptions {
+  /** Cost added to a break at a soft fold (`softAfter`), so phrase boundaries win when both fit (default `0.012`). */
+  softBreakCost?: number;
+  /** Cost added to a break at an inner fold (`innerAfter`): taken to close a wide-open line, not for a small gain (default `0.4`). */
+  innerBreakCost?: number;
   targetLines: number;
   contentDimPx: number;
   fontSizePx?: number;
@@ -478,9 +486,18 @@ export interface HakogumiFitOptions {
   selector?: string;
   /** Enable Stage 1 pitch-dispersion-aware `--ed-fit-offset` micro-fitting (default: `true`). */
   fitOffset?: boolean;
-  /** Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). */
+  /**
+   * Largest per-paragraph `--ed-fit-offset` in `em`, either direction (default: `0.016`; the former range was `0.042`). By
+   * default `editorial`, `magazine` and `book` may be tightened as far as solid setting (`-0.018em`, `-0.02em`, `-0.028em`),
+   * so that a line of N em holds N characters; not where a dark background or a tone brings the tracking past `0.02em`.
+   */
   fitOffsetMaxEm?: number;
-  /** Allow fitting to change a paragraph's block size (line count). Default `false`: such a fit is reverted to avoid layout shift. */
+  /**
+   * `false`: a paragraph keeps the line count (block size) it was served with, so that the content below does not move.
+   * By default it may come out a line shorter where that closes its lines, up to about one paragraph in eight at 18 to 24
+   * characters per line; it never comes out longer. For body text: `hydrateOpticalElements` has an option of the same name
+   * for headings.
+   */
   allowReflow?: boolean;
   /** Enable Stage 2 Knuth-Plass paragraph balancing (`"auto"` / `true` auto-skips React-owned elements, `"force"` forces balancing, `false` disables; default: `true`). */
   balanceParagraph?: boolean | "auto" | "force";
@@ -503,6 +520,29 @@ export interface HakogumiFitOptions {
   lineFill?: boolean | "force";
   /** Largest extra spacing per gap the line fill may add, in `em` (default: `1`, about what native justify allows). */
   lineFillMaxEm?: number;
+  /**
+   * Stage 0 (改行の段 `word`, opt-in): where a paragraph's soft folds (`<wbr data-ed-soft>`) are live, take a fold back
+   * when the phrase fits on one line with every line still within the allowance and the line count unchanged. Only
+   * attributes change (`data-ed-soft="off"`), so it is safe on React-owned elements and the paragraph keeps its
+   * height, but words move from one line to the next, which browsers report as layout shift. Default `false`: the
+   * folds stay live by CSS alone. Turn it on where paragraphs are fitted before they are shown.
+   */
+  preferPhraseBreaks?: boolean;
+  /**
+   * Allowance in `em` per gap, for Stage 0 and for the inner folds. Default: the paragraph's `--ed-stretch-max`
+   * (`0.3em` at the `word` level).
+   */
+  maxStretchEm?: number;
+  /**
+   * Inner folds (改行の段 `word`, part of Stage 2): where the best setting with whole words still opens a line past the
+   * allowance, let the paragraph composer split a word at its seam (`<wbr data-ed-inner>`, e.g. `お問い／合わせ`). The
+   * composer chooses for the whole paragraph with the line count unchanged, the plan must narrow the widest opening,
+   * and paragraphs within the allowance keep every word whole. Runs wherever Stage 2 may run (not on React-owned
+   * elements unless `data-ed-static-dom`). Default `true`; `false` keeps every word whole.
+   */
+  innerFolds?: boolean;
+  /** Cost of one inner fold for the composer (default `0.4`). */
+  innerBreakCost?: number;
 }
 
 export interface LineFillLine {
@@ -512,8 +552,12 @@ export interface LineFillLine {
   units: number;
   /** Whether the line ends with such a character (its trailing spacing is not counted). */
   endsWithUnit: boolean;
+  /** The line ends by itself (a `<br>`, a kept line feed, a block): like the last line, it is not set to the edge. */
+  hard?: boolean;
+  /** Where this line ends (px), if not at the edge the others do: in columns, the edge of its own column. */
+  edgePx?: number;
 }
-/** Pure planner for the Stage 4 line fill: extra px per gap for each line (the last line is always `0`). */
+/** Pure planner for the Stage 4 line fill: extra px per gap for each line (`0` for the last line and for `hard` ones). */
 export declare function planLineFill(
   lines: LineFillLine[],
   edgePx: number,
@@ -521,6 +565,24 @@ export declare function planLineFill(
 ): number[];
 /** Remove the Stage 4 line-fill spans (`span[data-ed-line-fill]`) and restore plain text nodes. */
 export declare function unwrapLineFill(el: ParentNode | null): number;
+/** Put every soft fold Stage 0 took back (`<wbr data-ed-soft="off">`) into its natural state. Returns the count. */
+export declare function unwrapSoftFolds(el: ParentNode | null): number;
+/**
+ * Pure helper: how far each non-final line has to open to reach the edge, in `em` per gap (a gap is the space after
+ * a Japanese character, or a word space). The last line and `hard` ones are `0`.
+ */
+export declare function computeLineOpenings(
+  lines: Array<LineFillLine & { spaces?: unknown[] }>,
+  edgePx: number,
+  fontSizePx: number
+): number[];
+/**
+ * How far each line of a justified paragraph opens, as the reader sees it, measured on a hidden copy with
+ * justification and the engine's line fill removed (so it reads the same in every browser). For audits and tests.
+ */
+export declare function measureLineOpenings(
+  el: Element
+): { lines: Array<{ text: string; openingEm: number }>; maxOpeningEm: number; fontSizePx: number } | null;
 
 export declare function computePitchDispersion(lineExpansions: number[]): PitchDispersionStats;
 export declare function scoreHakogumiCandidate(
@@ -562,17 +624,31 @@ export declare function isReactManagedElement(el: unknown): boolean;
 export declare function unwrapLastLineSpans(el: ParentNode | null): number;
 export declare function unwrapParagraphBalance(
   el: ParentNode | null,
-  options?: { keepCodeMitigation?: boolean }
+  options?: { keepCodeMitigation?: boolean; keepSoftFolds?: boolean }
 ): number;
 
 /**
- * Solve every `.ed-optical` heading on canvas, then apply all results in one pass. A heading whose line count
- * would change keeps its server-rendered spacing (`data-ed-hydrated="kept-ssr"`) unless `allowReflow` is set.
+ * Solve every `.ed-optical` heading on canvas, then apply all results in one pass. Every heading is kerned by default,
+ * even where that changes its line count. With `allowReflow: false` such a heading keeps its server-rendered spacing
+ * (`data-ed-hydrated="kept-ssr"`), so that the content below does not move.
  */
 export declare function hydrateOpticalElements(
   root?: ParentNode | Document | null,
   opts?: { allowReflow?: boolean }
 ): Promise<number>;
+/**
+ * Vertical text: put figures on the centre line of the ideographs around them, by setting `--ed-vfig-shift` on upright
+ * ones (`.ed-tcy`, `.ed-vnum`) and `--ed-vside-shift` on sideways runs (`10:30`, and Latin words, which keep the same
+ * baseline); layout and line breaks do not change. `fitProseParagraphs` and `hydrateOpticalElements`
+ * call it. Returns the number of figures whose offset changed.
+ */
+export declare function alignVerticalFigures(root?: ParentNode | null, opts?: { force?: boolean }): number;
+/**
+ * 圏点 on `<em>`: sets `--ed-em-fits` where the dots have room between the lines and, in Safari, where the first font of
+ * the list puts them next to their own word. The line pitch does not change. `fitProseParagraphs` and
+ * `hydrateOpticalElements` call it. Returns the number of `<em>` elements whose setting changed.
+ */
+export declare function settleEmphasisMarks(root?: ParentNode | null): number;
 export declare function fitProseParagraphs(root?: ParentNode | null, options?: HakogumiFitOptions): number;
 export declare function observeProseHakogumi(root?: ParentNode | null, options?: HakogumiFitOptions): () => void;
 

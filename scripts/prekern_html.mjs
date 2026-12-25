@@ -219,6 +219,8 @@ async function main() {
                 if (el.style.getPropertyValue("--ed-fit-offset")) {
                   el.style.removeProperty("--ed-fit-offset");
                 }
+                // Measured with this machine's fonts: the page measures it again with its own
+                for (const name of ["--ed-vfig-shift", "--ed-vside-shift"]) if (el.style.getPropertyValue(name)) el.style.removeProperty(name);
                 if (!el.getAttribute("style")?.trim()) el.removeAttribute("style");
               }
             };

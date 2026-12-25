@@ -28,6 +28,10 @@ class KinsokuRules(unittest.TestCase):
         self.assertEqual(once, ["言った", "——", "「待って", "……」。", " ", "Next"])
         self.assertEqual(merge_kinsoku_tokens(once), once)
 
+    def test_shared_line_fixture(self):
+        for c in FIX["lines"]:
+            self.assertEqual([v["rule"] for v in find_kinsoku_violations(c["lines"])], c["rules"], c["lines"])
+
     def test_violations(self):
         self.assertEqual([v["rule"] for v in find_kinsoku_violations(["気温は25", "℃でした"])], ["line-start"])
         self.assertEqual(find_kinsoku_violations(["価格は12 ", "800円"]), [])

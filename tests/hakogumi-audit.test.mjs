@@ -307,6 +307,26 @@ test("Point 3c: whitespace-preserving rawText eliminates MID_WORD false positive
   assert.ok(realMid[0].context.includes("日本 / 語"), realMid[0].context);
 });
 
+test("audit_web: a line may end after the dash of a range at every level; before it and inside a figure stay violations", () => {
+  const issues = (lines, extra) =>
+    evaluateBlockIssues({ tag: "p", textAlign: "left", lines: lines.map((text, i) => ({ text, top: i * 30, right: 300 })), ...extra })
+      .filter((i) => i.type === "KINSOKU" || i.type === "MID_WORD")
+      .map((i) => i.type);
+  for (const extra of [{ wordBreak: "normal" }, { wordBreak: "keep-all", softBreaks: true }, { wordBreak: "keep-all" }]) {
+    assert.deepEqual(issues(["受付は毎日10:30〜", "18:00で開きます。"], extra), [], JSON.stringify(extra));
+    assert.ok(issues(["受付は毎日10:30", "〜18:00で開きます。"], extra).includes("KINSOKU"));
+    assert.ok(issues(["受付は毎日10:", "30〜18:00で開きます。"], extra).includes("KINSOKU"));
+  }
+});
+
+test("audit_web: a line may end at a link fold of a long URL; a cut anywhere else in it stays a violation", () => {
+  const mid = (lines) =>
+    evaluateBlockIssues({ tag: "p", textAlign: "left", wordBreak: "keep-all", lines: lines.map((text, i) => ({ text, top: i * 30, right: 300 })) })
+      .filter((i) => i.type === "MID_WORD").length;
+  assert.equal(mid(["資料は https://example.", "com/docs/annual_", "report.pdf です。"]), 0);
+  assert.equal(mid(["資料は https://example.", "com/docs/annual_rep", "ort.pdf です。"]), 1);
+});
+
 test("Point 4: audit_web CLI arg parser supports --color-scheme, --dark, --media-only and keeps --ed-irradiation-offset untouched", () => {
   assert.equal(parseAuditArgs(["node", "audit_web.mjs", "a.html"]).colorScheme, "light");
   assert.equal(parseAuditArgs(["node", "audit_web.mjs", "a.html", "--dark"]).colorScheme, "dark");
