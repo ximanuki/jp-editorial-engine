@@ -92,8 +92,8 @@
  *  27. reflow    — web body text at 18–22 characters per line: by the default some paragraphs come out a line shorter and
  *                  their lines closer, none more open than with its lines kept; with `allowReflow: false` every one keeps its height. Another width and back
  *                  gives the same lines, and `observeProseHakogumi` writes nothing once they stand
- *  28. solid     — `editorial` text of Japanese characters alone in a line of exactly 20em, horizontal and vertical: a line
- *                  holds 20 characters
+ *  28. solid     — `editorial` text of Japanese characters alone in lines of exactly 20em, horizontal and vertical: each
+ *                  line holds the 20 characters written for it
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -371,8 +371,11 @@ PAGES["allowance.html"] = page(
     `<script type="module">import * as m from "/web/optical-kerning.mjs"; window.__fit = (o) => m.fitProseParagraphs(document, { force: true, ...o }); window.__observe = () => m.observeProseHakogumi(document); window.__open = (p) => m.measureLineOpenings(p); window.__ready = true;</script>`
 );
 
-// Set solid, a line of N em holds N characters
-const SOLID_PROSE = ALLOWANCE_PROSE[ALLOWANCE_PROSE.length - 1];
+// Set solid, a line of N em holds N characters. Each line of this text is 20 characters and ends in a word of four or
+// more that does not part, which would leave a hole as wide: no way to weigh the lines finds another setting better, if
+// only 20 characters fit
+const SOLID_LINES = ["古い町並みの残る通りの奥でやっと見つけた", "小さな喫茶店の黒板に書かれたチョコレート", "と温かいコーヒーを頼んで窓の外をながめた", "午後だった。"];
+const SOLID_PROSE = SOLID_LINES.join("");
 PAGES["solid.html"] = page(
   "solid",
   ["editorial", "magazine"]
@@ -986,23 +989,30 @@ for (const name of BROWSERS) {
           }
         }
       }
-      // A fold inside a word is on only where whole words leave a line open past 0.3em, and only if it closes it
-      const folded = [...ps, pv].filter((p) => p.querySelector('wbr[data-ed-inner="on"]'));
-      if (folded.length) {
+      // A fold inside a word is on only where whole words leave a line open past 0.3em, and only if it closes it. With
+      // `allowReflow: false` it leaves the line count as it is; by the default whole words may save a line and still open
+      // one past 0.3em, so there the paragraph is only held to the lines it was served with
+      const opened = (p) => {
         // The opening against the natural width of the text: what the fit offset adds between the characters counts
-        const opened = (p) => {
-          const o = window.__open(p);
-          return { ...o, maxOpeningEm: o.maxOpeningEm + Math.max(0, parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0) };
-        };
+        const o = window.__open(p);
+        return { ...o, maxOpeningEm: o.maxOpeningEm + Math.max(0, parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0) };
+      };
+      window.__fit({ allowReflow: false, innerFolds: false });
+      const served = new Map([...ps, pv].map((p) => [p, opened(p).lines.length]));
+      for (const mode of [{}, { allowReflow: false }]) {
+        window.__fit(mode);
+        const folded = [...ps, pv].filter((p) => p.querySelector('wbr[data-ed-inner="on"]'));
+        if (!folded.length) continue;
         const fitted = folded.map(opened);
-        window.__fit({ innerFolds: false });
+        window.__fit({ ...mode, innerFolds: false });
         folded.forEach((p, i) => {
           const whole = opened(p);
-          const tag = `${p === pv ? "V" : "H"}@${ic}ic`;
+          const tag = `${p === pv ? "V" : "H"}@${ic}ic${mode.allowReflow === false ? " (allowReflow: false)" : ""}`;
           if (p.querySelector('wbr[data-ed-inner="on"]')) wordIssues.push(`${tag} innerFolds: false left a fold on`);
           if (!(whole.maxOpeningEm > 0.3 - 1e-3)) wordIssues.push(`${tag} a word was split although whole words open only ${whole.maxOpeningEm}em`);
           if (!(fitted[i].maxOpeningEm < whole.maxOpeningEm)) wordIssues.push(`${tag} a word was split for no gain (${whole.maxOpeningEm}em -> ${fitted[i].maxOpeningEm}em)`);
-          if (fitted[i].lines.length !== whole.lines.length) wordIssues.push(`${tag} a split word changed the line count (${whole.lines.length} -> ${fitted[i].lines.length})`);
+          const was = mode.allowReflow === false ? whole.lines.length : served.get(p);
+          if (mode.allowReflow === false ? fitted[i].lines.length !== was : fitted[i].lines.length > was) wordIssues.push(`${tag} a split word changed the line count (${was} -> ${fitted[i].lines.length})`);
         });
       }
     }
@@ -1480,8 +1490,7 @@ for (const name of BROWSERS) {
     for (const p of all) {
       const [preset] = p.dataset.so.split(" ");
       const lines = window.__open(p).lines.slice(0, -1).map((l) => l.text.replace(/[\s\u2060\u200b]/g, ""));
-      const most = Math.max(...lines.map((l) => l.replace(/[、。]$/, "").length));
-      if (preset === "editorial" && most < 20) issues.push(`${p.dataset.so}: no line of 20 characters in 20em (${lines.join("／")}; ${offset(p)}em)`);
+      if (preset === "editorial" && lines.some((l) => l.length !== 20)) issues.push(`${p.dataset.so}: lines of ${lines.map((l) => l.length).join(", ")} characters in 20em (${lines.join("／")}; ${offset(p)}em)`);
       if (offset(p) < -LIMIT[preset] - 1e-6 || offset(p) > 0.016 + 1e-6) issues.push(`${p.dataset.so} takes ${offset(p)}em`);
     }
     window.__fit({ fitOffsetMaxEm: 0.016 });
@@ -2115,8 +2124,10 @@ for (const name of BROWSERS) {
         const spare = lines.map((l) => [l[0].a - start, end - l[l.length - 1].z]);
         const chosen = kind.startsWith("own") && cell.previousElementSibling;
         if (chosen && kind.includes("justify")) {
-          // Every line but the last reaches both edges; hanging punctuation may stand past the end
-          if (cs.textAlign !== "justify" || spare.slice(0, -1).some(([, e]) => e > 2)) bad(`.ed-prose-justify has no effect (${label})`);
+          // Every line but the last reaches both edges, by the browser or by the line fill of the engine, which marks the
+          // text it has set to start alignment; hanging punctuation may stand past the end
+          const justified = cs.textAlign === "justify" || text.hasAttribute("data-ed-fill-align");
+          if (!justified || spare.slice(0, -1).some(([, e]) => e > 2)) bad(`.ed-prose-justify has no effect (${label})`);
           continue;
         }
         if (gap > 0.15) bad(`a line opens by ${gap.toFixed(2)}em (${label})`);
