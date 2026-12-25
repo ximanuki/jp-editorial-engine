@@ -43,7 +43,9 @@
  *                  fitted paragraph is within 0.03em of the least that any choice of breaks with the same number of
  *                  lines allows (folds inside words included), or within 0.3em where that is in reach, and never wider
  *                  than the browser set it. The page works the least out itself from the plain setting, so no list of
- *                  expected breaks is kept. A `<code>` folds at its spaces, and they do not count as places that open
+ *                  expected breaks is kept. A `<code>` folds at its spaces, and they do not count as places that open.
+ *                  At 12–32 characters, the offset a paragraph is given stays within ±0.016em, and within
+ *                  `fitOffsetMaxEm` where that is set
  *  15. last line — book text (`char`) at 16–40 characters per line, horizontal and vertical: no paragraph ends in a
  *                  line of one character (`す。`); the line count stays, no line opens past 四分 to get there, and a
  *                  paragraph whose last line is longer is set as before
@@ -1299,6 +1301,32 @@ for (const name of BROWSERS) {
   else pass("allowance", `${al.within} of ${al.total} settings within 0.3em, the others as close as their folds allow (widest ${al.worst.toFixed(3)}em)`);
   if (al.moved.length) fail(name, "allowance", `${al.moved.length} paragraphs changed height, e.g. ${al.moved[0]}`);
   else pass("allowance: every paragraph keeps its height");
+
+  // The offset a paragraph is given (`--ed-fit-offset`) stays within ±0.016em, or within `fitOffsetMaxEm`
+  const caps = await tab.evaluate(() => {
+    const all = [...document.querySelectorAll("[data-al]")];
+    const px = all.map((p) => parseFloat(getComputedStyle(p).fontSize));
+    const out = { total: 0, used: 0, over: [] };
+    for (const [cap, options] of [[0.016, {}], [0.008, { fitOffsetMaxEm: 0.008 }]]) {
+      for (const ic of [12, 14, 16, 18, 20, 25, 32]) {
+        all.forEach((p, i) => {
+          p.innerHTML = window.__src[i];
+          p.style.removeProperty("--ed-fit-offset");
+          p.style.width = ic * px[i] + "px";
+        });
+        window.__fit(options);
+        for (const p of all) {
+          const offset = parseFloat(p.style.getPropertyValue("--ed-fit-offset")) || 0;
+          out.total++;
+          if (offset) out.used++;
+          if (Math.abs(offset) > cap + 1e-6) out.over.push(`${p.dataset.al}@${ic}ic: ${offset}em over ±${cap}em`);
+        }
+      }
+    }
+    return out;
+  });
+  if (caps.over.length || !caps.used) fail(name, "allowance", `${caps.over.length} of ${caps.total} settings take an offset past the limit (${caps.used} take one), e.g. ${caps.over.slice(0, 6).join("; ")}`);
+  else pass("allowance: offsets", `${caps.used} of ${caps.total} settings take one, all within ±0.016em, or ±0.008em where that is the limit`);
 
   // 15. last line
   await tab.goto(`${BASE}/last-line.html`);

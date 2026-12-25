@@ -4528,7 +4528,7 @@ function _fitParagraphs(root, opts) {
           const altDeltas = [];
           if (bestDelta !== 0) altDeltas.push(0);
           if (curAfter.pitchSpread > 0.08 || curAfter.maxStretch > 0.22) {
-            for (const ad of [-0.024, 0.022, 0.042]) {
+            for (const ad of [-0.024, 0.022, 0.042].filter((d) => Math.abs(d) <= fitCap + 1e-9)) {
               if (ad !== bestDelta && !altDeltas.includes(ad)) altDeltas.push(ad);
             }
           }
