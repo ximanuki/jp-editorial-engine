@@ -483,14 +483,15 @@ export function seenOpening(slackEm, places, codeSpaces = 0) {
  *        nothing else to open (`install　　　--save-dev`), so such a line has a hole and does not just end short
  * @param {number} fontSizePx
  * @param {{ afterUnitsOnly?: boolean }} [opts] `afterUnitsOnly`: the engine fills the line itself (Stage 4), which
- *        opens only the space after Japanese characters
+ *        opens only the space after Japanese characters. In a line that has none (`form.pdf に`) the browser opens the
+ *        word space, and that is a hole
  * @returns {{ openEm: number, peakEm: number, seenEm: number }} `seenEm`: how open it looks (`seenOpening`), which is what
  *          settings are compared by
  */
 export function lineOpening(line, fontSizePx, opts = {}) {
   const slack = Math.max(0, line.slackPx);
   const own = line.units - (line.endsWithUnit ? 1 : 0);
-  const gaps = opts.afterUnitsOnly ? own : own + line.seams + line.spaces;
+  const gaps = opts.afterUnitsOnly ? own || line.spaces : own + line.seams + line.spaces;
   const slackEm = slack / (fontSizePx > 0 ? fontSizePx : 16);
   const openEm = slackEm / Math.max(1, gaps);
   return { openEm, peakEm: !opts.afterUnitsOnly && line.seams > 0 ? openEm * 2 : openEm, seenEm: seenOpening(slackEm, gaps, line.codeSpaces) };

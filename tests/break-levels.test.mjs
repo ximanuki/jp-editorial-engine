@@ -449,6 +449,10 @@ test("fitter: a line's opening counts every gap the browser widens, and no space
   near(lineOpening({ ...line, units: 10, seams: 1 }, 16).peakEm, 0.4);
   // Where the engine fills the line itself (Stage 4), only the space after Japanese characters opens
   near(lineOpening({ ...line, seams: 5, spaces: 3 }, 16, { afterUnitsOnly: true }).openEm, 0.2);
+  // `form.pdf に`: nothing after a Japanese character to open, so the browser opens the word space
+  const one = { slackPx: 40, units: 1, endsWithUnit: true, seams: 1, spaces: 1 };
+  near(lineOpening(one, 16, { afterUnitsOnly: true }).seenEm, 1);
+  near(lineOpening({ ...one, spaces: 0 }, 16, { afterUnitsOnly: true }).seenEm, 0.3125);
   near(lineOpening({ ...line, slackPx: -3 }, 16).openEm, 0);
 });
 
