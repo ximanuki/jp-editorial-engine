@@ -51,7 +51,7 @@
       --well: #1f1f1d;
       --ink: #f3f3ef;
       --ink-secondary: #b0b0a8;
-      --ink-muted: #91918a;
+      --ink-muted: #9c9c9c;
       --hairline: #262624;
       --hairline-strong: #3d3d39;
 
@@ -107,7 +107,7 @@
       --well: #1f1f1d;
       --ink: #f3f3ef;
       --ink-secondary: #b0b0a8;
-      --ink-muted: #91918a;
+      --ink-muted: #9c9c9c;
       --hairline: #262624;
       --hairline-strong: #3d3d39;
       --jade: #36a58d;
@@ -1548,7 +1548,18 @@
       .title-frame { padding: 28px 20px; min-height: 300px; gap: 26px; }
       .loupe-bay, .wao-half, .v-card { padding: 20px 16px; }
       #bay1-live, #bay1-ghost, #bay1-raw, #bay2-live, #bay2-ghost, #bay2-raw { font-size: min(var(--bay-size, 54px), 28px); }
-      .wao-sample { font-size: clamp(13px, 3.55vw, 18px); }
+      .specimen-input-row { flex-wrap: wrap; row-gap: 6px; }
+      .specimen-input-row input {
+        flex-basis: 100%;
+        width: 100%;
+        font-size: clamp(13px, 4.2vw, 16px);
+      }
+      .wao-half .wao-sample {
+        font-size: clamp(21px, 6vw, 25px);
+        white-space: normal;
+        word-break: normal;
+        overflow-wrap: anywhere;
+      }
       #btn-wao-auto { white-space: nowrap; }
       .hako-note { text-align: left; }
       .ed-btn { max-width: 100%; padding: 10px 14px; font-size: 11px; }
@@ -4136,16 +4147,24 @@
     });
 
     let colFitTimer = null;
+    function syncColumnWidth() {
+      const width = document.querySelector("#hakogumi-grid .hako-card").offsetWidth;
+      const requested = Number(document.getElementById("slider-col-w").value);
+      document.getElementById("val-col-w").textContent = `${width}px`;
+      document.querySelectorAll("[data-col-px]").forEach((b) => {
+        const active = width === requested && width === Number(b.dataset.colPx);
+        b.classList.toggle("is-jade", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
+    }
+
     function setColumnWidth(px, { smooth = false } = {}) {
       const grid = document.getElementById("hakogumi-grid");
       grid.classList.toggle("is-dragging", !smooth);
       document.getElementById("slider-col-w").value = String(px);
       grid.style.setProperty("--col-w", `${px}px`);
-      document.querySelectorAll("[data-col-px]").forEach((b) => {
-        const active = Math.abs(Number(b.dataset.colPx) - px) < 12;
-        b.classList.toggle("is-jade", active);
-        b.setAttribute("aria-pressed", String(active));
-      });
+      // A clamped preset can change the request without resizing the card.
+      syncColumnWidth();
       const refit = () => {
         document.querySelectorAll("#hakogumi-grid .ed-prose").forEach((p) => { delete p._edFitDim; });
         fitProseParagraphs(grid);
@@ -4229,8 +4248,8 @@
     /* Line ends and optical spacer slices move whenever the headline reflows (font swap, auto-fit size,
        container width, viewport resize): keep both locked to the settled DOM geometry. */
     if (typeof ResizeObserver === "function") {
-      new ResizeObserver(([entry]) => {
-        document.getElementById("val-col-w").textContent = `${entry.target.offsetWidth}px`;
+      new ResizeObserver(() => {
+        syncColumnWidth();
         detectFractures();
       }).observe(document.querySelector("#hakogumi-grid .hako-card"));
 
