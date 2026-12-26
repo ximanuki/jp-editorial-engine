@@ -3472,6 +3472,21 @@
       }
     }
 
+    function fitPreservingVerticalScroll(root) {
+      // Measuring shorter column layouts can clamp scrollLeft even when the final width is unchanged.
+      const stage = document.getElementById("v-after-inner").parentElement;
+      const left = stage.scrollLeft;
+      const atStart = left >= stage.scrollWidth - stage.clientWidth;
+      // Chromium can also move the page while measuring the visible spread.
+      const spread = document.getElementById("scene-04").getBoundingClientRect();
+      const pageY = window.scrollY;
+      fitProseParagraphs(root);
+      stage.scrollLeft = atStart ? stage.scrollWidth - stage.clientWidth : left;
+      if (spread.top < window.innerHeight && spread.bottom > 0 && window.scrollY !== pageY) {
+        window.scrollTo({ top: pageY, behavior: "instant" });
+      }
+    }
+
     async function renderVertical({ animate = false } = {}) {
       const innerEl = document.getElementById("v-after-inner");
       const stageEl = innerEl.parentElement;
@@ -3516,7 +3531,7 @@
         return;
       }
       document.querySelectorAll("#v-after-inner p").forEach((p) => { delete p._edFitDim; });
-      fitProseParagraphs(document.getElementById("scene-04"));
+      fitPreservingVerticalScroll(document.getElementById("scene-04"));
 
       if (canAnimate) {
         if (cloneEntry) {
@@ -3607,7 +3622,7 @@
       document.querySelectorAll(".ed-prose").forEach((p) => { delete p._edFitDim; });
       requestAnimationFrame(() => {
         if (!isCurrentSeq(document.documentElement, polToken)) return;
-        fitProseParagraphs(document);
+        fitPreservingVerticalScroll(document);
         detectFractures();
       });
     }
