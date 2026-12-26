@@ -1219,7 +1219,7 @@
 
     .hako-card {
       position: relative;
-      width: min(var(--col-w, 420px), 100%);
+      width: min(var(--col-w, 388px), 100%);
       max-width: 100%;
       border: 1px solid var(--hairline);
       background: var(--stage);
@@ -1294,11 +1294,10 @@
       text-justify: inter-ideograph;
     }
 
-    .prose-raw .is-fractured {
-      background: var(--fault-soft);
+    .prose-raw::highlight(fractured) {
+      background-color: var(--fault-soft);
       text-decoration: underline;
       text-decoration-color: var(--fault);
-      text-underline-offset: 4px;
     }
 
     .prose-bunsetsu {
@@ -1363,8 +1362,13 @@
       transition: opacity var(--dur-toggle) var(--ease-seep), background-color var(--dur-polarity) var(--ease-dissolve);
     }
 
-    .v-stage-frame::before { top: 22px; }
-    .v-stage-frame::after { bottom: 22px; }
+    .v-stage-frame::before { top: 21px; }
+    .v-stage-frame::after { bottom: 21px; }
+
+    /* Leave a full CSS pixel below deep strokes such as 飾 at 2×. */
+    @media (min-resolution: 2dppx) {
+      .v-stage-frame::after { transform: translateY(0.5px); }
+    }
 
     .v-stage-frame[data-reg="off"]::before,
     .v-stage-frame[data-reg="off"]::after,
@@ -1634,7 +1638,7 @@
         </div>
 
         <div class="prologue-foot">
-          <p class="prologue-sub ed-prose">
+          <p class="prologue-sub ed-prose" data-ed-break="phrase">
             Web（Next.js / Astro / React）から印刷PDFまで。実ピクセルの白い面積から見出しの光学カーニング、和欧較正、箱組み、縦組み天地揃えを自動で整える組版エンジン。
           </p>
           <span class="scene-slate"><span>ZERO LOOKUP TABLE</span><span style="color: var(--jade);">SCROLL ↓</span></span>
@@ -1683,7 +1687,7 @@
         </div>
         <div class="rail-group">
           <button type="button" class="rail-btn" id="btn-font-pillar" aria-pressed="false">書体: LINE Seed JP</button>
-          <button type="button" class="rail-btn is-jade" id="btn-spacers" aria-pressed="true">字間ハイライト: ON</button>
+          <button type="button" class="rail-btn" id="btn-spacers" aria-pressed="false">字間ハイライト: OFF</button>
           <button type="button" class="rail-btn" id="btn-ghost" aria-pressed="false">補正前を重ねる: OFF</button>
           <label class="rail-slider">
             <span>補正の強さ</span>
@@ -1749,7 +1753,7 @@
                 <span>AFTER · 2D 光学カーニング適用</span>
                 <span class="is-jade">輪郭のあいだの白を実測して均す</span>
               </div>
-              <div class="loupe-stage" id="bay1-stage" data-spacers="on" data-ghost="off">
+              <div class="loupe-stage" id="bay1-stage" data-spacers="off" data-ghost="off">
                 <div class="loupe-slices" id="bay1-slices" aria-hidden="true"></div>
                 <p class="loupe-ghost is-gothic" id="bay1-ghost" aria-hidden="true" style="--bay-size: 54px;"></p>
                 <p class="loupe-live ed-heading is-gothic" id="bay1-live" style="--bay-size: 54px;"></p>
@@ -1788,7 +1792,7 @@
                 <span>AFTER · 2D 光学カーニング適用</span>
                 <span class="is-jade">輪郭のあいだの白を実測して均す</span>
               </div>
-              <div class="loupe-stage" id="bay2-stage" data-spacers="on" data-ghost="off">
+              <div class="loupe-stage" id="bay2-stage" data-spacers="off" data-ghost="off">
                 <div class="loupe-slices" id="bay2-slices" aria-hidden="true"></div>
                 <p class="loupe-ghost is-mincho" id="bay2-ghost" aria-hidden="true" style="--bay-size: 50px;"></p>
                 <p class="loupe-live ed-heading is-mincho" id="bay2-live" style="--bay-size: 50px;"></p>
@@ -1888,11 +1892,11 @@
         <div class="rail-group">
           <span class="rail-tag">COLUMN WIDTH</span>
           <button type="button" class="rail-btn" data-col-px="340" aria-pressed="false">Mobile 340</button>
-          <button type="button" class="rail-btn is-jade" data-col-px="420" aria-pressed="true">Default 420</button>
+          <button type="button" class="rail-btn is-jade" data-col-px="388" aria-pressed="true">Default 388</button>
           <button type="button" class="rail-btn" data-col-px="540" aria-pressed="false">Wide 540</button>
           <label class="rail-slider" style="margin-left: 8px;">
-            <input type="range" id="slider-col-w" aria-label="本文の段幅（px）" min="300" max="660" step="4" value="420" style="width: 150px;" />
-            <strong id="val-col-w">420px</strong>
+            <input type="range" id="slider-col-w" aria-label="本文の段幅（px）" min="300" max="660" step="4" value="388" style="width: 150px;" />
+            <strong id="val-col-w">388px</strong>
           </label>
         </div>
         <div class="rail-group">
@@ -1902,7 +1906,7 @@
         </div>
       </div>
 
-      <div class="hakogumi-grid" id="hakogumi-grid" style="--col-w: 420px;">
+      <div class="hakogumi-grid" id="hakogumi-grid" style="--col-w: 388px;">
         <article class="hako-card">
           <div class="hako-top">
             <span class="hako-name">素のベタ組み</span>
@@ -1971,7 +1975,7 @@
         <article class="v-card is-raw" data-v-overflow="off">
           <div class="hako-top">
             <span class="hako-name" style="color: var(--ink-secondary);">素の vertical-rl</span>
-            <span class="hako-diag">数字とUI/AIが横倒し・地端不揃い</span>
+            <span class="hako-diag">数字とUI/AIが横倒し</span>
           </div>
           <div class="v-stage-frame" data-reg="on">
             <span class="v-reg is-top" aria-hidden="true">天</span>
@@ -3379,13 +3383,22 @@
     }
 
     function detectFractures() {
-      let count = 0;
-      document.querySelectorAll("#prose-raw [data-w]").forEach((el) => {
-        const split = el.getClientRects().length > 1;
-        el.classList.toggle("is-fractured", split);
-        if (split) count++;
+      // Keep one shaping run per paragraph: span boundaries affect WebKit kerning.
+      const splits = [];
+      document.querySelectorAll("#prose-raw p").forEach((p) => {
+        const text = p.firstChild;
+        for (const word of PROSE_ARTICLES[currentArticleIdx].protect) {
+          const start = text.data.indexOf(word);
+          if (start < 0) continue;
+          const range = new Range();
+          range.setStart(text, start);
+          range.setEnd(text, start + word.length);
+          const rects = range.getClientRects();
+          if (rects.length > 1 && rects[0].top !== rects[rects.length - 1].top) splits.push(range);
+        }
       });
-      document.getElementById("diag-raw").textContent = count ? `語中分断: ${count}箇所` : "語中分断: 0箇所";
+      if (CSS.highlights) CSS.highlights.set("fractured", new Highlight(...splits));
+      document.getElementById("diag-raw").textContent = `語中分断: ${splits.length}箇所`;
     }
 
     function renderProse({ animate = false } = {}) {
@@ -3414,12 +3427,7 @@
 
       bodies.forEach(cancelElementMotion);
 
-      const rawHtml = art.paras.map((p) => {
-        let s = p;
-        for (const w of art.protect) s = s.replace(w, `<span data-w="${w}">${w}</span>`);
-        return `<p class="prose-raw">${s}</p>`;
-      }).join("");
-      rawBody.innerHTML = rawHtml;
+      rawBody.innerHTML = art.paras.map((p) => `<p class="prose-raw">${escapePlainText(p)}</p>`).join("");
 
       bunBody.innerHTML = art.bunsetsu
         .map((chunks) => `<p class="prose-bunsetsu">${chunks.map((c) => `<span class="b-chunk">${c}</span>`).join("<wbr>")}</p>`)
@@ -4130,7 +4138,6 @@
       const grid = document.getElementById("hakogumi-grid");
       grid.classList.toggle("is-dragging", !smooth);
       document.getElementById("slider-col-w").value = String(px);
-      document.getElementById("val-col-w").textContent = `${px}px`;
       grid.style.setProperty("--col-w", `${px}px`);
       document.querySelectorAll("[data-col-px]").forEach((b) => {
         const active = Math.abs(Number(b.dataset.colPx) - px) < 12;
@@ -4144,8 +4151,8 @@
       };
       requestAnimationFrame(refit);
       clearTimeout(colFitTimer);
-      if (smooth && !prefersReducedMotion()) {
-        colFitTimer = setTimeout(refit, 920);
+      if (!prefersReducedMotion()) {
+        colFitTimer = setTimeout(refit, smooth ? 920 : 150);
       }
     }
 
@@ -4220,6 +4227,11 @@
     /* Line ends and optical spacer slices move whenever the headline reflows (font swap, auto-fit size,
        container width, viewport resize): keep both locked to the settled DOM geometry. */
     if (typeof ResizeObserver === "function") {
+      new ResizeObserver(([entry]) => {
+        document.getElementById("val-col-w").textContent = `${entry.target.offsetWidth}px`;
+        detectFractures();
+      }).observe(document.querySelector("#hakogumi-grid .hako-card"));
+
       const lineEndObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
           const targetLive = entry.target.classList.contains("loupe-stage")
